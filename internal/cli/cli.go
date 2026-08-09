@@ -15,9 +15,11 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/change"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/database"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/diagnostics"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/domain"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/identity"
+	inspectengine "github.com/DANIELKIKUNDA/DevDoctor/internal/inspect"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/logging"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/ports"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/preflight"
@@ -128,6 +130,21 @@ func (r *Runner) Run(args []string) int {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.check", "check does not accept positional arguments"))
 		}
 		return r.runChangeCheck(opts)
+	case "inspect":
+		if opts.Help {
+			printInspectHelp(r.deps.Stdout)
+			return ExitOK
+		}
+		if len(commandArgs) > 2 {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.inspect", "inspect accepts optional 'database' only"))
+		}
+		if len(commandArgs) == 2 && commandArgs[1] != "database" {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.inspect", "unknown inspect target"))
+		}
+		if len(commandArgs) == 2 {
+			return r.runInspectDatabase(opts)
+		}
+		return r.runInspectRepository(opts)
 	default:
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli", fmt.Sprintf("unknown command %q", commandArgs[0])))
 	}
@@ -315,6 +332,52 @@ func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues 
 		fmt.Fprintf(r.deps.Stdout, "  %s %s %s:%d %s\n", d.IssueID, d.Code, d.File, d.Line, d.Message)
 	}
 	return exit
+}
+
+func (r *Runner) runInspectRepository(opts globalOptions) int {
+	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
+	if err != nil {
+		return r.fail(opts, err)
+	}
+	report, err := inspectengine.Repository(resolved.Root)
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.inspect", "repository inspection failed", err))
+	}
+	if opts.Format == "agent-json" {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "inspect", "status": "pass", "repository": report})
+		return ExitOK
+	}
+	fmt.Fprintf(r.deps.Stdout, "Repository: files=%d tests=%d configs=%d\n", report.FileCount, report.TestFileCount, report.ConfigFileCount)
+	for _, t := range report.Technologies {
+		fmt.Fprintf(r.deps.Stdout, "Technology: %-20s evidence=%v\n", t.Name, t.Evidence)
+	}
+	fmt.Fprintf(r.deps.Stdout, "Modules: %d Docker files: %d CI workflows: %d\n", len(report.Modules), len(report.DockerFiles), len(report.CIWorkflows))
+	return ExitOK
+}
+
+func (r *Runner) runInspectDatabase(opts globalOptions) int {
+	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
+	if err != nil {
+		return r.fail(opts, err)
+	}
+	ctx := r.deps.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	report, err := (database.Doctor{Config: resolved.Config.Database, Root: resolved.Root}).Inspect(ctx)
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.inspect.database", "database inspection failed", err))
+	}
+	if opts.Format == "agent-json" {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "inspect.database", "status": "pass", "database": report})
+		return ExitOK
+	}
+	if !report.Enabled {
+		fmt.Fprintln(r.deps.Stdout, "Database Doctor: NOT CONFIGURED")
+		return ExitOK
+	}
+	fmt.Fprintf(r.deps.Stdout, "Database Doctor: read_only=%t schemas=%d columns=%d constraints=%d indexes=%d pending_migrations=%d\n", report.ReadOnly, len(report.Schemas), len(report.Columns), len(report.Constraints), len(report.Indexes), len(report.Migrations.Pending))
+	return ExitOK
 }
 
 func (r *Runner) runChangeCheck(opts globalOptions) int {

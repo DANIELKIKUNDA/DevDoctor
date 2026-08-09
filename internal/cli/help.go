@@ -18,6 +18,7 @@ Commands available through Phase 2:
   diagnose <id>     Show a normalized diagnostic and its raw-artifact reference
   preflight         Verify environment readiness before expensive checks
   check             Analyze Git changes against a baseline
+  inspect           Inventory the repository; 'inspect database' inspects PostgreSQL
   version           Print DevDoctor build information
   help              Show this help
 
@@ -97,5 +98,15 @@ func printCheckHelp(w io.Writer) {
 
 Analyzes changed files, dependency/lockfiles, migrations, CI/security/deploy zones,
 validation weakening, removed test code, and files outside the declared scope.
+`)
+}
+
+func printInspectHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage:
+  devdoctor [global options] inspect
+  devdoctor [global options] inspect database
+
+Repository inspection reports observed technologies, modules, tests, configuration,
+Docker and CI facts. Database inspection is structural and read-only by default.
 `)
 }
