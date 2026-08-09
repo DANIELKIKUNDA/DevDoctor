@@ -16,6 +16,7 @@ type ClaimResult struct {
 	Description string          `json:"description"`
 	Blocking    bool            `json:"blocking"`
 	Status      evidence.Status `json:"status"`
+	Satisfied   bool            `json:"satisfied"`
 	EvidenceIDs []string        `json:"evidence_ids,omitempty"`
 	Reasons     []string        `json:"reasons,omitempty"`
 }
@@ -39,11 +40,12 @@ func Evaluate(policy config.CertificationPolicy, latest map[string]evidence.Reco
 	sort.Strings(ids)
 	for _, id := range ids {
 		p := policy.Claims[id]
-		cr := ClaimResult{ClaimID: id, Description: p.Description, Blocking: p.Blocking, Status: evidence.Proven}
+		cr := ClaimResult{ClaimID: id, Description: p.Description, Blocking: p.Blocking, Status: evidence.Proven, Satisfied: true}
 		for _, subject := range p.Requires {
 			ev, ok := latest[subject]
 			if !ok {
 				cr.Status = worse(cr.Status, evidence.Unproven)
+				cr.Satisfied = false
 				cr.Reasons = append(cr.Reasons, "missing evidence for "+subject)
 				continue
 			}
@@ -52,12 +54,13 @@ func Evaluate(policy config.CertificationPolicy, latest map[string]evidence.Reco
 			if !ev.Fresh(current) {
 				status = evidence.Stale
 			}
+			cr.Status = worse(cr.Status, status)
 			if !allowed(status, p.AllowStates) {
-				cr.Status = worse(cr.Status, status)
+				cr.Satisfied = false
 				cr.Reasons = append(cr.Reasons, string(status)+" evidence for "+subject)
 			}
 		}
-		if p.Blocking && cr.Status != evidence.Proven {
+		if p.Blocking && !cr.Satisfied {
 			r.Verdict = "NOT_CERTIFIED"
 		}
 		r.Claims = append(r.Claims, cr)
@@ -71,6 +74,11 @@ func Evaluate(policy config.CertificationPolicy, latest map[string]evidence.Reco
 	for _, c := range r.Claims {
 		h.Write([]byte(c.ClaimID))
 		h.Write([]byte(c.Status))
+		if c.Satisfied {
+			h.Write([]byte{1})
+		} else {
+			h.Write([]byte{0})
+		}
 		for _, e := range c.EvidenceIDs {
 			h.Write([]byte(e))
 		}

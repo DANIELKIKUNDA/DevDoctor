@@ -1,0 +1,7 @@
+version: 1
+claims:
+  typecheck:
+    description: TypeScript strict typecheck passes
+    blocking: true
+    requires: ["check:typecheck"]
+    allow_states: ["PROVEN"]

@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -22,7 +22,7 @@ jobs:
         with:
           go-version: '1.23.x'
           cache: true
-      - name: Format check
+      - name: Format
         run: go fmt ./...
       - name: Ensure formatting produced no diff
         run: git diff --exit-code
@@ -32,8 +32,23 @@ jobs:
         run: go test -count=1 ./...
       - name: Build
         run: go build -trimpath ./cmd/devdoctor
-      - name: Self config smoke
+      - name: Self config
         run: go run ./cmd/devdoctor --format agent-json config validate
+      - name: Self preflight
+        run: go run ./cmd/devdoctor --format agent-json preflight
+      - name: Self run
+        run: go run ./cmd/devdoctor --format agent-json run
+      - name: Self certify
+        run: go run ./cmd/devdoctor --format agent-json certify
+      - name: Agent report
+        run: go run ./cmd/devdoctor report --agent
+      - name: Upload self-audit reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdoctor-self-audit-${{ matrix.os }}
+          path: .devdoctor-state/runs/*/report-*
+          if-no-files-found: ignore
 
   race:
     name: race-linux
@@ -45,3 +60,20 @@ jobs:
           go-version: '1.23.x'
           cache: true
       - run: go test -race -count=1 ./...
+
+  typescript-acceptance:
+    name: typescript-acceptance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned TypeScript provider
+        run: npm install --global typescript@5.8.3
+      - name: Validate a real TypeScript project through DevDoctor
+        run: ./scripts/validate-typescript-fixture.sh

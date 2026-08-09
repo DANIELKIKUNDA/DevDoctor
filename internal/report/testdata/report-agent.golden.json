@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "run_id": "DD-RUN-GOLDEN",
+  "status": "pass",
+  "started_at": "2026-08-09T12:00:00Z",
+  "finished_at": "2026-08-09T12:00:02Z",
+  "environment": {
+    "os": "linux",
+    "arch": "amd64",
+    "ready": true,
+    "fingerprint": "env-fingerprint"
+  },
+  "summary": {
+    "pass": 1,
+    "fail": 0,
+    "timeout": 0,
+    "error": 0,
+    "cancelled": 0,
+    "blocked": 0,
+    "skipped": 0,
+    "issues": 0,
+    "evidence": 1
+  },
+  "checks": [
+    {
+      "id": "unit",
+      "status": "PASS",
+      "attempts": 1,
+      "duration_ms": 2000,
+      "exit_code": 0
+    }
+  ],
+  "issues": null,
+  "evidence": [
+    {
+      "id": "DD-EVI-GOLDEN",
+      "subject": "check:unit",
+      "result": "PROVEN"
+    }
+  ],
+  "certification": {
+    "id": "DD-CERT-GOLDEN",
+    "verdict": "CERTIFIED",
+    "fingerprint": "cert-fingerprint",
+    "claims": [
+      {
+        "id": "unit",
+        "blocking": true,
+        "status": "PROVEN",
+        "satisfied": true
+      }
+    ]
+  },
+  "context_reduction": {
+    "raw_output_bytes": 10000,
+    "agent_report_bytes": 1000,
+    "reduction_percent": 90
+  },
+  "artifacts": {
+    "run_state": "runs/DD-RUN-GOLDEN/run.json",
+    "preflight": "runs/DD-RUN-GOLDEN/preflight.json",
+    "diagnostics": "runs/DD-RUN-GOLDEN/diagnostics.json",
+    "evidence": "runs/DD-RUN-GOLDEN/evidence.json",
+    "agent_report": "runs/DD-RUN-GOLDEN/report-agent.json",
+    "human_report": "runs/DD-RUN-GOLDEN/report-human.md"
+  }
+}

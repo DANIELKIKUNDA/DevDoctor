@@ -15,17 +15,18 @@ const (
 )
 
 type Record struct {
-	EvidenceID             string    `json:"evidence_id"`
-	RunID                  string    `json:"run_id"`
-	Provider               string    `json:"provider"`
-	Subject                string    `json:"subject"`
-	Result                 Status    `json:"result"`
-	SourceArtifact         string    `json:"source_artifact,omitempty"`
-	GitState               string    `json:"git_state"`
-	ConfigFingerprint      string    `json:"config_fingerprint"`
-	ProviderFingerprint    string    `json:"provider_fingerprint"`
-	EnvironmentFingerprint string    `json:"environment_fingerprint"`
-	Timestamp              time.Time `json:"timestamp"`
+	EvidenceID             string            `json:"evidence_id"`
+	RunID                  string            `json:"run_id"`
+	Provider               string            `json:"provider"`
+	Subject                string            `json:"subject"`
+	Result                 Status            `json:"result"`
+	SourceArtifact         string            `json:"source_artifact,omitempty"`
+	GitState               string            `json:"git_state"`
+	ConfigFingerprint      string            `json:"config_fingerprint"`
+	ProviderFingerprint    string            `json:"provider_fingerprint"`
+	EnvironmentFingerprint string            `json:"environment_fingerprint"`
+	Timestamp              time.Time         `json:"timestamp"`
+	Observations           map[string]string `json:"observations,omitempty"`
 }
 
 type Fingerprints struct {

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/domain"
 	platformfs "github.com/DANIELKIKUNDA/DevDoctor/internal/platform/filesystem"
 )
 
@@ -138,4 +140,126 @@ func writeCLIProject(t *testing.T, config string) string {
 		t.Fatal(err)
 	}
 	return root
+}
+
+func TestRunRedactsSecretFromPersistedArtifactAndAgentReport(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".devdoctor"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	configText := `version: 1
+project:
+  id: secret-test
+  name: Secret Test
+execution:
+  state_dir: .devdoctor-state
+checks:
+  leak:
+    adapter: generic
+    command:
+      executable: go
+      args: ["run", "helper.go"]
+    timeout:
+      hard: 2m
+preflight:
+  variables:
+    DEVDOCTOR_TEST_SECRET:
+      required: true
+      secret: true
+`
+	if err := os.WriteFile(filepath.Join(root, ".devdoctor", "devdoctor.yaml"), []byte(configText), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "helper.go"), []byte("package main\nimport (\"fmt\"; \"os\")\nfunc main(){fmt.Printf(\"token=%s\\n\", os.Getenv(\"DEVDOCTOR_TEST_SECRET\"))}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte(".devdoctor-state/\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initGitProject(t, root)
+	t.Setenv("DEVDOCTOR_TEST_SECRET", "ULTRA_PRIVATE_TEST_VALUE_987654")
+
+	stdout, stderr, code := runCLI(t, []string{"--project", root, "--format", "agent-json", "run"})
+	if code != ExitOK || stderr != "" {
+		t.Fatalf("exit=%d stderr=%s stdout=%s", code, stderr, stdout)
+	}
+	if strings.Contains(stdout, "ULTRA_PRIVATE_TEST_VALUE_987654") {
+		t.Fatal("secret leaked to agent output")
+	}
+	var payload struct {
+		RunID string `json:"run_id"`
+	}
+	if err := json.Unmarshal([]byte(stdout), &payload); err != nil {
+		t.Fatal(err)
+	}
+	artifact := filepath.Join(root, ".devdoctor-state", "runs", payload.RunID, "checks", "leak", "attempt-01", "stdout.log")
+	b, err := os.ReadFile(artifact)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), "ULTRA_PRIVATE_TEST_VALUE_987654") || !strings.Contains(string(b), "[REDACTED]") {
+		t.Fatalf("persisted stdout was not redacted: %s", b)
+	}
+	reportBytes, err := os.ReadFile(filepath.Join(root, ".devdoctor-state", "runs", payload.RunID, "report-agent.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(reportBytes), "ULTRA_PRIVATE_TEST_VALUE_987654") {
+		t.Fatal("secret leaked to persisted report")
+	}
+}
+
+func TestReportFlagsAreMutuallyExclusive(t *testing.T) {
+	_, _, code := runCLI(t, []string{"report", "--human", "--agent"})
+	if code != ExitUsage {
+		t.Fatalf("exit=%d, want usage", code)
+	}
+}
+
+func initGitProject(t *testing.T, root string) {
+	t.Helper()
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "DevDoctor Test"}, {"config", "user.email", "devdoctor@example.invalid"}, {"add", "."}, {"commit", "-q", "-m", "baseline"}} {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+}
+
+func TestConfigValidateRejectsUnknownAdapter(t *testing.T) {
+	root := writeCLIProject(t, `version: 1
+project:
+  name: Unknown Adapter
+checks:
+  typo:
+    adapter: typescrpt
+    command:
+      executable: tsc
+`)
+	_, stderr, code := runCLI(t, []string{"--project", root, "config", "validate"})
+	if code != ExitConfiguration || !strings.Contains(stderr, "unknown adapter") {
+		t.Fatalf("exit=%d stderr=%s", code, stderr)
+	}
+}
+
+func TestRunExitCodePriorityIsDeterministic(t *testing.T) {
+	failAndBlocked := map[string]domain.CheckResult{
+		"root":      {Status: domain.CheckFail},
+		"dependent": {Status: domain.CheckBlocked},
+	}
+	for i := 0; i < 100; i++ {
+		if got := exitCodeForRun(failAndBlocked); got != ExitCheckFailed {
+			t.Fatalf("fail must dominate dependent blocked status; got %d", got)
+		}
+	}
+	if got := exitCodeForRun(map[string]domain.CheckResult{"timeout": {Status: domain.CheckTimeout}, "blocked": {Status: domain.CheckBlocked}}); got != ExitTimeout {
+		t.Fatalf("timeout must dominate blocked; got %d", got)
+	}
+	if got := exitCodeForRun(map[string]domain.CheckResult{"error": {Status: domain.CheckError}, "timeout": {Status: domain.CheckTimeout}}); got != ExitExecutionError {
+		t.Fatalf("infrastructure error must dominate timeout; got %d", got)
+	}
+	if got := exitCodeForRun(map[string]domain.CheckResult{"cancel": {Status: domain.CheckCancelled}, "error": {Status: domain.CheckError}}); got != ExitCancelled {
+		t.Fatalf("cancellation must dominate; got %d", got)
+	}
 }

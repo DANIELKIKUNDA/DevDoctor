@@ -50,6 +50,9 @@ func LoadCertificationPolicy(path string) (CertificationPolicy, error) {
 			return out, e
 		}
 		for id, n := range cm {
+			if !profileIDPattern.MatchString(id) {
+				return out, fmt.Errorf("invalid certification claim id %q", id)
+			}
 			path := "claims." + id
 			mm, e := expectMap(n, path)
 			if e != nil {
@@ -92,6 +95,18 @@ func LoadCertificationPolicy(path string) (CertificationPolicy, error) {
 			if len(c.AllowStates) == 0 {
 				c.AllowStates = []string{"PROVEN"}
 			}
+			seenStates := map[string]bool{}
+			for i, state := range c.AllowStates {
+				state = strings.ToUpper(strings.TrimSpace(state))
+				if !validEvidenceState(state) {
+					return out, fmt.Errorf("%s.allow_states contains unsupported state %q", path, state)
+				}
+				if seenStates[state] {
+					return out, fmt.Errorf("%s.allow_states contains duplicate state %q", path, state)
+				}
+				seenStates[state] = true
+				c.AllowStates[i] = state
+			}
 			out.Claims[id] = c
 		}
 	}
@@ -99,4 +114,13 @@ func LoadCertificationPolicy(path string) (CertificationPolicy, error) {
 		return out, fmt.Errorf("certification policy must define at least one claim")
 	}
 	return out, nil
+}
+
+func validEvidenceState(state string) bool {
+	switch state {
+	case "PROVEN", "FAILED", "UNPROVEN", "STALE", "BLOCKED", "HUMAN_REVIEW_REQUIRED", "NOT_APPLICABLE":
+		return true
+	default:
+		return false
+	}
 }

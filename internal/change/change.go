@@ -3,6 +3,7 @@ package change
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -79,6 +80,30 @@ func Analyze(ctx context.Context, root, base string, scopes []string) (Report, e
 			r.Findings = append(r.Findings, Finding{Code: "GIT_SENSITIVE_" + strings.ToUpper(tag), Severity: "info", Path: fc.Path, Message: "sensitive change area: " + tag})
 		}
 	}
+	untracked, err := untrackedFiles(ctx, root)
+	if err != nil {
+		return r, err
+	}
+	known := make(map[string]bool, len(r.Changes))
+	for _, change := range r.Changes {
+		known[change.Path] = true
+	}
+	for _, path := range untracked {
+		if known[path] {
+			continue
+		}
+		fc := FileChange{Status: "A", Path: path, InScope: inScope(path, scopes), Sensitive: classifySensitive(path)}
+		r.Changes = append(r.Changes, fc)
+		if len(scopes) > 0 && !fc.InScope {
+			r.Findings = append(r.Findings, Finding{Code: "GIT_OUT_OF_SCOPE", Severity: "warning", Path: fc.Path, Message: "untracked file is outside declared scope"})
+		}
+		for _, tag := range fc.Sensitive {
+			r.Findings = append(r.Findings, Finding{Code: "GIT_SENSITIVE_" + strings.ToUpper(tag), Severity: "info", Path: fc.Path, Message: "sensitive change area: " + tag})
+		}
+		if findings, scanErr := scanUntrackedFile(root, path); scanErr == nil {
+			r.Findings = append(r.Findings, findings...)
+		}
+	}
 	r.ChangedCount = len(r.Changes)
 	diff, err := git(ctx, root, "diff", "--unified=1", base, "--")
 	if err != nil {
@@ -113,6 +138,51 @@ func git(ctx context.Context, root string, args ...string) (string, error) {
 	}
 	return strings.TrimSpace(string(b)), nil
 }
+func untrackedFiles(ctx context.Context, root string) ([]string, error) {
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "git", "status", "--porcelain=v1", "-z", "--untracked-files=all")
+	cmd.Dir = root
+	b, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git status untracked: %w", err)
+	}
+	var out []string
+	for _, record := range strings.Split(string(b), "\x00") {
+		if strings.HasPrefix(record, "?? ") {
+			path := normalize(strings.TrimPrefix(record, "?? "))
+			if path != "" {
+				out = append(out, path)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func scanUntrackedFile(root, rel string) ([]Finding, error) {
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1024*1024 {
+		return nil, err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	if strings.IndexByte(string(b), 0) >= 0 {
+		return nil, nil
+	}
+	var diff strings.Builder
+	fmt.Fprintf(&diff, "+++ b/%s\n", rel)
+	for _, line := range strings.Split(string(b), "\n") {
+		diff.WriteByte('+')
+		diff.WriteString(line)
+		diff.WriteByte('\n')
+	}
+	return scanDiff(diff.String()), nil
+}
+
 func normalize(p string) string { return filepath.ToSlash(strings.TrimSpace(p)) }
 func inScope(p string, scopes []string) bool {
 	if len(scopes) == 0 {
@@ -154,7 +224,86 @@ func classifySensitive(p string) []string {
 	return out
 }
 
-var skipPatterns = []*regexp.Regexp{regexp.MustCompile(`(?i)^\+.*\.(skip|only)\s*\(`), regexp.MustCompile(`(?i)^\+.*\bdescribe\.skip\b`), regexp.MustCompile(`(?i)^\+.*\bit\.skip\b`), regexp.MustCompile(`(?i)^\+.*@ts-ignore`), regexp.MustCompile(`(?i)^\+.*eslint-disable`), regexp.MustCompile(`(?i)^\+.*continue-on-error:\s*true`), regexp.MustCompile(`(?i)^\+.*allow_failure\s*[:=]\s*true`), regexp.MustCompile(`(?i)^\+.*--no-verify`)}
+var (
+	jsTestDisablePatterns = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)^\+\s*(?:test|it|describe)\.(?:skip|only)\s*\(`),
+		regexp.MustCompile(`(?i)^\+\s*(?:test|it|describe)\.(?:skip|only)\b`),
+	}
+	goTestDisablePattern      = regexp.MustCompile(`^\+\s*[A-Za-z_][A-Za-z0-9_]*\.Skip(?:Now|f)?\s*\(`)
+	pythonTestDisablePatterns = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)^\+\s*@pytest\.mark\.(?:skip|skipif)\b`),
+		regexp.MustCompile(`(?i)^\+\s*@unittest\.skip(?:If|Unless)?\s*\(`),
+	}
+	tsIgnorePattern      = regexp.MustCompile(`(?i)^\+.*@ts-ignore`)
+	eslintDisablePattern = regexp.MustCompile(`(?i)^\+.*eslint-disable`)
+	ciWeakeningPatterns  = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)^\+.*continue-on-error:\s*true`),
+		regexp.MustCompile(`(?i)^\+.*allow_failure\s*[:=]\s*true`),
+	}
+	noVerifyPattern = regexp.MustCompile(`(?i)^\+.*--no-verify`)
+)
+
+func weakeningFinding(path, line string) (Finding, bool) {
+	if !strings.HasPrefix(line, "+") || strings.HasPrefix(line, "+++") {
+		return Finding{}, false
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	lowerPath := strings.ToLower(normalize(path))
+	code := "GIT_VALIDATION_WEAKENING"
+	disabled := false
+
+	switch ext {
+	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs":
+		for _, re := range jsTestDisablePatterns {
+			if re.MatchString(line) {
+				disabled = true
+				break
+			}
+		}
+		if tsIgnorePattern.MatchString(line) || eslintDisablePattern.MatchString(line) {
+			disabled = true
+		}
+	case ".go":
+		disabled = goTestDisablePattern.MatchString(line)
+	case ".py":
+		for _, re := range pythonTestDisablePatterns {
+			if re.MatchString(line) {
+				disabled = true
+				break
+			}
+		}
+	}
+	if disabled {
+		code = "GIT_TEST_OR_RULE_DISABLED"
+		return Finding{Code: code, Severity: "warning", Path: path, Message: "change may weaken validation", Evidence: truncate(strings.TrimSpace(line), 220)}, true
+	}
+	if ext == ".yml" || ext == ".yaml" || strings.Contains(lowerPath, ".github/workflows/") {
+		for _, re := range ciWeakeningPatterns {
+			if re.MatchString(line) {
+				return Finding{Code: code, Severity: "warning", Path: path, Message: "change may weaken validation", Evidence: truncate(strings.TrimSpace(line), 220)}, true
+			}
+		}
+	}
+	if noVerifyPattern.MatchString(line) && noVerifyIsActionable(path, line) {
+		return Finding{Code: code, Severity: "warning", Path: path, Message: "change may weaken validation", Evidence: truncate(strings.TrimSpace(line), 220)}, true
+	}
+	return Finding{}, false
+}
+
+func noVerifyIsActionable(path, line string) bool {
+	ext := strings.ToLower(filepath.Ext(path))
+	lower := strings.ToLower(line)
+	switch ext {
+	case ".sh", ".bash", ".zsh", ".fish", ".ps1", ".bat", ".cmd", ".yml", ".yaml", ".json":
+		return true
+	case ".go":
+		return strings.Contains(lower, "exec.command") || strings.Contains(lower, "commandcontext") || strings.Contains(lower, "[]string")
+	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs":
+		return strings.Contains(lower, "spawn") || strings.Contains(lower, "exec(") || strings.Contains(lower, "execa")
+	default:
+		return false
+	}
+}
 
 func scanDiff(diff string) []Finding {
 	var out []Finding
@@ -171,16 +320,8 @@ func scanDiff(diff string) []Finding {
 		if strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "---") && isTestPath(path) {
 			removedTest++
 		}
-		for _, re := range skipPatterns {
-			if re.MatchString(line) {
-				sev := "warning"
-				code := "GIT_VALIDATION_WEAKENING"
-				if strings.Contains(strings.ToLower(line), ".skip") || strings.Contains(strings.ToLower(line), "eslint-disable") {
-					code = "GIT_TEST_OR_RULE_DISABLED"
-				}
-				out = append(out, Finding{Code: code, Severity: sev, Path: path, Message: "change may weaken validation", Evidence: truncate(strings.TrimSpace(line), 220)})
-				break
-			}
+		if finding, ok := weakeningFinding(path, line); ok {
+			out = append(out, finding)
 		}
 	}
 	if removedTest > 0 {

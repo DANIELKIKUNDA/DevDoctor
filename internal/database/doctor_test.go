@@ -30,3 +30,31 @@ func TestInvalidDSNRejected(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestClassifyMigrationStateDetectsPendingAndOutOfOrderHole(t *testing.T) {
+	state := MigrationState{
+		Local:   []string{"001_init.sql", "002_users.sql", "003_orders.sql"},
+		Applied: []string{"001_init.sql", "003_orders.sql"},
+	}
+	classifyMigrationState(&state)
+	if len(state.Pending) != 1 || state.Pending[0] != "002_users.sql" {
+		t.Fatalf("pending=%v", state.Pending)
+	}
+	if len(state.OutOfOrder) != 1 || state.OutOfOrder[0] != "002_users.sql" {
+		t.Fatalf("out_of_order=%v", state.OutOfOrder)
+	}
+}
+
+func TestClassifyMigrationStateDoesNotCallTrailingPendingOutOfOrder(t *testing.T) {
+	state := MigrationState{
+		Local:   []string{"001_init.sql", "002_users.sql", "003_orders.sql"},
+		Applied: []string{"001_init.sql"},
+	}
+	classifyMigrationState(&state)
+	if len(state.Pending) != 2 {
+		t.Fatalf("pending=%v", state.Pending)
+	}
+	if len(state.OutOfOrder) != 0 {
+		t.Fatalf("out_of_order=%v", state.OutOfOrder)
+	}
+}

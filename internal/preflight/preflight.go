@@ -44,8 +44,11 @@ type Snapshot struct {
 	DiskFreeMB  int64     `json:"disk_free_mb"`
 }
 
-func Run(ctx context.Context, root, stateDir string, cfg config.PreflightConfig) Snapshot {
+func Run(ctx context.Context, root, stateDir string, cfg config.PreflightConfig, profile ...string) Snapshot {
 	s := Snapshot{OS: runtime.GOOS, Arch: runtime.GOARCH, Timestamp: time.Now().UTC(), Ready: true, DiskFreeMB: -1}
+	if len(profile) > 0 && strings.TrimSpace(profile[0]) != "" {
+		s.Checks = append(s.Checks, Check{ID: "profile.selected", Status: StatusPass, Required: true, Observed: strings.TrimSpace(profile[0])})
+	}
 	ids := make([]string, 0, len(cfg.Tools))
 	for id := range cfg.Tools {
 		ids = append(ids, id)
@@ -209,6 +212,9 @@ func choose(required bool, a, b Status) Status {
 }
 func probeWritableState(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
 		return err
 	}
 	f, err := os.CreateTemp(dir, ".preflight-")

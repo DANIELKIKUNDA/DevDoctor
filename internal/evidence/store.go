@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
 )
 
 var safeRun = regexp.MustCompile(`^DD-RUN-[A-Za-z0-9.Z-]+$`)
@@ -68,18 +71,26 @@ func (s Store) LatestBySubject() (map[string]Record, error) {
 	sc := bufio.NewScanner(f)
 	buf := make([]byte, 64*1024)
 	sc.Buffer(buf, 4*1024*1024)
+	line := 0
 	for sc.Scan() {
+		line++
 		var r Record
-		if json.Unmarshal(sc.Bytes(), &r) == nil {
-			out[r.Subject] = r
+		if err := json.Unmarshal(sc.Bytes(), &r); err != nil {
+			return nil, fmt.Errorf("invalid evidence ledger record at line %d: %w", line, err)
 		}
+		if r.Subject == "" || r.EvidenceID == "" {
+			return nil, fmt.Errorf("invalid evidence ledger record at line %d: missing identity", line)
+		}
+		out[r.Subject] = r
 	}
-	return out, sc.Err()
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 0 {
+		return nil, errors.New("evidence ledger is empty")
+	}
+	return out, nil
 }
 func atomic(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if e := os.WriteFile(tmp, b, 0o600); e != nil {
-		return e
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, b, 0o600)
 }

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
@@ -23,9 +22,10 @@ type RunState struct {
 }
 
 type Scheduler struct {
-	Executor    runner.Executor
-	MaxParallel int
-	Sink        StateSink
+	Executor       runner.Executor
+	MaxParallel    int
+	ResourceLimits map[string]int
+	Sink           StateSink
 }
 
 func (s Scheduler) Run(ctx context.Context, runID, root, artifactRoot string, checks map[string]config.CheckConfig) (RunState, error) {
@@ -66,6 +66,8 @@ func (s Scheduler) Resume(ctx context.Context, root, artifactRoot string, checks
 }
 
 func (s Scheduler) runState(ctx context.Context, root, artifactRoot string, checks map[string]config.CheckConfig, state RunState) (RunState, error) {
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	if s.Executor == nil {
 		return RunState{}, fmt.Errorf("executor is required")
 	}
@@ -75,17 +77,18 @@ func (s Scheduler) runState(ctx context.Context, root, artifactRoot string, chec
 	if err := validateDAG(checks); err != nil {
 		return RunState{}, err
 	}
-	_ = s.save(state)
+	if err := s.save(state); err != nil {
+		return state, fmt.Errorf("persist initial run state: %w", err)
+	}
 	type doneItem struct {
 		id     string
 		result domain.CheckResult
 	}
 	done := make(chan doneItem, len(checks))
 	running := map[string]struct{}{}
-	var mu sync.Mutex
 
 	for {
-		if ctx.Err() != nil {
+		if runCtx.Err() != nil {
 			for id, r := range state.Checks {
 				if !r.Status.Terminal() && r.Status != domain.CheckRunning {
 					r.Status = domain.CheckCancelled
@@ -96,7 +99,7 @@ func (s Scheduler) runState(ctx context.Context, root, artifactRoot string, chec
 			}
 		}
 		progress := false
-		ids := sortedIDs(checks)
+		ids := prioritizedIDs(checks)
 		for _, id := range ids {
 			r := state.Checks[id]
 			if r.Status != domain.CheckPending {
@@ -110,10 +113,21 @@ func (s Scheduler) runState(ctx context.Context, root, artifactRoot string, chec
 				r.ErrorMessage = "blocked by failed dependency"
 				state.Checks[id] = r
 				progress = true
-				_ = s.save(state)
+				if err := s.save(state); err != nil {
+					cancel()
+					for len(running) > 0 {
+						item := <-done
+						delete(running, item.id)
+						state.Checks[item.id] = item.result
+					}
+					return state, fmt.Errorf("persist blocked run state: %w", err)
+				}
 				continue
 			}
 			if !dependenciesDone(checks[id], state.Checks) {
+				continue
+			}
+			if !s.resourceAvailable(id, checks, running) {
 				continue
 			}
 			if len(running) >= s.MaxParallel {
@@ -122,12 +136,20 @@ func (s Scheduler) runState(ctx context.Context, root, artifactRoot string, chec
 			r.Status = domain.CheckRunning
 			r.StartedAt = time.Now().UTC()
 			state.Checks[id] = r
-			running[id] = struct{}{}
 			progress = true
-			_ = s.save(state)
+			if err := s.save(state); err != nil {
+				cancel()
+				for len(running) > 0 {
+					item := <-done
+					delete(running, item.id)
+					state.Checks[item.id] = item.result
+				}
+				return state, fmt.Errorf("persist running state: %w", err)
+			}
+			running[id] = struct{}{}
 			c := checks[id]
 			go func(id string, c config.CheckConfig) {
-				res := s.executeWithRetry(ctx, id, root, artifactRoot, c)
+				res := s.executeWithRetry(runCtx, id, root, artifactRoot, c)
 				done <- doneItem{id: id, result: res}
 			}(id, c)
 		}
@@ -140,17 +162,25 @@ func (s Scheduler) runState(ctx context.Context, root, artifactRoot string, chec
 		if len(running) > 0 {
 			select {
 			case item := <-done:
-				mu.Lock()
 				delete(running, item.id)
 				state.Checks[item.id] = item.result
-				mu.Unlock()
-				_ = s.save(state)
-			case <-ctx.Done():
+				if err := s.save(state); err != nil {
+					cancel()
+					for len(running) > 0 {
+						next := <-done
+						delete(running, next.id)
+						state.Checks[next.id] = next.result
+					}
+					return state, fmt.Errorf("persist completed check state: %w", err)
+				}
+			case <-runCtx.Done():
 			}
 		}
 	}
 	state.FinishedAt = time.Now().UTC()
-	_ = s.save(state)
+	if err := s.save(state); err != nil {
+		return state, fmt.Errorf("persist final run state: %w", err)
+	}
 	return state, nil
 }
 
@@ -227,14 +257,39 @@ func validateDAG(checks map[string]config.CheckConfig) error {
 	}
 	return nil
 }
-func sortedIDs(checks map[string]config.CheckConfig) []string {
+func prioritizedIDs(checks map[string]config.CheckConfig) []string {
 	ids := make([]string, 0, len(checks))
 	for id := range checks {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	sort.Slice(ids, func(i, j int) bool {
+		left, right := checks[ids[i]].Priority, checks[ids[j]].Priority
+		if left != right {
+			return left > right
+		}
+		return ids[i] < ids[j]
+	})
 	return ids
 }
+
+func (s Scheduler) resourceAvailable(id string, checks map[string]config.CheckConfig, running map[string]struct{}) bool {
+	class := checks[id].ResourceClass
+	if class == "" || len(s.ResourceLimits) == 0 {
+		return true
+	}
+	limit, limited := s.ResourceLimits[class]
+	if !limited {
+		return true
+	}
+	used := 0
+	for runningID := range running {
+		if checks[runningID].ResourceClass == class {
+			used++
+		}
+	}
+	return used < limit
+}
+
 func dependenciesDone(c config.CheckConfig, results map[string]domain.CheckResult) bool {
 	for _, d := range c.DependsOn {
 		if !results[d].Status.Terminal() {

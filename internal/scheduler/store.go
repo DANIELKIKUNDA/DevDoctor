@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
 	"path/filepath"
 )
 
@@ -20,12 +22,8 @@ func (s FileSink) SaveRun(state RunState) error {
 		return err
 	}
 	data = append(data, '\n')
-	tmp := filepath.Join(dir, "run.json.tmp")
 	target := filepath.Join(dir, "run.json")
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, target)
+	return atomicfile.Write(target, data, 0o600)
 }
 
 func (s FileSink) LoadRun(runID string) (RunState, error) {

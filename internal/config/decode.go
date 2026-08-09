@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 func decodeConfig(root *node) (Config, error) {
@@ -110,7 +111,7 @@ func decodeExecution(n *node, path string) (ExecutionConfig, error) {
 	if err != nil {
 		return ExecutionConfig{}, err
 	}
-	if err := rejectUnknown(m, path, "max_parallel", "state_dir", "allow_external_state_dir"); err != nil {
+	if err := rejectUnknown(m, path, "max_parallel", "state_dir", "allow_external_state_dir", "resource_limits"); err != nil {
 		return ExecutionConfig{}, err
 	}
 	var out ExecutionConfig
@@ -128,6 +129,12 @@ func decodeExecution(n *node, path string) (ExecutionConfig, error) {
 	}
 	if x := m["allow_external_state_dir"]; x != nil {
 		out.AllowExternalStateDir, err = expectBool(x, path+".allow_external_state_dir")
+		if err != nil {
+			return ExecutionConfig{}, err
+		}
+	}
+	if x := m["resource_limits"]; x != nil {
+		out.ResourceLimits, err = expectStringIntMap(x, path+".resource_limits")
 		if err != nil {
 			return ExecutionConfig{}, err
 		}
@@ -220,7 +227,7 @@ func decodeChecks(n *node) (map[string]CheckConfig, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := rejectUnknown(cm, path, "adapter", "enabled", "command", "depends_on", "timeout", "retry", "resource_class"); err != nil {
+		if err := rejectUnknown(cm, path, "adapter", "enabled", "command", "depends_on", "timeout", "retry", "resource_class", "priority"); err != nil {
 			return nil, err
 		}
 		var check CheckConfig
@@ -263,6 +270,12 @@ func decodeChecks(n *node) (map[string]CheckConfig, error) {
 		}
 		if x := cm["resource_class"]; x != nil {
 			check.ResourceClass, err = expectString(x, path+".resource_class")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if x := cm["priority"]; x != nil {
+			check.Priority, err = expectInt(x, path+".priority")
 			if err != nil {
 				return nil, err
 			}
@@ -362,6 +375,25 @@ func decodePolicies(n *node) (PoliciesConfig, error) {
 				return PoliciesConfig{}, err
 			}
 		}
+	}
+	return out, nil
+}
+
+func expectStringIntMap(n *node, path string) (map[string]int, error) {
+	m, err := expectMap(n, path)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(m))
+	for key, value := range m {
+		if strings.TrimSpace(key) == "" {
+			return nil, fmt.Errorf("%s contains an empty key", path)
+		}
+		n, err := expectInt(value, path+"."+key)
+		if err != nil {
+			return nil, err
+		}
+		out[key] = n
 	}
 	return out, nil
 }

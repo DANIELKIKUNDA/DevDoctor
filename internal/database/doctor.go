@@ -43,6 +43,7 @@ type MigrationState struct {
 	Local          []string `json:"local"`
 	Applied        []string `json:"applied"`
 	Pending        []string `json:"pending"`
+	OutOfOrder     []string `json:"out_of_order,omitempty"`
 	UnknownApplied []string `json:"unknown_applied"`
 }
 
@@ -151,7 +152,17 @@ func (d Doctor) query(ctx context.Context, executable string, env []string, quer
 	cmd := exec.CommandContext(ctx, executable, args...)
 	cmd.Dir = d.Root
 	cmd.Env = append(filteredPGEnv(os.Environ()), env...)
-	cmd.Env = append(cmd.Env, "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=5000")
+	statementTimeout := 5 * time.Second
+	if d.Config.StatementTimeout != "" {
+		if parsed, err := time.ParseDuration(d.Config.StatementTimeout); err == nil && parsed > 0 {
+			statementTimeout = parsed
+		}
+	}
+	statementMS := statementTimeout.Milliseconds()
+	if statementMS < 1 {
+		statementMS = 1
+	}
+	cmd.Env = append(cmd.Env, fmt.Sprintf("PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=%d", statementMS))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("psql structural inspection failed: %s", redactPSQLError(string(out)))
@@ -205,15 +216,34 @@ func (d Doctor) inspectMigrations(ctx context.Context, executable string, env []
 		}
 		state.Applied = applied
 	}
-	appliedSet := map[string]bool{}
+	classifyMigrationState(&state)
+	return state, nil
+}
+
+func classifyMigrationState(state *MigrationState) {
+	appliedSet := make(map[string]bool, len(state.Applied))
 	for _, name := range state.Applied {
 		appliedSet[name] = true
 	}
-	localSet := map[string]bool{}
-	for _, name := range state.Local {
+	localSet := make(map[string]bool, len(state.Local))
+	lastAppliedIndex := -1
+	for i, name := range state.Local {
 		localSet[name] = true
-		if !appliedSet[name] {
-			state.Pending = append(state.Pending, name)
+		if appliedSet[name] {
+			lastAppliedIndex = i
+		}
+	}
+	for i, name := range state.Local {
+		if appliedSet[name] {
+			continue
+		}
+		state.Pending = append(state.Pending, name)
+		// A missing local migration before a later applied local migration is a
+		// deterministic hole in the sequence. We can flag that as out-of-order
+		// without guessing application timestamps that the project adapter does
+		// not expose.
+		if i < lastAppliedIndex {
+			state.OutOfOrder = append(state.OutOfOrder, name)
 		}
 	}
 	for _, name := range state.Applied {
@@ -221,7 +251,6 @@ func (d Doctor) inspectMigrations(ctx context.Context, executable string, env []
 			state.UnknownApplied = append(state.UnknownApplied, name)
 		}
 	}
-	return state, nil
 }
 
 func postgresEnv(raw string) ([]string, error) {

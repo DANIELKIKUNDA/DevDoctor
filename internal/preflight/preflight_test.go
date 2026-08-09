@@ -45,3 +45,16 @@ func TestFingerprintIgnoresVolatileDiskFreeValue(t *testing.T) {
 		t.Fatal("volatile disk free value must not stale evidence")
 	}
 }
+
+func TestSelectedProfileParticipatesInEnvironmentFingerprint(t *testing.T) {
+	root, state := t.TempDir(), t.TempDir()
+	cfg := config.PreflightConfig{}
+	local := Run(context.Background(), root, state, cfg, "local")
+	ci := Run(context.Background(), root, state, cfg, "ci")
+	if local.Fingerprint == ci.Fingerprint {
+		t.Fatalf("profile change must alter environment fingerprint: %s", local.Fingerprint)
+	}
+	if len(local.Checks) == 0 || local.Checks[0].ID != "profile.selected" || local.Checks[0].Observed != "local" {
+		t.Fatalf("selected profile not reported: %+v", local.Checks)
+	}
+}

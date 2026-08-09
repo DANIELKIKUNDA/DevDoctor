@@ -296,3 +296,96 @@ func assertCode(t *testing.T, err error, want apperr.Code) {
 		t.Fatalf("error code = %s, want %s; err=%v", got, want, err)
 	}
 }
+
+func TestPreflightPathCannotEscapeProject(t *testing.T) {
+	root := writeProjectConfig(t, `version: 1
+project:
+  id: x
+  name: X
+preflight:
+  paths:
+    escape:
+      path: ../outside
+      required: true
+`)
+	_, err := Load(platformfs.New(), root, "")
+	if err == nil || apperr.CodeOf(err) != apperr.CodeConfigInvalid {
+		t.Fatalf("expected config-invalid traversal rejection, got %v", err)
+	}
+}
+
+func TestCertificationPolicyRejectsUnknownEvidenceState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "certification.yaml")
+	if err := os.WriteFile(path, []byte(`version: 1
+claims:
+  tests:
+    description: Tests
+    blocking: true
+    requires: ["check:test"]
+    allow_states: ["PROVN"]
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadCertificationPolicy(path); err == nil {
+		t.Fatal("unknown evidence state must be rejected instead of silently weakening certification")
+	}
+}
+
+func TestResourceLimitsAndPriorityAreValidatedAndResolved(t *testing.T) {
+	root := writeProjectConfig(t, `version: 1
+project:
+  name: Resource Project
+execution:
+  max_parallel: 4
+  resource_limits:
+    cpu: 2
+    database: 1
+checks:
+  fast:
+    adapter: generic
+    priority: 25
+    resource_class: cpu
+    command:
+      executable: go
+      args: ["version"]
+`)
+	resolved, err := Load(platformfs.New(), root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.ResourceLimits["cpu"] != 2 || resolved.ResourceLimits["database"] != 1 {
+		t.Fatalf("resource limits=%v", resolved.ResourceLimits)
+	}
+	if resolved.Config.Checks["fast"].Priority != 25 || resolved.Config.Checks["fast"].ResourceClass != "cpu" {
+		t.Fatalf("check=%+v", resolved.Config.Checks["fast"])
+	}
+}
+
+func TestInvalidResourceLimitAndPriorityAreRejected(t *testing.T) {
+	for name, body := range map[string]string{
+		"zero resource limit": `version: 1
+project:
+  name: Bad Resource
+execution:
+  resource_limits:
+    cpu: 0
+`,
+		"priority too high": `version: 1
+project:
+  name: Bad Priority
+checks:
+  x:
+    adapter: generic
+    priority: 101
+    command:
+      executable: go
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := writeProjectConfig(t, body)
+			if _, err := Load(platformfs.New(), root, ""); err == nil {
+				t.Fatal("expected configuration validation error")
+			}
+		})
+	}
+}

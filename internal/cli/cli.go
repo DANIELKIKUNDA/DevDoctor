@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -25,8 +27,10 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/logging"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/ports"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/preflight"
+	reportpkg "github.com/DANIELKIKUNDA/DevDoctor/internal/report"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/runner"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/scheduler"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/security"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/version"
 )
 
@@ -38,13 +42,14 @@ type Dependencies struct {
 }
 
 type globalOptions struct {
-	Project string
-	Profile string
-	Base    string
-	Scope   string
-	Format  string
-	Verbose bool
-	Help    bool
+	Project    string
+	Profile    string
+	Base       string
+	Scope      string
+	Format     string
+	ReportKind string
+	Verbose    bool
+	Help       bool
 }
 
 type Runner struct {
@@ -156,6 +161,19 @@ func (r *Runner) Run(args []string) int {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.certify", "certify does not accept positional arguments"))
 		}
 		return r.runCertify(opts)
+	case "report":
+		if opts.Help {
+			printReportHelp(r.deps.Stdout)
+			return ExitOK
+		}
+		if len(commandArgs) > 2 {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.report", "report accepts at most one run id"))
+		}
+		runID := ""
+		if len(commandArgs) == 2 {
+			runID = commandArgs[1]
+		}
+		return r.runReport(opts, runID)
 	default:
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli", fmt.Sprintf("unknown command %q", commandArgs[0])))
 	}
@@ -201,6 +219,12 @@ func (r *Runner) runConfig(opts globalOptions, args []string) int {
 	if err != nil {
 		return r.fail(opts, err)
 	}
+	if err := validateConfiguredAdapters(resolved.Config.Checks); err != nil {
+		return r.fail(opts, err)
+	}
+	if err := validateResolvedPolicies(r.deps.FS, resolved); err != nil {
+		return r.fail(opts, err)
+	}
 	if opts.Verbose {
 		logger := logging.New(r.deps.Stderr, logging.Options{Level: "debug", Format: resolved.Config.Logging.Format})
 		logger.Debug("configuration validated",
@@ -226,10 +250,11 @@ func (r *Runner) runConfig(opts globalOptions, args []string) int {
 				"name": resolved.Config.Project.Name,
 				"root": resolved.Root,
 			},
-			"profile":      resolved.Profile,
-			"max_parallel": resolved.MaxParallel,
-			"check_count":  len(checkIDs),
-			"check_ids":    checkIDs,
+			"profile":         resolved.Profile,
+			"max_parallel":    resolved.MaxParallel,
+			"resource_limits": resolved.ResourceLimits,
+			"check_count":     len(checkIDs),
+			"check_ids":       checkIDs,
 		}
 		return writeJSON(r.deps.Stdout, payload)
 	}
@@ -252,6 +277,12 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 	if err != nil {
 		return r.fail(opts, err)
 	}
+	if err := validateConfiguredAdapters(resolved.Config.Checks); err != nil {
+		return r.fail(opts, err)
+	}
+	if err := validateResolvedPolicies(r.deps.FS, resolved); err != nil {
+		return r.fail(opts, err)
+	}
 	ctx := r.deps.Context
 	if ctx == nil {
 		ctx = context.Background()
@@ -266,7 +297,7 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 	}
 	artifactRoot := filepath.Join(resolved.StateDir, "runs", runID)
 
-	preflightSnapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight)
+	preflightSnapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight, resolved.Profile)
 	if err := preflight.Save(resolved.StateDir, runID, preflightSnapshot); err != nil {
 		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist preflight snapshot", err))
 	}
@@ -290,7 +321,7 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 	}
 
 	sink := scheduler.FileSink{StateDir: resolved.StateDir}
-	sch := scheduler.Scheduler{Executor: runner.New(), MaxParallel: resolved.MaxParallel, Sink: sink}
+	sch := scheduler.Scheduler{Executor: runner.New(), MaxParallel: resolved.MaxParallel, ResourceLimits: resolved.ResourceLimits, Sink: sink}
 	var state scheduler.RunState
 	if resumeID == "" {
 		state, err = sch.Run(ctx, runID, resolved.Root, artifactRoot, resolved.Config.Checks)
@@ -320,31 +351,57 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 	}
 
 	registry := adapters.NewRegistry()
-	issues, parseErrs := adapters.ParseRun(registry, resolved.Config.Checks, state.Checks)
-	if err := (diagnostics.Store{StateDir: resolved.StateDir}).Save(state.RunID, issues); err != nil {
-		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist diagnostics", err))
+	issues, observations, parseErrs := adapters.ParseRun(registry, resolved.Config.Checks, state.Checks)
+	for id, values := range observations {
+		result := state.Checks[id]
+		result.Observations = values
+		state.Checks[id] = result
 	}
+	if len(observations) > 0 {
+		if err := sink.SaveRun(state); err != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist provider observations", err))
+		}
+	}
+	redactor := redactorFor(resolved)
+	issues = redactDiagnostics(redactor, issues)
 	if opts.Verbose {
 		for _, pe := range parseErrs {
 			fmt.Fprintf(r.deps.Stderr, "Diagnostic parser warning: %v\n", pe)
 		}
 	}
 
-	// Bind evidence to the final state after all checks. A check that modified code or
-	// configuration cannot accidentally certify the pre-run state.
+	// Bind evidence to the final source/config state after all checks. A check that
+	// modified the controlled project cannot accidentally certify the pre-run state.
 	finalFP, fpErr := currentFingerprints(ctx, resolved, preflightSnapshot.Fingerprint)
 	if fpErr != nil {
 		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.run", "cannot fingerprint final state", fpErr))
 	}
 	records := evidence.FromRun(state, resolved.Config.Checks, finalFP)
+	issues = bindDiagnosticEvidence(issues, records)
+
+	// Parsers see original tool output first; only completed artifacts are then
+	// sanitized before long-term retention and before diagnostics are persisted.
+	if err := redactRunArtifacts(redactor, state); err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot redact run artifacts", err))
+	}
+	if err := (diagnostics.Store{StateDir: resolved.StateDir}).Save(state.RunID, issues); err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist diagnostics", err))
+	}
 	if err := (evidence.Store{StateDir: resolved.StateDir}).SaveRun(state.RunID, records); err != nil {
 		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist evidence", err))
 	}
-	return r.renderRun(opts, state, issues, records)
+	bundle, err := reportpkg.Generate(resolved.StateDir, state.RunID, redactor)
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot generate run reports", err))
+	}
+	if err := reportpkg.Save(resolved.StateDir, bundle); err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist run reports", err))
+	}
+	return r.renderRun(opts, state, issues, records, bundle.Agent)
 }
 
 func currentFingerprints(ctx context.Context, resolved config.Resolved, environmentFingerprint string) (evidence.Fingerprints, error) {
-	gitFP, err := evidence.GitFingerprint(ctx, resolved.Root)
+	gitFP, err := evidence.GitFingerprint(ctx, resolved.Root, resolved.StateDir)
 	if err != nil {
 		return evidence.Fingerprints{}, err
 	}
@@ -353,10 +410,11 @@ func currentFingerprints(ctx context.Context, resolved config.Resolved, environm
 	if err != nil {
 		return evidence.Fingerprints{}, err
 	}
-	return evidence.Fingerprints{Git: gitFP, Config: configFP, Environment: environmentFingerprint, Providers: evidence.ProviderMap(resolved.Config.Checks)}, nil
+	providers := providerRuntimeFingerprints(ctx, resolved.Config.Checks)
+	return evidence.Fingerprints{Git: gitFP, Config: configFP, Environment: environmentFingerprint, Providers: providers}, nil
 }
 
-func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues []diagnostics.Diagnostic, records []evidence.Record) int {
+func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues []diagnostics.Diagnostic, records []evidence.Record, agentReport reportpkg.AgentReport) int {
 	counts := map[domain.CheckStatus]int{}
 	ids := make([]string, 0, len(state.Checks))
 	for id, result := range state.Checks {
@@ -364,37 +422,9 @@ func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues 
 		counts[result.Status]++
 	}
 	sort.Strings(ids)
-	exit := ExitOK
-	for _, result := range state.Checks {
-		switch result.Status {
-		case domain.CheckFail:
-			if exit == ExitOK {
-				exit = ExitCheckFailed
-			}
-		case domain.CheckTimeout:
-			if exit == ExitOK || exit == ExitCheckFailed {
-				exit = ExitTimeout
-			}
-		case domain.CheckCancelled:
-			exit = ExitCancelled
-		case domain.CheckError:
-			if exit != ExitCancelled {
-				exit = ExitExecutionError
-			}
-		case domain.CheckBlocked:
-			if exit == ExitOK {
-				exit = ExitBlocked
-			}
-		}
-	}
+	exit := exitCodeForRun(state.Checks)
 	if opts.Format == "agent-json" {
-		checks := make([]map[string]any, 0, len(ids))
-		for _, id := range ids {
-			res := state.Checks[id]
-			checks = append(checks, map[string]any{"id": id, "status": res.Status, "attempts": res.Attempts, "exit_code": res.ExitCode, "timeout_kind": res.TimeoutKind, "flaky": res.Flaky})
-		}
-		payload := map[string]any{"schema_version": 1, "command": "run", "run_id": state.RunID, "status": map[bool]string{true: "pass", false: "failed"}[exit == ExitOK], "summary": map[string]int{"pass": counts[domain.CheckPass], "fail": counts[domain.CheckFail], "timeout": counts[domain.CheckTimeout], "error": counts[domain.CheckError], "cancelled": counts[domain.CheckCancelled], "blocked": counts[domain.CheckBlocked], "skipped": counts[domain.CheckSkipped]}, "checks": checks, "issues": issues, "evidence": records}
-		_ = json.NewEncoder(r.deps.Stdout).Encode(payload)
+		_ = json.NewEncoder(r.deps.Stdout).Encode(agentReport)
 		return exit
 	}
 	fmt.Fprintf(r.deps.Stdout, "DevDoctor run %s\n", state.RunID)
@@ -409,9 +439,44 @@ func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues 
 	return exit
 }
 
+func exitCodeForRun(results map[string]domain.CheckResult) int {
+	hasBlocked, hasFail, hasTimeout, hasError, hasCancelled := false, false, false, false, false
+	for _, result := range results {
+		switch result.Status {
+		case domain.CheckBlocked:
+			hasBlocked = true
+		case domain.CheckFail:
+			hasFail = true
+		case domain.CheckTimeout:
+			hasTimeout = true
+		case domain.CheckError:
+			hasError = true
+		case domain.CheckCancelled:
+			hasCancelled = true
+		}
+	}
+	switch {
+	case hasCancelled:
+		return ExitCancelled
+	case hasError:
+		return ExitExecutionError
+	case hasTimeout:
+		return ExitTimeout
+	case hasFail:
+		return ExitCheckFailed
+	case hasBlocked:
+		return ExitBlocked
+	default:
+		return ExitOK
+	}
+}
+
 func (r *Runner) runCertify(opts globalOptions) int {
 	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
 	if err != nil {
+		return r.fail(opts, err)
+	}
+	if err := validateResolvedPolicies(r.deps.FS, resolved); err != nil {
 		return r.fail(opts, err)
 	}
 	if strings.TrimSpace(resolved.PolicyPaths.Certification) == "" {
@@ -425,7 +490,7 @@ func (r *Runner) runCertify(opts globalOptions) int {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	snapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight)
+	snapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight, resolved.Profile)
 	if !snapshot.Ready {
 		if opts.Format == "agent-json" {
 			_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "certify", "status": "blocked", "preflight": snapshot})
@@ -445,6 +510,15 @@ func (r *Runner) runCertify(opts globalOptions) int {
 	result := certify.Evaluate(policy, latest, fp)
 	if err := (certify.Store{StateDir: resolved.StateDir}).Save(result); err != nil {
 		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.certify", "cannot persist certification", err))
+	}
+	if runID, latestErr := reportpkg.LatestRunID(resolved.StateDir); latestErr == nil {
+		bundle, reportErr := reportpkg.Generate(resolved.StateDir, runID, redactorFor(resolved))
+		if reportErr != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.certify", "cannot refresh certification report", reportErr))
+		}
+		if reportErr = reportpkg.Save(resolved.StateDir, bundle); reportErr != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.certify", "cannot persist certification report", reportErr))
+		}
 	}
 	if opts.Format == "agent-json" {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "certify", "status": strings.ToLower(result.Verdict), "certification": result})
@@ -505,13 +579,16 @@ func (r *Runner) runInspectDatabase(opts globalOptions) int {
 		fmt.Fprintln(r.deps.Stdout, "Database Doctor: NOT CONFIGURED")
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, "Database Doctor: read_only=%t schemas=%d columns=%d constraints=%d indexes=%d pending_migrations=%d\n", report.ReadOnly, len(report.Schemas), len(report.Columns), len(report.Constraints), len(report.Indexes), len(report.Migrations.Pending))
+	fmt.Fprintf(r.deps.Stdout, "Database Doctor: read_only=%t schemas=%d columns=%d constraints=%d indexes=%d pending_migrations=%d out_of_order=%d\n", report.ReadOnly, len(report.Schemas), len(report.Columns), len(report.Constraints), len(report.Indexes), len(report.Migrations.Pending), len(report.Migrations.OutOfOrder))
 	return ExitOK
 }
 
 func (r *Runner) runChangeCheck(opts globalOptions) int {
 	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
 	if err != nil {
+		return r.fail(opts, err)
+	}
+	if err := validateResolvedPolicies(r.deps.FS, resolved); err != nil {
 		return r.fail(opts, err)
 	}
 	ctx := r.deps.Context
@@ -530,15 +607,13 @@ func (r *Runner) runChangeCheck(opts globalOptions) int {
 	}
 	var archReport architecture.Report
 	if strings.TrimSpace(resolved.PolicyPaths.Architecture) != "" {
-		if _, statErr := r.deps.FS.Stat(resolved.PolicyPaths.Architecture); statErr == nil {
-			policy, loadErr := config.LoadArchitecturePolicy(resolved.PolicyPaths.Architecture)
-			if loadErr != nil {
-				return r.fail(opts, apperr.Wrap(apperr.CodeConfigInvalid, "cli.check", "architecture policy invalid", loadErr))
-			}
-			archReport, err = architecture.Check(ctx, resolved.Root, policy)
-			if err != nil {
-				return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.check", "architecture analysis failed", err))
-			}
+		policy, loadErr := config.LoadArchitecturePolicy(resolved.PolicyPaths.Architecture)
+		if loadErr != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeConfigInvalid, "cli.check", "architecture policy invalid", loadErr))
+		}
+		archReport, err = architecture.Check(ctx, resolved.Root, policy)
+		if err != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.check", "architecture analysis failed", err))
 		}
 	}
 	blocking := changeReport.HasBlocking || archReport.Violations > 0
@@ -577,7 +652,7 @@ func (r *Runner) runPreflight(opts globalOptions) int {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	snapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight)
+	snapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight, resolved.Profile)
 	if opts.Format == "agent-json" {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "preflight", "status": map[bool]string{true: "pass", false: "failed"}[snapshot.Ready], "snapshot": snapshot})
 		if snapshot.Ready {
@@ -610,6 +685,167 @@ func (r *Runner) runDiagnose(opts globalOptions, issueID string) int {
 	}
 	fmt.Fprintf(r.deps.Stdout, "%s [%s] %s\nProvider: %s\nCheck: %s\nLocation: %s:%d:%d\nMessage: %s\nQuality: %s\nRaw artifact: %s\n", d.IssueID, d.Severity, d.Code, d.Provider, d.CheckID, d.File, d.Line, d.Column, d.Message, d.DiagnosticQuality, d.RawArtifact)
 	return ExitOK
+}
+
+func providerRuntimeFingerprints(ctx context.Context, checks map[string]config.CheckConfig) map[string]string {
+	registry := adapters.NewRegistry()
+	out := make(map[string]string, len(checks))
+	for id, check := range checks {
+		path := ""
+		identity := "missing"
+		if resolvedPath, err := exec.LookPath(check.Command.Executable); err == nil {
+			path = resolvedPath
+			if info, statErr := os.Stat(resolvedPath); statErr == nil {
+				identity = fmt.Sprintf("size=%d;mtime=%d;mode=%s", info.Size(), info.ModTime().UnixNano(), info.Mode().String())
+			}
+		}
+		version := ""
+		if adapter, ok := registry.Get(check.Adapter); ok {
+			descriptor := adapter.Describe()
+			availability := adapters.DetectExecutable(ctx, check.Command.Executable, descriptor.VersionArgs)
+			if availability.Version != "" {
+				version = availability.Version
+			}
+			if path == "" && availability.Path != "" {
+				path = availability.Path
+			}
+		}
+		out["check:"+id] = evidence.ProviderFingerprintForCheckWithRuntime(check, path, version, identity)
+	}
+	return out
+}
+
+func validateResolvedPolicies(fs ports.FileSystem, resolved config.Resolved) error {
+	policies := []struct {
+		name string
+		path string
+	}{
+		{name: "architecture", path: resolved.PolicyPaths.Architecture},
+		{name: "quality", path: resolved.PolicyPaths.Quality},
+		{name: "certification", path: resolved.PolicyPaths.Certification},
+	}
+	for _, policy := range policies {
+		if strings.TrimSpace(policy.path) == "" {
+			continue
+		}
+		info, err := fs.Stat(policy.path)
+		if err != nil {
+			return apperr.New(apperr.CodeConfigInvalid, "cli.policies", fmt.Sprintf("configured %s policy is missing: %s", policy.name, policy.path))
+		}
+		if info.IsDir() {
+			return apperr.New(apperr.CodeConfigInvalid, "cli.policies", fmt.Sprintf("configured %s policy must be a file: %s", policy.name, policy.path))
+		}
+	}
+	if strings.TrimSpace(resolved.PolicyPaths.Architecture) != "" {
+		if _, err := config.LoadArchitecturePolicy(resolved.PolicyPaths.Architecture); err != nil {
+			return apperr.Wrap(apperr.CodeConfigInvalid, "cli.policies", "architecture policy invalid", err)
+		}
+	}
+	if strings.TrimSpace(resolved.PolicyPaths.Certification) != "" {
+		if _, err := config.LoadCertificationPolicy(resolved.PolicyPaths.Certification); err != nil {
+			return apperr.Wrap(apperr.CodeConfigInvalid, "cli.policies", "certification policy invalid", err)
+		}
+	}
+	return nil
+}
+
+func validateConfiguredAdapters(checks map[string]config.CheckConfig) error {
+	registry := adapters.NewRegistry()
+	for id, check := range checks {
+		if _, ok := registry.Get(check.Adapter); !ok {
+			return apperr.New(apperr.CodeConfigInvalid, "cli.adapters", fmt.Sprintf("check %s references unknown adapter %q; use a built-in adapter or adapter: generic", id, check.Adapter))
+		}
+	}
+	return nil
+}
+
+func (r *Runner) runReport(opts globalOptions, runID string) int {
+	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
+	if err != nil {
+		return r.fail(opts, err)
+	}
+	bundle, err := reportpkg.Generate(resolved.StateDir, strings.TrimSpace(runID), redactorFor(resolved))
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.report", "cannot generate report", err))
+	}
+	if err := reportpkg.Save(resolved.StateDir, bundle); err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.report", "cannot persist report", err))
+	}
+	kind := opts.ReportKind
+	if kind == "" {
+		if opts.Format == "agent-json" {
+			kind = "agent"
+		} else {
+			kind = "human"
+		}
+	}
+	if kind == "agent" {
+		b, err := reportpkg.AgentJSON(bundle)
+		if err != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.report", "cannot encode agent report", err))
+		}
+		_, _ = r.deps.Stdout.Write(b)
+		return ExitOK
+	}
+	_, _ = r.deps.Stdout.Write(bundle.Human)
+	return ExitOK
+}
+
+func redactorFor(resolved config.Resolved) security.Redactor {
+	values := make([]string, 0, len(resolved.Config.Preflight.Variables))
+	for name, req := range resolved.Config.Preflight.Variables {
+		if !req.Secret {
+			continue
+		}
+		if value, ok := os.LookupEnv(name); ok && value != "" {
+			values = append(values, value)
+		}
+	}
+	return security.New(values...)
+}
+
+func redactDiagnostics(redactor security.Redactor, input []diagnostics.Diagnostic) []diagnostics.Diagnostic {
+	out := make([]diagnostics.Diagnostic, 0, len(input))
+	for _, d := range input {
+		message := redactor.RedactString(d.Message)
+		file := redactor.RedactString(d.File)
+		if message != d.Message || file != d.File {
+			clean := diagnostics.New(d.Provider, d.Code, d.Severity, file, d.Line, d.Column, message, d.DiagnosticQuality)
+			clean.Relation = d.Relation
+			clean.RootIssueID = d.RootIssueID
+			clean.EvidenceRef = d.EvidenceRef
+			clean.CheckID = d.CheckID
+			clean.RawArtifact = d.RawArtifact
+			clean.Count = d.Count
+			d = clean
+		}
+		out = append(out, d)
+	}
+	return out
+}
+
+func bindDiagnosticEvidence(input []diagnostics.Diagnostic, records []evidence.Record) []diagnostics.Diagnostic {
+	bySubject := make(map[string]string, len(records))
+	for _, record := range records {
+		bySubject[record.Subject] = record.EvidenceID
+	}
+	for i := range input {
+		if input[i].CheckID != "" {
+			input[i].EvidenceRef = bySubject["check:"+input[i].CheckID]
+		}
+	}
+	return input
+}
+
+func redactRunArtifacts(redactor security.Redactor, state scheduler.RunState) error {
+	for _, result := range state.Checks {
+		for _, path := range []string{result.StdoutPath, result.StderrPath} {
+			if err := redactor.RedactFile(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (r *Runner) fail(opts globalOptions, err error) int {
@@ -730,6 +966,20 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 			}
 			i++
 			opts.Format = args[i]
+			continue
+		}
+		if arg == "--human" {
+			if opts.ReportKind == "agent" {
+				return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--human and --agent are mutually exclusive")
+			}
+			opts.ReportKind = "human"
+			continue
+		}
+		if arg == "--agent" {
+			if opts.ReportKind == "human" {
+				return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--human and --agent are mutually exclusive")
+			}
+			opts.ReportKind = "agent"
 			continue
 		}
 		if strings.HasPrefix(arg, "-") {

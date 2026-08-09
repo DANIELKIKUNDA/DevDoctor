@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -14,12 +15,21 @@ import (
 
 func FromRun(run scheduler.RunState, checks map[string]config.CheckConfig, fp Fingerprints) []Record {
 	out := make([]Record, 0, len(run.Checks))
-	for id, res := range run.Checks {
+	ids := make([]string, 0, len(run.Checks))
+	for id := range run.Checks {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		res := run.Checks[id]
 		check := checks[id]
 		provider := check.Adapter
 		status := fromCheck(res)
 		subject := "check:" + id
-		providerFP := ProviderFingerprintForCheck(check)
+		providerFP := fp.Providers[subject]
+		if providerFP == "" {
+			providerFP = ProviderFingerprintForCheck(check)
+		}
 		seed := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%s\x00%s", run.RunID, subject, status, fp.Git, fp.Config, providerFP)
 		h := sha256.Sum256([]byte(seed))
 		eid := "DD-EVI-" + strings.ToUpper(hex.EncodeToString(h[:8]))
@@ -27,7 +37,7 @@ func FromRun(run scheduler.RunState, checks map[string]config.CheckConfig, fp Fi
 		if artifact == "" {
 			artifact = res.StdoutPath
 		}
-		out = append(out, Record{EvidenceID: eid, RunID: run.RunID, Provider: provider, Subject: subject, Result: status, SourceArtifact: artifact, GitState: fp.Git, ConfigFingerprint: fp.Config, ProviderFingerprint: providerFP, EnvironmentFingerprint: fp.Environment, Timestamp: time.Now().UTC()})
+		out = append(out, Record{EvidenceID: eid, RunID: run.RunID, Provider: provider, Subject: subject, Result: status, SourceArtifact: artifact, GitState: fp.Git, ConfigFingerprint: fp.Config, ProviderFingerprint: providerFP, EnvironmentFingerprint: fp.Environment, Timestamp: time.Now().UTC(), Observations: cloneObservations(res.Observations)})
 	}
 	return out
 }
@@ -62,6 +72,26 @@ func ProviderMap(checks map[string]config.CheckConfig) map[string]string {
 	out := make(map[string]string, len(checks))
 	for id, c := range checks {
 		out["check:"+id] = ProviderFingerprintForCheck(c)
+	}
+	return out
+}
+
+func ProviderFingerprintForCheckWithRuntime(c config.CheckConfig, executablePath, version, fileIdentity string) string {
+	h := sha256.New()
+	fmt.Fprintln(h, ProviderFingerprintForCheck(c))
+	fmt.Fprintln(h, executablePath)
+	fmt.Fprintln(h, version)
+	fmt.Fprintln(h, fileIdentity)
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func cloneObservations(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
 	}
 	return out
 }

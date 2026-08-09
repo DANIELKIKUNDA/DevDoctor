@@ -1,11 +1,19 @@
 package runner
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -107,5 +115,127 @@ func TestEventJournalExists(t *testing.T) {
 	}
 	if filepath.Base(r.EventsPath) != "events.ndjson" {
 		t.Fatal(r.EventsPath)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	var previous uint64
+	for _, line := range lines {
+		var event struct {
+			Sequence uint64 `json:"sequence"`
+		}
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Sequence <= previous {
+			t.Fatalf("event sequence not monotonic: %d after %d", event.Sequence, previous)
+		}
+		previous = event.Sequence
+	}
+}
+
+func TestLargeStdoutAndStderrAreStreamed(t *testing.T) {
+	const size = 2 * 1024 * 1024
+	s := shellSpec(t, "")
+	s.Executable = os.Args[0]
+	s.Args = []string{"-test.run=TestRunnerHelperProcess", "--"}
+	s.Environment = append(os.Environ(), "DEVDOCTOR_RUNNER_HELPER=large", fmt.Sprintf("DEVDOCTOR_RUNNER_BYTES=%d", size))
+	r := New().Execute(context.Background(), s)
+	if r.Status != domain.CheckPass {
+		t.Fatalf("%+v", r)
+	}
+	if r.StdoutBytes != size || r.StderrBytes != size {
+		t.Fatalf("unexpected byte metrics stdout=%d stderr=%d", r.StdoutBytes, r.StderrBytes)
+	}
+	for _, path := range []string{r.StdoutPath, r.StderrPath} {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Size() != size {
+			t.Fatalf("%s size=%d", path, info.Size())
+		}
+	}
+}
+
+func TestTimeoutKillsProcessTree(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "child-survived.txt")
+	s := shellSpec(t, "")
+	s.Executable = os.Args[0]
+	s.Args = []string{"-test.run=TestRunnerHelperProcess", "--"}
+	s.Environment = append(os.Environ(), "DEVDOCTOR_RUNNER_HELPER=parent", "DEVDOCTOR_RUNNER_MARKER="+marker)
+	s.Hard = 180 * time.Millisecond
+	r := New().Execute(context.Background(), s)
+	if r.Status != domain.CheckTimeout {
+		t.Fatalf("%+v", r)
+	}
+	time.Sleep(850 * time.Millisecond)
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("child process survived parent timeout and wrote marker")
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}
+
+func TestRunnerHelperProcess(t *testing.T) {
+	mode := os.Getenv("DEVDOCTOR_RUNNER_HELPER")
+	if mode == "" {
+		return
+	}
+	switch mode {
+	case "large":
+		n, _ := strconv.Atoi(os.Getenv("DEVDOCTOR_RUNNER_BYTES"))
+		chunk := bytes.Repeat([]byte("x"), 32*1024)
+		remaining := n
+		for remaining > 0 {
+			part := chunk
+			if remaining < len(part) {
+				part = part[:remaining]
+			}
+			_, _ = os.Stdout.Write(part)
+			_, _ = os.Stderr.Write(part)
+			remaining -= len(part)
+		}
+		os.Exit(0)
+	case "parent":
+		cmd := exec.Command(os.Args[0], "-test.run=TestRunnerHelperProcess", "--")
+		cmd.Env = append(os.Environ(), "DEVDOCTOR_RUNNER_HELPER=child")
+		if err := cmd.Start(); err != nil {
+			os.Exit(91)
+		}
+		time.Sleep(5 * time.Second)
+		os.Exit(0)
+	case "child":
+		time.Sleep(600 * time.Millisecond)
+		_ = os.WriteFile(os.Getenv("DEVDOCTOR_RUNNER_MARKER"), []byte("survived"), 0o600)
+		os.Exit(0)
+	default:
+		os.Exit(92)
+	}
+}
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("disk write failed") }
+
+func TestEventWriterCapturesStreamFailure(t *testing.T) {
+	var seq atomic.Uint64
+	var byteCount atomic.Int64
+	var last atomic.Int64
+	var first atomic.Bool
+	var eventMu sync.Mutex
+	var errMu sync.Mutex
+	var captured error
+	var events bytes.Buffer
+	w := &eventWriter{
+		stream: "stdout", dst: failingWriter{}, events: &events, eventMu: &eventMu,
+		sequence: &seq, bytes: &byteCount, lastActivity: &last, firstActivity: &first,
+		origin: time.Now(), errorMu: &errMu, streamError: &captured,
+	}
+	if _, err := w.Write([]byte("x")); err == nil {
+		t.Fatal("expected writer error")
+	}
+	errMu.Lock()
+	defer errMu.Unlock()
+	if captured == nil || !strings.Contains(captured.Error(), "disk write failed") {
+		t.Fatalf("stream failure was not captured: %v", captured)
 	}
 }

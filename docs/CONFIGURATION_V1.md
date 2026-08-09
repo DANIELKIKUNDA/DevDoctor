@@ -34,6 +34,8 @@ Checks use direct executable-plus-argv configuration:
 checks:
   unit:
     adapter: generic
+    priority: 20
+    resource_class: cpu
     command:
       executable: go
       args: ["test", "./..."]
@@ -48,9 +50,9 @@ A shell string such as:
 command: "go test ./..."
 ```
 
-is rejected. Phase 2 will execute configured commands without requiring implicit shell interpolation. This decision reduces quoting ambiguity and command-injection surface.
+is rejected. The execution engine executes configured commands without requiring implicit shell interpolation. This decision reduces quoting ambiguity and command-injection surface.
 
-## Complete Phase 1 root example
+## Root configuration example
 
 ```yaml
 version: 1
@@ -61,6 +63,9 @@ default_profile: local
 
 execution:
   max_parallel: 2
+  resource_limits:
+    cpu: 2
+    database: 1
   state_dir: .devdoctor-state
   allow_external_state_dir: false
 
@@ -81,6 +86,8 @@ profiles:
 checks:
   unit:
     adapter: generic
+    priority: 20
+    resource_class: cpu
     command:
       executable: go
       args: ["test", "./..."]
@@ -97,17 +104,19 @@ policies:
   certification: .devdoctor/certification.yaml
 ```
 
-Policy files are referenced by the root schema but are validated by the phases that introduce their semantics.
+Configured policy files must exist. Architecture and certification policies are parsed and semantically validated during `config validate`; the optional quality policy path is reserved for project-specific/external quality policy integration and is not silently ignored when configured.
 
 ## Defaults
 
 - `project.id`: derived from `project.name` when omitted.
 - `execution.max_parallel`: `2`.
 - `execution.state_dir`: `.devdoctor-state`.
+- `execution.resource_limits`: empty by default; when a check names a `resource_class`, an optional class limit constrains only that class in addition to `max_parallel`.
+- `checks.<id>.priority`: `0`; higher values run first among otherwise runnable checks, with stable check-ID ordering as the tie-breaker. Accepted range is `-100..100`.
 - `execution.allow_external_state_dir`: `false`; external state locations require explicit opt-in.
 - `logging.level`: `info`.
 - `logging.format`: `text`.
-- selected profile: explicit `--profile`, then `default_profile`, then `local` when present.
+- selected profile: explicit `--profile`, then `default_profile`, then `local` when present. The selected profile is recorded in preflight and participates in the environment fingerprint so evidence is conservatively invalidated when the execution profile changes.
 - profile `execution.max_parallel`: inherits the global value when omitted.
 
 ## Validation

@@ -3,6 +3,8 @@ package preflight
 import (
 	"encoding/json"
 	"os"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
 	"path/filepath"
 )
 
@@ -16,10 +18,18 @@ func Save(stateDir, runID string, snapshot Snapshot) error {
 		return err
 	}
 	b = append(b, '\n')
-	tmp := filepath.Join(dir, "preflight.json.tmp")
 	target := filepath.Join(dir, "preflight.json")
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
+	return atomicfile.Write(target, b, 0o600)
+}
+
+func Load(stateDir, runID string) (Snapshot, error) {
+	b, err := os.ReadFile(filepath.Join(stateDir, "runs", runID, "preflight.json"))
+	if err != nil {
+		return Snapshot{}, err
 	}
-	return os.Rename(tmp, target)
+	var snapshot Snapshot
+	if err := json.Unmarshal(b, &snapshot); err != nil {
+		return Snapshot{}, err
+	}
+	return snapshot, nil
 }

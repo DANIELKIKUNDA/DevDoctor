@@ -1,52 +1,47 @@
 # DevDoctor
 
-DevDoctor is a local, deterministic-first software project diagnostic, audit, orchestration, evidence, and certification CLI.
+DevDoctor is a local, deterministic-first software project doctor for humans, coding agents and CI. It orchestrates existing development tools, normalizes their results, records evidence and refuses to certify claims it cannot prove.
 
-## Product contract
-
-DevDoctor V1 is:
-
-- implemented in **Go**;
-- **CLI-first** and local-first;
-- deterministic-first and evidence-first;
-- designed to orchestrate existing tools instead of reimplementing them;
-- safe by default and non-destructive in V1;
-- distributed as standalone binaries for Windows and Linux, with macOS targeted for release when validated;
-- usable without any paid LLM API.
-
-Target commands for V1 include:
+## V1 capabilities
 
 ```text
 devdoctor preflight
-devdoctor inspect
 devdoctor run
-devdoctor diagnose
-devdoctor check
+devdoctor resume <run-id>
+devdoctor diagnose <issue-id>
+devdoctor check --base <ref>
+devdoctor inspect
+devdoctor inspect database
 devdoctor certify
-devdoctor report
+devdoctor report --agent
+devdoctor report --human
 ```
 
-Development proceeds in ten certifiable phases. A later phase must never be used to hide a blocking gap from an earlier phase.
+The V1 engine includes direct argv process execution, stdout/stderr streaming, startup/idle/hard timeouts, process-tree cancellation, retries, DAG scheduling, preflight, normalized diagnostics, Git change analysis, architecture policies, read-only PostgreSQL inspection, repository inspection, evidence freshness, certification, secret redaction and versioned reports.
 
-## Current status
+## Trust model
 
-Phase 1 — Foundation is the first implementation phase. Until a phase is certified, its capabilities must not be presented as production-complete.
+DevDoctor is deterministic-first, evidence-first, change-centric, local-first and safe by default. It does not modify audited source code in V1 and needs no paid LLM API. A PASS is not automatically a certification; blocking claims require fresh evidence.
 
-## Repository
+## Quick start for contributors
 
-Canonical product decisions and phase rules are documented under `docs/`. Runtime state belongs in `.devdoctor-state/` and is ignored by Git.
-
-## Phase 1 quick start
-
-With Go 1.23+ installed for development:
+Go 1.23+ is required to build DevDoctor itself:
 
 ```text
 go test ./...
-go build -o devdoctor ./cmd/devdoctor
-./devdoctor config validate
-./devdoctor --format agent-json config validate
+go vet ./...
+go build -o bin/devdoctor ./cmd/devdoctor
+./bin/devdoctor config validate
+./bin/devdoctor preflight
+./bin/devdoctor run
+./bin/devdoctor certify
+./bin/devdoctor report --agent
 ```
 
-The shipped end-user binary will not require Go to be installed.
+Released end-user binaries do not require Go to be installed unless the controlled project itself requires Go.
 
-See `docs/CONFIGURATION_V1.md`, `docs/EXIT_CODES.md`, and `docs/PHASE_01_FOUNDATION.md` for the frozen Foundation contracts.
+## Release-candidate status
+
+All ten V1 implementation phases are represented in the current development tree. Linux local validation is performed before delivery. Native Windows/Linux CI and the final real-project acceptance run remain release gates; DevDoctor does not claim those external proofs until they have actually run.
+
+See `docs/QUICKSTART.md`, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION_V1.md`, `docs/ADAPTERS.md`, `docs/CERTIFICATION.md`, `docs/REPORT_AGENT_SCHEMA_V1.md`, and `docs/TROUBLESHOOTING.md`.

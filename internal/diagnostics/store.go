@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
 )
 
 var safeIssueID = regexp.MustCompile(`^DD-[A-Z0-9]+-[A-F0-9]{10}$`)
@@ -45,6 +47,18 @@ func (s Store) Save(runID string, ds []Diagnostic) error {
 	}
 	return nil
 }
+
+func (s Store) LoadRun(runID string) ([]Diagnostic, error) {
+	b, err := os.ReadFile(filepath.Join(s.StateDir, "runs", runID, "diagnostics.json"))
+	if err != nil {
+		return nil, err
+	}
+	var out []Diagnostic
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
 func (s Store) LoadIssue(issueID string) (string, Diagnostic, error) {
 	if !safeIssueID.MatchString(issueID) {
 		return "", Diagnostic{}, errors.New("invalid issue id")
@@ -63,9 +77,5 @@ func (s Store) LoadIssue(issueID string) (string, Diagnostic, error) {
 	return p.RunID, p.Diagnostic, nil
 }
 func writeAtomic(path string, b []byte) error {
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return atomicfile.Write(path, b, 0o600)
 }

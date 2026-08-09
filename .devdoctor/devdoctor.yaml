@@ -5,6 +5,8 @@ project:
 default_profile: local
 execution:
   max_parallel: 2
+  resource_limits:
+    cpu: 2
   state_dir: .devdoctor-state
 logging:
   level: info
@@ -21,6 +23,7 @@ profiles:
 checks:
   go-test:
     adapter: generic
+    priority: 20
     command:
       executable: go
       args: ["test", "./..."]
@@ -32,6 +35,7 @@ checks:
     resource_class: cpu
   go-vet:
     adapter: generic
+    priority: 10
     command:
       executable: go
       args: ["vet", "./..."]

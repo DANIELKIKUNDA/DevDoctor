@@ -6,10 +6,10 @@ const (
 	ExitOK             = 0
 	ExitUsage          = 2
 	ExitConfiguration  = 3
-	ExitCheckFailed    = 10 // reserved for later phases
-	ExitExecutionError = 11 // reserved for later phases
-	ExitTimeout        = 12 // reserved for later phases
-	ExitCancelled      = 13 // reserved for later phases
+	ExitCheckFailed    = 10
+	ExitExecutionError = 11
+	ExitTimeout        = 12
+	ExitCancelled      = 13
 	ExitBlocked        = 14
 	ExitNotCertified   = 15
 	ExitInternal       = 20

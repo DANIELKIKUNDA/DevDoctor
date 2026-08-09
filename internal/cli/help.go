@@ -11,15 +11,16 @@ func printRootHelp(w io.Writer) {
 Usage:
   devdoctor [global options] <command>
 
-Commands available through Phase 2:
-  config validate   Validate .devdoctor/devdoctor.yaml without modifying the project
-  run               Execute configured checks through the deterministic DAG engine
-  resume <run-id>   Resume incomplete/failed checks from a persisted run
-  diagnose <id>     Show a normalized diagnostic and its raw-artifact reference
+Commands:
+  config validate   Strictly validate .devdoctor/devdoctor.yaml
   preflight         Verify environment readiness before expensive checks
-  check             Analyze Git changes against a baseline
+  run               Execute configured checks through the deterministic DAG engine
+  resume <run-id>   Resume only checks whose previous evidence is not reusable
+  diagnose <id>     Show a normalized diagnostic and raw-artifact reference
+  check             Analyze Git changes and configured architecture policies
   inspect           Inventory the repository; 'inspect database' inspects PostgreSQL
   certify           Evaluate claims against fresh evidence
+  report [run-id]   Render the versioned agent JSON or human Markdown report
   version           Print DevDoctor build information
   help              Show this help
 
@@ -29,11 +30,10 @@ Global options:
   --format <format>         human | agent-json (json is accepted as an alias)
   --base <git-ref>          Baseline for change analysis
   --scope <patterns>        Comma-separated path patterns for declared scope
+  --human                   Human report output (report command)
+  --agent                   Agent JSON output (report command)
   --verbose, -v             Emit diagnostic logs to stderr
   --help, -h                Show help
-
-Later V1 commands (preflight, diagnose, check, inspect, certify, report) are
-introduced only in their implementation phases.
 `)
 }
 
@@ -64,16 +64,18 @@ unsupported configuration versions.
 func printRunHelp(w io.Writer) {
 	fmt.Fprint(w, `Usage: devdoctor [global options] run
 
-Executes configured checks without shell interpolation, respecting dependencies,
-parallelism, retries, startup/idle/hard timeouts, cancellation, and process trees.
+Runs preflight first, then executes configured checks without shell interpolation.
+Dependencies, parallelism, retries, startup/idle/hard timeouts, cancellation and
+process trees are handled explicitly. Completed output is normalized, redacted,
+bound to fresh evidence, and persisted as report-agent.json/report-human.md.
 `)
 }
 
 func printResumeHelp(w io.Writer) {
 	fmt.Fprint(w, `Usage: devdoctor [global options] resume <run-id>
 
-Reuses completed PASS/SKIPPED checks from a persisted run and re-executes the
-remaining checks. Phase 9 adds evidence-freshness invalidation before reuse.
+Recomputes current fingerprints. PASS/SKIPPED checks are reused only when their
+prior evidence remains fresh; stale or incomplete checks are executed again.
 `)
 }
 
@@ -81,7 +83,7 @@ func printDiagnoseHelp(w io.Writer) {
 	fmt.Fprint(w, `Usage: devdoctor [global options] diagnose <issue-id>
 
 Loads a persisted normalized diagnostic by stable issue id. The compact output
-contains the provider, rule/code, location, message, quality, and raw artifact.
+contains provider, rule/code, location, message, quality, and raw artifact.
 `)
 }
 
@@ -98,7 +100,8 @@ func printCheckHelp(w io.Writer) {
 	fmt.Fprint(w, `Usage: devdoctor [global options] check [--base REF] [--scope PATTERN,...]
 
 Analyzes changed files, dependency/lockfiles, migrations, CI/security/deploy zones,
-validation weakening, removed test code, and files outside the declared scope.
+validation weakening, removed test code, out-of-scope files, and configured
+architecture boundaries/waivers.
 `)
 }
 
@@ -117,6 +120,17 @@ func printCertifyHelp(w io.Writer) {
 
 Loads the versioned certification policy, recomputes current fingerprints, marks
 stale evidence conservatively, evaluates all claims, and refuses CERTIFIED when a
-blocking claim is not proven.
+blocking claim is not satisfied by its explicit policy. Matching run reports are refreshed with the verdict.
+`)
+}
+
+func printReportHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage:
+  devdoctor [global options] report [run-id] --human
+  devdoctor [global options] report [run-id] --agent
+
+Without a run id, the latest persisted run is selected. Human output is Markdown.
+Agent output uses versioned schema_version=1 JSON. Reports redact known/common
+credentials and include raw-output versus agent-output context-reduction metrics.
 `)
 }

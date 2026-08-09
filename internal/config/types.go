@@ -22,6 +22,7 @@ type ExecutionConfig struct {
 	MaxParallel           int
 	StateDir              string
 	AllowExternalStateDir bool
+	ResourceLimits        map[string]int
 }
 
 type LoggingConfig struct {
@@ -47,6 +48,7 @@ type CheckConfig struct {
 	Timeout       TimeoutConfig
 	Retry         RetryConfig
 	ResourceClass string
+	Priority      int
 }
 
 type CommandConfig struct {
@@ -73,13 +75,14 @@ type PoliciesConfig struct {
 }
 
 type Resolved struct {
-	Config      Config
-	Root        string
-	ConfigPath  string
-	StateDir    string
-	Profile     string
-	MaxParallel int
-	PolicyPaths PoliciesConfig
+	Config         Config
+	Root           string
+	ConfigPath     string
+	StateDir       string
+	Profile        string
+	MaxParallel    int
+	ResourceLimits map[string]int
+	PolicyPaths    PoliciesConfig
 }
 
 type PreflightConfig struct {

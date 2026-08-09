@@ -9,13 +9,14 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/domain"
 )
 
-func ParseRun(reg *Registry, checks map[string]config.CheckConfig, results map[string]domain.CheckResult) ([]diagnostics.Diagnostic, []error) {
+func ParseRun(reg *Registry, checks map[string]config.CheckConfig, results map[string]domain.CheckResult) ([]diagnostics.Diagnostic, map[string]map[string]string, []error) {
 	ids := make([]string, 0, len(results))
 	for id := range results {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 	var out []diagnostics.Diagnostic
+	observations := map[string]map[string]string{}
 	var errs []error
 	for _, id := range ids {
 		r := results[id]
@@ -29,10 +30,16 @@ func ParseRun(reg *Registry, checks map[string]config.CheckConfig, results map[s
 		}
 		ds, err := a.Parse(r)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", id, err))
-			continue
+			errs = append(errs, fmt.Errorf("%s diagnostics: %w", id, err))
+		} else {
+			out = append(out, ds...)
 		}
-		out = append(out, ds...)
+		obs, observeErr := a.Observe(r)
+		if observeErr != nil {
+			errs = append(errs, fmt.Errorf("%s observations: %w", id, observeErr))
+		} else if len(obs) > 0 {
+			observations[id] = obs
+		}
 	}
-	return diagnostics.Deduplicate(out), errs
+	return diagnostics.Deduplicate(out), observations, errs
 }

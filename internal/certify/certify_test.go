@@ -20,3 +20,21 @@ func TestBlockingClaimRequiresFreshProof(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+func TestExplicitlyAllowedNotApplicableCanSatisfyBlockingClaimWithoutBeingRelabeledProven(t *testing.T) {
+	p := config.CertificationPolicy{Version: 1, Claims: map[string]config.ClaimPolicy{"optional-platform": {
+		Description: "platform check is either proven or contractually not applicable",
+		Blocking:    true,
+		Requires:    []string{"check:platform"},
+		AllowStates: []string{"PROVEN", "NOT_APPLICABLE"},
+	}}}
+	cur := evidence.Fingerprints{Git: "g", Config: "c", Environment: "e"}
+	latest := map[string]evidence.Record{"check:platform": {
+		EvidenceID: "E-NA", Subject: "check:platform", Result: evidence.NotApplicable,
+		GitState: "g", ConfigFingerprint: "c", EnvironmentFingerprint: "e",
+	}}
+	r := Evaluate(p, latest, cur)
+	if r.Verdict != "CERTIFIED" || !r.Claims[0].Satisfied || r.Claims[0].Status != evidence.NotApplicable {
+		t.Fatalf("policy-authorized N/A must be transparent and satisfiable: %+v", r)
+	}
+}

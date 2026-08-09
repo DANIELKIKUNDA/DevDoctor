@@ -1,0 +1,39 @@
+version: 1
+project:
+  id: typescript-acceptance
+  name: TypeScript Acceptance Fixture
+execution:
+  max_parallel: 1
+  state_dir: .devdoctor-state
+checks:
+  typecheck:
+    adapter: typescript
+    command:
+      executable: tsc
+      args: ["--noEmit", "--pretty", "false"]
+    timeout:
+      hard: 2m
+    retry:
+      max_attempts: 1
+preflight:
+  disk_min_mb: 20
+  tools:
+    git:
+      executable: git
+      version_args: ["--version"]
+      version_contains: "git version"
+      required: true
+    typescript:
+      executable: tsc
+      version_args: ["--version"]
+      version_contains: "Version"
+      required: true
+  variables: {}
+  services: {}
+  paths:
+    repository:
+      path: .
+      required: true
+      writable: true
+policies:
+  certification: .devdoctor/certification.yaml

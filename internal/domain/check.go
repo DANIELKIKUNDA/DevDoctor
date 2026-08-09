@@ -25,7 +25,7 @@ func (s CheckStatus) Terminal() bool {
 	}
 }
 
-func (s CheckStatus) Succeeded() bool { return s == CheckPass || s == CheckSkipped }
+func (s CheckStatus) Succeeded() bool { return s == CheckPass }
 
 type TimeoutKind string
 
@@ -37,22 +37,23 @@ const (
 )
 
 type CheckResult struct {
-	CheckID       string        `json:"check_id"`
-	Status        CheckStatus   `json:"status"`
-	ExitCode      int           `json:"exit_code"`
-	StartedAt     time.Time     `json:"started_at"`
-	FinishedAt    time.Time     `json:"finished_at"`
-	Duration      time.Duration `json:"duration_ns"`
-	Attempts      int           `json:"attempts"`
-	TimeoutKind   TimeoutKind   `json:"timeout_kind,omitempty"`
-	StdoutBytes   int64         `json:"stdout_bytes"`
-	StderrBytes   int64         `json:"stderr_bytes"`
-	StdoutPath    string        `json:"stdout_path,omitempty"`
-	StderrPath    string        `json:"stderr_path,omitempty"`
-	EventsPath    string        `json:"events_path,omitempty"`
-	ErrorCode     string        `json:"error_code,omitempty"`
-	ErrorMessage  string        `json:"error_message,omitempty"`
-	BlockedBy     []string      `json:"blocked_by,omitempty"`
-	Flaky         bool          `json:"flaky,omitempty"`
-	CommandDigest string        `json:"command_digest,omitempty"`
+	CheckID       string            `json:"check_id"`
+	Status        CheckStatus       `json:"status"`
+	ExitCode      int               `json:"exit_code"`
+	StartedAt     time.Time         `json:"started_at"`
+	FinishedAt    time.Time         `json:"finished_at"`
+	Duration      time.Duration     `json:"duration_ns"`
+	Attempts      int               `json:"attempts"`
+	TimeoutKind   TimeoutKind       `json:"timeout_kind,omitempty"`
+	StdoutBytes   int64             `json:"stdout_bytes"`
+	StderrBytes   int64             `json:"stderr_bytes"`
+	StdoutPath    string            `json:"stdout_path,omitempty"`
+	StderrPath    string            `json:"stderr_path,omitempty"`
+	EventsPath    string            `json:"events_path,omitempty"`
+	ErrorCode     string            `json:"error_code,omitempty"`
+	ErrorMessage  string            `json:"error_message,omitempty"`
+	BlockedBy     []string          `json:"blocked_by,omitempty"`
+	Flaky         bool              `json:"flaky,omitempty"`
+	CommandDigest string            `json:"command_digest,omitempty"`
+	Observations  map[string]string `json:"observations,omitempty"`
 }

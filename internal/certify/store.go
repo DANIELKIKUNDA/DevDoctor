@@ -2,8 +2,12 @@ package certify
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
 )
 
 type Store struct{ StateDir string }
@@ -18,12 +22,8 @@ func (s Store) Save(r Result) error {
 		return err
 	}
 	b = append(b, '\n')
-	tmp := filepath.Join(dir, r.CertificationID+".json.tmp")
 	target := filepath.Join(dir, r.CertificationID+".json")
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, target); err != nil {
+	if err := atomicfile.Write(target, b, 0o600); err != nil {
 		return err
 	}
 	f, err := os.OpenFile(filepath.Join(dir, "ledger.ndjson"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
@@ -44,12 +44,23 @@ func (s Store) Latest() (Result, error) {
 	defer f.Close()
 	dec := json.NewDecoder(f)
 	var last Result
+	found := false
 	for {
 		var r Result
 		if err := dec.Decode(&r); err != nil {
-			break
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			return Result{}, err
+		}
+		if r.CertificationID == "" || r.Verdict == "" {
+			return Result{}, errors.New("invalid certification ledger record")
 		}
 		last = r
+		found = true
+	}
+	if !found {
+		return Result{}, errors.New("certification ledger is empty")
 	}
 	return last, nil
 }

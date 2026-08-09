@@ -47,6 +47,17 @@ func validateAndResolve(cfg Config, root, configPath, requestedProfile string) (
 	if cfg.Execution.MaxParallel < 1 || cfg.Execution.MaxParallel > 64 {
 		return Resolved{}, apperr.New(apperr.CodeConfigInvalid, op, "execution.max_parallel must be between 1 and 64")
 	}
+	if cfg.Execution.ResourceLimits == nil {
+		cfg.Execution.ResourceLimits = map[string]int{}
+	}
+	for class, limit := range cfg.Execution.ResourceLimits {
+		if !profileIDPattern.MatchString(class) {
+			return Resolved{}, apperr.New(apperr.CodeConfigInvalid, op, fmt.Sprintf("invalid execution.resource_limits class %q", class))
+		}
+		if limit < 1 || limit > 64 {
+			return Resolved{}, apperr.New(apperr.CodeConfigInvalid, op, fmt.Sprintf("execution.resource_limits.%s must be between 1 and 64", class))
+		}
+	}
 	if strings.TrimSpace(cfg.Execution.StateDir) == "" {
 		cfg.Execution.StateDir = ".devdoctor-state"
 	}
@@ -115,14 +126,23 @@ func validateAndResolve(cfg Config, root, configPath, requestedProfile string) (
 		Certification: resolvePath(root, cfg.Policies.Certification),
 	}
 	return Resolved{
-		Config:      cfg,
-		Root:        root,
-		ConfigPath:  configPath,
-		StateDir:    stateDir,
-		Profile:     profileName,
-		MaxParallel: maxParallel,
-		PolicyPaths: policies,
+		Config:         cfg,
+		Root:           root,
+		ConfigPath:     configPath,
+		StateDir:       stateDir,
+		Profile:        profileName,
+		MaxParallel:    maxParallel,
+		ResourceLimits: cloneIntMap(cfg.Execution.ResourceLimits),
+		PolicyPaths:    policies,
 	}, nil
+}
+
+func cloneIntMap(in map[string]int) map[string]int {
+	out := make(map[string]int, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
 }
 
 func resolveProfile(cfg Config, requested string) (string, error) {
@@ -189,6 +209,14 @@ func validateChecks(checks map[string]CheckConfig) error {
 			if err := ensureNoNUL(fmt.Sprintf("checks.%s.command.args[%d]", id, i), arg); err != nil {
 				return err
 			}
+		}
+		if class := strings.TrimSpace(check.ResourceClass); class != "" {
+			if !profileIDPattern.MatchString(class) {
+				return fmt.Errorf("checks.%s.resource_class has an invalid identifier", id)
+			}
+		}
+		if check.Priority < -100 || check.Priority > 100 {
+			return fmt.Errorf("checks.%s.priority must be between -100 and 100", id)
 		}
 		for field, raw := range map[string]string{"startup": check.Timeout.Startup, "idle": check.Timeout.Idle, "hard": check.Timeout.Hard} {
 			if strings.TrimSpace(raw) == "" {
@@ -330,6 +358,10 @@ func validatePreflight(p PreflightConfig) error {
 		}
 		if looksAbsoluteCrossPlatform(x.Path) {
 			return fmt.Errorf("preflight.paths.%s.path must be project-relative", id)
+		}
+		clean := filepath.Clean(filepath.FromSlash(x.Path))
+		if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("preflight.paths.%s.path must not escape project root", id)
 		}
 	}
 	return nil

@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -48,43 +50,48 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 			return nil
 		}
-		if filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+		ext := strings.ToLower(filepath.Ext(path))
+		if !supportedSourceExtension(ext) || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
-		from := groupFor(rel, p.Groups)
-		if from == "" {
+		fromGroups := groupsFor(rel, p.Groups)
+		if len(fromGroups) == 0 {
 			return nil
 		}
-		r.CheckedFiles++
-		fset := token.NewFileSet()
-		file, e := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
-		if e != nil {
-			return e
+		if len(fromGroups) > 1 {
+			r.Violations++
+			r.Findings = append(r.Findings, Finding{Code: "ARCH_AMBIGUOUS_GROUP", Severity: "error", File: rel, From: strings.Join(fromGroups, ","), Message: "source file matches multiple architecture groups"})
+			return nil
 		}
-		for _, imp := range file.Imports {
-			v, e := strconv.Unquote(imp.Path.Value)
-			if e != nil {
+		from := fromGroups[0]
+		r.CheckedFiles++
+		deps, depErr := sourceDependencies(path, rel, module, ext)
+		if depErr != nil {
+			return depErr
+		}
+		for _, dep := range deps {
+			targetGroups := groupsFor(dep.TargetRel, p.Groups)
+			if len(targetGroups) == 0 {
 				continue
 			}
-			targetRel := ""
-			if module != "" && strings.HasPrefix(v, module+"/") {
-				targetRel = strings.TrimPrefix(v, module+"/") + "/placeholder.go"
-			} else {
+			if len(targetGroups) > 1 {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_AMBIGUOUS_TARGET", Severity: "error", File: rel, From: from, To: strings.Join(targetGroups, ","), Import: dep.Import, Message: "import target matches multiple architecture groups"})
 				continue
 			}
-			to := groupFor(targetRel, p.Groups)
-			if to == "" || to == from {
+			to := targetGroups[0]
+			if to == from {
 				continue
 			}
 			if denied(from, to, p.Rules) {
 				if wid, ok := activeWaiver(from, to, p.Waivers, time.Now()); ok {
 					r.Waived++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_WAIVED", Severity: "info", File: rel, From: from, To: to, Import: v, Message: "forbidden dependency explicitly waived", Waiver: wid})
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_WAIVED", Severity: "info", File: rel, From: from, To: to, Import: dep.Import, Message: "forbidden dependency explicitly waived", Waiver: wid})
 				} else {
 					r.Violations++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_DEPENDENCY_FORBIDDEN", Severity: "error", File: rel, From: from, To: to, Import: v, Message: fmt.Sprintf("%s must not depend on %s", from, to)})
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_DEPENDENCY_FORBIDDEN", Severity: "error", File: rel, From: from, To: to, Import: dep.Import, Message: fmt.Sprintf("%s must not depend on %s", from, to)})
 				}
 			}
 		}
@@ -100,6 +107,76 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 	}
 	return r, nil
 }
+
+type sourceDependency struct {
+	Import    string
+	TargetRel string
+}
+
+var (
+	jsImportFrom = regexp.MustCompile(`(?m)^\s*(?:import|export)\s+(?:type\s+)?(?:[^\n;]*?\s+from\s+)?["']([^"']+)["']`)
+	jsRequire    = regexp.MustCompile(`(?m)^\s*(?:const|let|var)?[^\n;]*?require\(\s*["']([^"']+)["']\s*\)`)
+)
+
+func supportedSourceExtension(ext string) bool {
+	switch ext {
+	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
+		return true
+	default:
+		return false
+	}
+}
+
+func sourceDependencies(path, rel, module, ext string) ([]sourceDependency, error) {
+	if ext == ".go" {
+		fset := token.NewFileSet()
+		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
+		if err != nil {
+			return nil, err
+		}
+		var out []sourceDependency
+		for _, imp := range file.Imports {
+			v, err := strconv.Unquote(imp.Path.Value)
+			if err != nil || module == "" || !strings.HasPrefix(v, module+"/") {
+				continue
+			}
+			out = append(out, sourceDependency{Import: v, TargetRel: strings.TrimPrefix(v, module+"/") + "/placeholder.go"})
+		}
+		return out, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []sourceDependency
+	add := func(spec string) {
+		if !strings.HasPrefix(spec, ".") {
+			return // package aliases require a provider-aware resolver; never guess them.
+		}
+		target := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(rel)), filepath.FromSlash(spec))))
+		if strings.HasPrefix(target, "../") || target == ".." {
+			return
+		}
+		target += "/placeholder.ts"
+		key := spec + "\x00" + target
+		if seen[key] {
+			return
+		}
+		seen[key] = true
+		out = append(out, sourceDependency{Import: spec, TargetRel: target})
+	}
+	text := string(b)
+	for _, re := range []*regexp.Regexp{jsImportFrom, jsRequire} {
+		for _, match := range re.FindAllStringSubmatch(text, -1) {
+			if len(match) > 1 {
+				add(match[1])
+			}
+		}
+	}
+	return out, nil
+}
+
 func readModule(root string) string {
 	f, e := os.Open(filepath.Join(root, "go.mod"))
 	if e != nil {
@@ -115,20 +192,40 @@ func readModule(root string) string {
 	}
 	return ""
 }
-func groupFor(path string, groups map[string]config.ArchitectureGroup) string {
+func groupsFor(path string, groups map[string]config.ArchitectureGroup) []string {
 	path = filepath.ToSlash(path)
-	for id, g := range groups {
+	ids := make([]string, 0, len(groups))
+	for id := range groups {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	var matches []string
+	for _, id := range ids {
+		g := groups[id]
+		matched := false
 		for _, pat := range g.Paths {
 			pat = filepath.ToSlash(pat)
 			if strings.HasSuffix(pat, "/**") {
 				prefix := strings.TrimSuffix(pat, "**")
-				if strings.HasPrefix(path, prefix) {
-					return id
-				}
+				matched = strings.HasPrefix(path, prefix)
 			} else if ok, _ := filepath.Match(filepath.FromSlash(pat), filepath.FromSlash(path)); ok {
-				return id
+				matched = true
+			}
+			if matched {
+				break
 			}
 		}
+		if matched {
+			matches = append(matches, id)
+		}
+	}
+	return matches
+}
+
+func groupFor(path string, groups map[string]config.ArchitectureGroup) string {
+	matches := groupsFor(path, groups)
+	if len(matches) == 1 {
+		return matches[0]
 	}
 	return ""
 }
@@ -181,7 +278,11 @@ func detectGoCycles(ctx context.Context, root string) []string {
 	}
 	text := string(b)
 	if strings.Contains(strings.ToLower(text), "import cycle") {
-		return []string{strings.TrimSpace(text)}
+		message := strings.TrimSpace(text)
+		if len(message) > 4096 {
+			message = message[:4096] + "...[truncated]"
+		}
+		return []string{message}
 	}
 	return nil
 }
