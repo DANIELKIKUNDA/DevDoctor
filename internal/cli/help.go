@@ -11,8 +11,12 @@ func printRootHelp(w io.Writer) {
 Usage:
   devdoctor [global options] <command>
 
-Foundation commands:
+Commands available through Phase 2:
   config validate   Validate .devdoctor/devdoctor.yaml without modifying the project
+  run               Execute configured checks through the deterministic DAG engine
+  resume <run-id>   Resume incomplete/failed checks from a persisted run
+  diagnose <id>     Show a normalized diagnostic and its raw-artifact reference
+  preflight         Verify environment readiness before expensive checks
   version           Print DevDoctor build information
   help              Show this help
 
@@ -23,8 +27,8 @@ Global options:
   --verbose, -v             Emit diagnostic logs to stderr
   --help, -h                Show help
 
-V1 target commands such as preflight, run, diagnose, check, inspect, certify,
-and report are introduced only in their certified implementation phases.
+Later V1 commands (preflight, diagnose, check, inspect, certify, report) are
+introduced only in their implementation phases.
 `)
 }
 
@@ -49,5 +53,38 @@ func printConfigValidateHelp(w io.Writer) {
 The command is read-only. It rejects unknown schema keys, unsupported YAML features,
 unsafe shell-command strings, invalid durations, unknown check dependencies, and
 unsupported configuration versions.
+`)
+}
+
+func printRunHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: devdoctor [global options] run
+
+Executes configured checks without shell interpolation, respecting dependencies,
+parallelism, retries, startup/idle/hard timeouts, cancellation, and process trees.
+`)
+}
+
+func printResumeHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: devdoctor [global options] resume <run-id>
+
+Reuses completed PASS/SKIPPED checks from a persisted run and re-executes the
+remaining checks. Phase 9 adds evidence-freshness invalidation before reuse.
+`)
+}
+
+func printDiagnoseHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: devdoctor [global options] diagnose <issue-id>
+
+Loads a persisted normalized diagnostic by stable issue id. The compact output
+contains the provider, rule/code, location, message, quality, and raw artifact.
+`)
+}
+
+func printPreflightHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: devdoctor [global options] preflight
+
+Checks configured tools/versions, environment-variable presence, TCP services,
+project paths, state-directory writability, disk space, OS and architecture.
+Secret values are never emitted.
 `)
 }

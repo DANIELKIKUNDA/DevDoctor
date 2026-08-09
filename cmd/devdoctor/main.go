@@ -1,17 +1,22 @@
 package main
 
 import (
+	"context"
 	"os"
+	"os/signal"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/cli"
 	platformfs "github.com/DANIELKIKUNDA/DevDoctor/internal/platform/filesystem"
 )
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 	runner := cli.New(cli.Dependencies{
-		FS:     platformfs.New(),
-		Stdout: os.Stdout,
-		Stderr: os.Stderr,
+		Context: ctx,
+		FS:      platformfs.New(),
+		Stdout:  os.Stdout,
+		Stderr:  os.Stderr,
 	})
 	os.Exit(runner.Run(os.Args[1:]))
 }

@@ -93,6 +93,9 @@ func validateAndResolve(cfg Config, root, configPath, requestedProfile string) (
 	if err := validateChecks(cfg.Checks); err != nil {
 		return Resolved{}, apperr.Wrap(apperr.CodeConfigInvalid, op, "invalid check configuration", err)
 	}
+	if err := validatePreflight(cfg.Preflight); err != nil {
+		return Resolved{}, apperr.Wrap(apperr.CodeConfigInvalid, op, "invalid preflight configuration", err)
+	}
 
 	stateDir := resolvePath(root, cfg.Execution.StateDir)
 	if !cfg.Execution.AllowExternalStateDir && !sameOrChildPath(stateDir, root) {
@@ -275,4 +278,56 @@ func contains(values []string, target string) bool {
 		}
 	}
 	return false
+}
+
+func validatePreflight(p PreflightConfig) error {
+	if p.DiskMinMB < 0 {
+		return fmt.Errorf("preflight.disk_min_mb must be >= 0")
+	}
+	for id, t := range p.Tools {
+		if !profileIDPattern.MatchString(id) {
+			return fmt.Errorf("invalid preflight tool id %q", id)
+		}
+		if strings.TrimSpace(t.Executable) == "" {
+			return fmt.Errorf("preflight.tools.%s.executable is required", id)
+		}
+		if err := ensureNoNUL("preflight.tools."+id+".executable", t.Executable); err != nil {
+			return err
+		}
+	}
+	for id, s := range p.Services {
+		if !profileIDPattern.MatchString(id) {
+			return fmt.Errorf("invalid service id %q", id)
+		}
+		if s.Host == "" {
+			return fmt.Errorf("preflight.services.%s.host is required", id)
+		}
+		if s.Port < 1 || s.Port > 65535 {
+			return fmt.Errorf("preflight.services.%s.port must be 1..65535", id)
+		}
+		if s.Timeout != "" {
+			d, e := time.ParseDuration(s.Timeout)
+			if e != nil || d <= 0 {
+				return fmt.Errorf("preflight.services.%s.timeout must be positive duration", id)
+			}
+		}
+	}
+	for id, v := range p.Variables {
+		_ = v
+		if !profileIDPattern.MatchString(id) {
+			return fmt.Errorf("invalid environment variable id %q", id)
+		}
+	}
+	for id, x := range p.Paths {
+		if !profileIDPattern.MatchString(id) {
+			return fmt.Errorf("invalid path requirement id %q", id)
+		}
+		if strings.TrimSpace(x.Path) == "" {
+			return fmt.Errorf("preflight.paths.%s.path is required", id)
+		}
+		if looksAbsoluteCrossPlatform(x.Path) {
+			return fmt.Errorf("preflight.paths.%s.path must be project-relative", id)
+		}
+	}
+	return nil
 }

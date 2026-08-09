@@ -10,7 +10,7 @@ func decodeConfig(root *node) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "project", "default_profile", "execution", "logging", "profiles", "checks", "policies"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "project", "default_profile", "execution", "logging", "profiles", "checks", "policies", "preflight"); err != nil {
 		return Config{}, err
 	}
 
@@ -62,6 +62,12 @@ func decodeConfig(root *node) (Config, error) {
 	}
 	if n := m["policies"]; n != nil {
 		cfg.Policies, err = decodePolicies(n)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["preflight"]; n != nil {
+		cfg.Preflight, err = decodePreflight(n)
 		if err != nil {
 			return Config{}, err
 		}
@@ -423,6 +429,174 @@ func expectStringSlice(n *node, path string) ([]string, error) {
 			return nil, err
 		}
 		out = append(out, value)
+	}
+	return out, nil
+}
+
+func decodePreflight(n *node) (PreflightConfig, error) {
+	m, err := expectMap(n, "preflight")
+	if err != nil {
+		return PreflightConfig{}, err
+	}
+	if err := rejectUnknown(m, "preflight", "disk_min_mb", "tools", "variables", "services", "paths"); err != nil {
+		return PreflightConfig{}, err
+	}
+	out := PreflightConfig{Tools: map[string]ToolRequirement{}, Variables: map[string]VariableRequirement{}, Services: map[string]ServiceRequirement{}, Paths: map[string]PathRequirement{}}
+	if x := m["disk_min_mb"]; x != nil {
+		out.DiskMinMB, err = expectInt(x, "preflight.disk_min_mb")
+		if err != nil {
+			return out, err
+		}
+	}
+	if x := m["tools"]; x != nil {
+		mm, e := expectMap(x, "preflight.tools")
+		if e != nil {
+			return out, e
+		}
+		for id, n := range mm {
+			path := "preflight.tools." + id
+			tm, e := expectMap(n, path)
+			if e != nil {
+				return out, e
+			}
+			if e = rejectUnknown(tm, path, "executable", "version_args", "version_contains", "required"); e != nil {
+				return out, e
+			}
+			var v ToolRequirement
+			if z := tm["executable"]; z != nil {
+				v.Executable, e = expectString(z, path+".executable")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := tm["version_args"]; z != nil {
+				v.VersionArgs, e = expectStringSlice(z, path+".version_args")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := tm["version_contains"]; z != nil {
+				v.VersionContains, e = expectString(z, path+".version_contains")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := tm["required"]; z != nil {
+				v.Required, e = expectBool(z, path+".required")
+				if e != nil {
+					return out, e
+				}
+			}
+			out.Tools[id] = v
+		}
+	}
+	if x := m["variables"]; x != nil {
+		mm, e := expectMap(x, "preflight.variables")
+		if e != nil {
+			return out, e
+		}
+		for id, n := range mm {
+			path := "preflight.variables." + id
+			vm, e := expectMap(n, path)
+			if e != nil {
+				return out, e
+			}
+			if e = rejectUnknown(vm, path, "required", "secret"); e != nil {
+				return out, e
+			}
+			var v VariableRequirement
+			if z := vm["required"]; z != nil {
+				v.Required, e = expectBool(z, path+".required")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := vm["secret"]; z != nil {
+				v.Secret, e = expectBool(z, path+".secret")
+				if e != nil {
+					return out, e
+				}
+			}
+			out.Variables[id] = v
+		}
+	}
+	if x := m["services"]; x != nil {
+		mm, e := expectMap(x, "preflight.services")
+		if e != nil {
+			return out, e
+		}
+		for id, n := range mm {
+			path := "preflight.services." + id
+			sm, e := expectMap(n, path)
+			if e != nil {
+				return out, e
+			}
+			if e = rejectUnknown(sm, path, "host", "port", "required", "timeout"); e != nil {
+				return out, e
+			}
+			var v ServiceRequirement
+			if z := sm["host"]; z != nil {
+				v.Host, e = expectString(z, path+".host")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := sm["port"]; z != nil {
+				v.Port, e = expectInt(z, path+".port")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := sm["required"]; z != nil {
+				v.Required, e = expectBool(z, path+".required")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := sm["timeout"]; z != nil {
+				v.Timeout, e = expectString(z, path+".timeout")
+				if e != nil {
+					return out, e
+				}
+			}
+			out.Services[id] = v
+		}
+	}
+	if x := m["paths"]; x != nil {
+		mm, e := expectMap(x, "preflight.paths")
+		if e != nil {
+			return out, e
+		}
+		for id, n := range mm {
+			path := "preflight.paths." + id
+			pm, e := expectMap(n, path)
+			if e != nil {
+				return out, e
+			}
+			if e = rejectUnknown(pm, path, "path", "required", "writable"); e != nil {
+				return out, e
+			}
+			var v PathRequirement
+			if z := pm["path"]; z != nil {
+				v.Path, e = expectString(z, path+".path")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := pm["required"]; z != nil {
+				v.Required, e = expectBool(z, path+".required")
+				if e != nil {
+					return out, e
+				}
+			}
+			if z := pm["writable"]; z != nil {
+				v.Writable, e = expectBool(z, path+".writable")
+				if e != nil {
+					return out, e
+				}
+			}
+			out.Paths[id] = v
+		}
 	}
 	return out, nil
 }

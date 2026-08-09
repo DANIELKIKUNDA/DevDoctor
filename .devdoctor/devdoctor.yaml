@@ -41,3 +41,24 @@ checks:
     retry:
       max_attempts: 1
     resource_class: cpu
+
+preflight:
+  disk_min_mb: 100
+  tools:
+    go:
+      executable: go
+      version_args: ["version"]
+      version_contains: "go version"
+      required: true
+    git:
+      executable: git
+      version_args: ["--version"]
+      version_contains: "git version"
+      required: true
+  variables: {}
+  services: {}
+  paths:
+    repository:
+      path: .
+      required: true
+      writable: true

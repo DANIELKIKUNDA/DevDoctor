@@ -9,6 +9,7 @@ type Config struct {
 	Profiles       map[string]ProfileConfig
 	Checks         map[string]CheckConfig
 	Policies       PoliciesConfig
+	Preflight      PreflightConfig
 }
 
 type ProjectConfig struct {
@@ -78,4 +79,34 @@ type Resolved struct {
 	Profile     string
 	MaxParallel int
 	PolicyPaths PoliciesConfig
+}
+
+type PreflightConfig struct {
+	DiskMinMB int
+	Tools     map[string]ToolRequirement
+	Variables map[string]VariableRequirement
+	Services  map[string]ServiceRequirement
+	Paths     map[string]PathRequirement
+}
+
+type ToolRequirement struct {
+	Executable      string
+	VersionArgs     []string
+	VersionContains string
+	Required        bool
+}
+type VariableRequirement struct {
+	Required bool
+	Secret   bool
+}
+type ServiceRequirement struct {
+	Host     string
+	Port     int
+	Required bool
+	Timeout  string
+}
+type PathRequirement struct {
+	Path     string
+	Required bool
+	Writable bool
 }

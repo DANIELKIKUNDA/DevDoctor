@@ -1,24 +1,34 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/adapters"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/apperr"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/diagnostics"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/domain"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/identity"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/logging"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/ports"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/preflight"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/runner"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/scheduler"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/version"
 )
 
 type Dependencies struct {
-	FS     ports.FileSystem
-	Stdout io.Writer
-	Stderr io.Writer
+	Context context.Context
+	FS      ports.FileSystem
+	Stdout  io.Writer
+	Stderr  io.Writer
 }
 
 type globalOptions struct {
@@ -69,6 +79,42 @@ func (r *Runner) Run(args []string) int {
 			return ExitOK
 		}
 		return r.runConfig(opts, commandArgs[1:])
+	case "run":
+		if opts.Help {
+			printRunHelp(r.deps.Stdout)
+			return ExitOK
+		}
+		if len(commandArgs) != 1 {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.run", "run does not accept positional arguments"))
+		}
+		return r.runChecks(opts, "")
+	case "resume":
+		if opts.Help {
+			printResumeHelp(r.deps.Stdout)
+			return ExitOK
+		}
+		if len(commandArgs) != 2 {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.resume", "resume requires exactly one run id"))
+		}
+		return r.runChecks(opts, commandArgs[1])
+	case "diagnose":
+		if opts.Help {
+			printDiagnoseHelp(r.deps.Stdout)
+			return ExitOK
+		}
+		if len(commandArgs) != 2 {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.diagnose", "diagnose requires exactly one issue id"))
+		}
+		return r.runDiagnose(opts, commandArgs[1])
+	case "preflight":
+		if opts.Help {
+			printPreflightHelp(r.deps.Stdout)
+			return ExitOK
+		}
+		if len(commandArgs) != 1 {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.preflight", "preflight does not accept positional arguments"))
+		}
+		return r.runPreflight(opts)
 	default:
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli", fmt.Sprintf("unknown command %q", commandArgs[0])))
 	}
@@ -157,6 +203,148 @@ func (r *Runner) runConfig(opts globalOptions, args []string) int {
 	fmt.Fprintf(r.deps.Stdout, "Profile: %s\n", profile)
 	fmt.Fprintf(r.deps.Stdout, "Checks declared: %d\n", len(resolved.Config.Checks))
 	fmt.Fprintf(r.deps.Stdout, "State directory: %s\n", resolved.StateDir)
+	return ExitOK
+}
+
+func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
+	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
+	if err != nil {
+		return r.fail(opts, err)
+	}
+	ctx := r.deps.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	runID := resumeID
+	if runID == "" {
+		runID, err = identity.NewRunID(time.Now())
+		if err != nil {
+			return r.fail(opts, err)
+		}
+	}
+	artifactRoot := filepath.Join(resolved.StateDir, "runs", runID)
+	sink := scheduler.FileSink{StateDir: resolved.StateDir}
+	sch := scheduler.Scheduler{Executor: runner.New(), MaxParallel: resolved.MaxParallel, Sink: sink}
+	var state scheduler.RunState
+	if resumeID == "" {
+		state, err = sch.Run(ctx, runID, resolved.Root, artifactRoot, resolved.Config.Checks)
+	} else {
+		persisted, loadErr := sink.LoadRun(runID)
+		if loadErr != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.resume", "cannot load persisted run", loadErr))
+		}
+		state, err = sch.Resume(ctx, resolved.Root, artifactRoot, resolved.Config.Checks, persisted)
+	}
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.run", "execution engine failed", err))
+	}
+	registry := adapters.NewRegistry()
+	issues, parseErrs := adapters.ParseRun(registry, resolved.Config.Checks, state.Checks)
+	if err := (diagnostics.Store{StateDir: resolved.StateDir}).Save(state.RunID, issues); err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist diagnostics", err))
+	}
+	if opts.Verbose {
+		for _, pe := range parseErrs {
+			fmt.Fprintf(r.deps.Stderr, "Diagnostic parser warning: %v\n", pe)
+		}
+	}
+	return r.renderRun(opts, state, issues)
+}
+
+func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues []diagnostics.Diagnostic) int {
+	counts := map[domain.CheckStatus]int{}
+	ids := make([]string, 0, len(state.Checks))
+	for id, result := range state.Checks {
+		ids = append(ids, id)
+		counts[result.Status]++
+	}
+	sort.Strings(ids)
+	exit := ExitOK
+	for _, result := range state.Checks {
+		switch result.Status {
+		case domain.CheckFail:
+			if exit == ExitOK {
+				exit = ExitCheckFailed
+			}
+		case domain.CheckTimeout:
+			if exit == ExitOK || exit == ExitCheckFailed {
+				exit = ExitTimeout
+			}
+		case domain.CheckCancelled:
+			exit = ExitCancelled
+		case domain.CheckError:
+			if exit != ExitCancelled {
+				exit = ExitExecutionError
+			}
+		case domain.CheckBlocked:
+			if exit == ExitOK {
+				exit = ExitBlocked
+			}
+		}
+	}
+	if opts.Format == "agent-json" {
+		checks := make([]map[string]any, 0, len(ids))
+		for _, id := range ids {
+			res := state.Checks[id]
+			checks = append(checks, map[string]any{"id": id, "status": res.Status, "attempts": res.Attempts, "exit_code": res.ExitCode, "timeout_kind": res.TimeoutKind, "flaky": res.Flaky})
+		}
+		payload := map[string]any{"schema_version": 1, "command": "run", "run_id": state.RunID, "status": map[bool]string{true: "pass", false: "failed"}[exit == ExitOK], "summary": map[string]int{"pass": counts[domain.CheckPass], "fail": counts[domain.CheckFail], "timeout": counts[domain.CheckTimeout], "error": counts[domain.CheckError], "cancelled": counts[domain.CheckCancelled], "blocked": counts[domain.CheckBlocked], "skipped": counts[domain.CheckSkipped]}, "checks": checks, "issues": issues}
+		_ = json.NewEncoder(r.deps.Stdout).Encode(payload)
+		return exit
+	}
+	fmt.Fprintf(r.deps.Stdout, "DevDoctor run %s\n", state.RunID)
+	for _, id := range ids {
+		res := state.Checks[id]
+		fmt.Fprintf(r.deps.Stdout, "%-24s %-22s attempts=%d\n", id, res.Status, res.Attempts)
+	}
+	fmt.Fprintf(r.deps.Stdout, "Summary: pass=%d fail=%d timeout=%d error=%d blocked=%d skipped=%d issues=%d\n", counts[domain.CheckPass], counts[domain.CheckFail], counts[domain.CheckTimeout], counts[domain.CheckError], counts[domain.CheckBlocked], counts[domain.CheckSkipped], len(issues))
+	for _, d := range issues {
+		fmt.Fprintf(r.deps.Stdout, "  %s %s %s:%d %s\n", d.IssueID, d.Code, d.File, d.Line, d.Message)
+	}
+	return exit
+}
+
+func (r *Runner) runPreflight(opts globalOptions) int {
+	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
+	if err != nil {
+		return r.fail(opts, err)
+	}
+	ctx := r.deps.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	snapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight)
+	if opts.Format == "agent-json" {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "preflight", "status": map[bool]string{true: "pass", false: "failed"}[snapshot.Ready], "snapshot": snapshot})
+		if snapshot.Ready {
+			return ExitOK
+		}
+		return ExitBlocked
+	}
+	fmt.Fprintf(r.deps.Stdout, "Preflight %s/%s ready=%t fingerprint=%s\n", snapshot.OS, snapshot.Arch, snapshot.Ready, snapshot.Fingerprint)
+	for _, c := range snapshot.Checks {
+		fmt.Fprintf(r.deps.Stdout, "%-28s %-5s observed=%s expected=%s %s\n", c.ID, c.Status, c.Observed, c.Expected, c.Message)
+	}
+	if snapshot.Ready {
+		return ExitOK
+	}
+	return ExitBlocked
+}
+
+func (r *Runner) runDiagnose(opts globalOptions, issueID string) int {
+	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
+	if err != nil {
+		return r.fail(opts, err)
+	}
+	runID, d, err := (diagnostics.Store{StateDir: resolved.StateDir}).LoadIssue(issueID)
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.diagnose", "issue not found", err))
+	}
+	if opts.Format == "agent-json" {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "diagnose", "run_id": runID, "diagnostic": d})
+		return ExitOK
+	}
+	fmt.Fprintf(r.deps.Stdout, "%s [%s] %s\nProvider: %s\nCheck: %s\nLocation: %s:%d:%d\nMessage: %s\nQuality: %s\nRaw artifact: %s\n", d.IssueID, d.Severity, d.Code, d.Provider, d.CheckID, d.File, d.Line, d.Column, d.Message, d.DiagnosticQuality, d.RawArtifact)
 	return ExitOK
 }
 
