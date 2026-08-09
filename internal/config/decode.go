@@ -10,7 +10,7 @@ func decodeConfig(root *node) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "project", "default_profile", "execution", "logging", "profiles", "checks", "policies", "preflight"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "project", "default_profile", "execution", "logging", "profiles", "checks", "policies", "preflight", "database"); err != nil {
 		return Config{}, err
 	}
 
@@ -68,6 +68,12 @@ func decodeConfig(root *node) (Config, error) {
 	}
 	if n := m["preflight"]; n != nil {
 		cfg.Preflight, err = decodePreflight(n)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["database"]; n != nil {
+		cfg.Database, err = decodeDatabase(n)
 		if err != nil {
 			return Config{}, err
 		}
@@ -596,6 +602,38 @@ func decodePreflight(n *node) (PreflightConfig, error) {
 				}
 			}
 			out.Paths[id] = v
+		}
+	}
+	return out, nil
+}
+
+func decodeDatabase(n *node) (DatabaseConfig, error) {
+	m, err := expectMap(n, "database")
+	if err != nil {
+		return DatabaseConfig{}, err
+	}
+	if err := rejectUnknown(m, "database", "enabled", "executable", "dsn_env", "migrations_dir", "migration_table", "statement_timeout"); err != nil {
+		return DatabaseConfig{}, err
+	}
+	var out DatabaseConfig
+	if x := m["enabled"]; x != nil {
+		out.Enabled, err = expectBool(x, "database.enabled")
+		if err != nil {
+			return out, err
+		}
+	}
+	for key, dest := range map[string]*string{
+		"executable":        &out.Executable,
+		"dsn_env":           &out.DSNEnv,
+		"migrations_dir":    &out.MigrationsDir,
+		"migration_table":   &out.MigrationTable,
+		"statement_timeout": &out.StatementTimeout,
+	} {
+		if x := m[key]; x != nil {
+			*dest, err = expectString(x, "database."+key)
+			if err != nil {
+				return out, err
+			}
 		}
 	}
 	return out, nil

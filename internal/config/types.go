@@ -10,6 +10,7 @@ type Config struct {
 	Checks         map[string]CheckConfig
 	Policies       PoliciesConfig
 	Preflight      PreflightConfig
+	Database       DatabaseConfig
 }
 
 type ProjectConfig struct {
@@ -109,4 +110,13 @@ type PathRequirement struct {
 	Path     string
 	Required bool
 	Writable bool
+}
+
+type DatabaseConfig struct {
+	Enabled          bool
+	Executable       string
+	DSNEnv           string
+	MigrationsDir    string
+	MigrationTable   string
+	StatementTimeout string
 }

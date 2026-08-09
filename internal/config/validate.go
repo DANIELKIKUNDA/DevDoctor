@@ -96,6 +96,9 @@ func validateAndResolve(cfg Config, root, configPath, requestedProfile string) (
 	if err := validatePreflight(cfg.Preflight); err != nil {
 		return Resolved{}, apperr.Wrap(apperr.CodeConfigInvalid, op, "invalid preflight configuration", err)
 	}
+	if err := validateDatabase(cfg.Database); err != nil {
+		return Resolved{}, apperr.Wrap(apperr.CodeConfigInvalid, op, "invalid database configuration", err)
+	}
 
 	stateDir := resolvePath(root, cfg.Execution.StateDir)
 	if !cfg.Execution.AllowExternalStateDir && !sameOrChildPath(stateDir, root) {
@@ -327,6 +330,39 @@ func validatePreflight(p PreflightConfig) error {
 		}
 		if looksAbsoluteCrossPlatform(x.Path) {
 			return fmt.Errorf("preflight.paths.%s.path must be project-relative", id)
+		}
+	}
+	return nil
+}
+
+var dbIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.]*$`)
+
+func validateDatabase(d DatabaseConfig) error {
+	if !d.Enabled {
+		return nil
+	}
+	if strings.TrimSpace(d.DSNEnv) == "" {
+		return fmt.Errorf("database.dsn_env is required when database.enabled=true")
+	}
+	if !profileIDPattern.MatchString(d.DSNEnv) {
+		return fmt.Errorf("database.dsn_env must be a safe environment variable name")
+	}
+	if d.MigrationsDir != "" {
+		if looksAbsoluteCrossPlatform(d.MigrationsDir) {
+			return fmt.Errorf("database.migrations_dir must be project-relative")
+		}
+		clean := filepath.Clean(filepath.FromSlash(d.MigrationsDir))
+		if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("database.migrations_dir must not escape project root")
+		}
+	}
+	if d.MigrationTable != "" && !dbIdentifierPattern.MatchString(d.MigrationTable) {
+		return fmt.Errorf("database.migration_table contains unsafe identifier characters")
+	}
+	if d.StatementTimeout != "" {
+		dur, err := time.ParseDuration(d.StatementTimeout)
+		if err != nil || dur <= 0 {
+			return fmt.Errorf("database.statement_timeout must be a positive duration")
 		}
 	}
 	return nil
