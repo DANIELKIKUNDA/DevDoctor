@@ -65,3 +65,4 @@ preflight:
 
 policies:
   architecture: .devdoctor/architecture.yaml
+  certification: .devdoctor/certification.yaml

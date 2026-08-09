@@ -13,11 +13,13 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/adapters"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/apperr"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/certify"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/change"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/database"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/diagnostics"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/domain"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/evidence"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/identity"
 	inspectengine "github.com/DANIELKIKUNDA/DevDoctor/internal/inspect"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/logging"
@@ -145,6 +147,15 @@ func (r *Runner) Run(args []string) int {
 			return r.runInspectDatabase(opts)
 		}
 		return r.runInspectRepository(opts)
+	case "certify":
+		if opts.Help {
+			printCertifyHelp(r.deps.Stdout)
+			return ExitOK
+		}
+		if len(commandArgs) != 1 {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.certify", "certify does not accept positional arguments"))
+		}
+		return r.runCertify(opts)
 	default:
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli", fmt.Sprintf("unknown command %q", commandArgs[0])))
 	}
@@ -245,6 +256,7 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+
 	runID := resumeID
 	if runID == "" {
 		runID, err = identity.NewRunID(time.Now())
@@ -253,6 +265,30 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 		}
 	}
 	artifactRoot := filepath.Join(resolved.StateDir, "runs", runID)
+
+	preflightSnapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight)
+	if err := preflight.Save(resolved.StateDir, runID, preflightSnapshot); err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist preflight snapshot", err))
+	}
+	if !preflightSnapshot.Ready {
+		if opts.Format == "agent-json" {
+			_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "run", "run_id": runID, "status": "blocked", "reason": "preflight_failed", "preflight": preflightSnapshot})
+		} else {
+			fmt.Fprintf(r.deps.Stdout, "DevDoctor run %s BLOCKED by preflight\n", runID)
+			for _, c := range preflightSnapshot.Checks {
+				if c.Status == preflight.StatusFail {
+					fmt.Fprintf(r.deps.Stdout, "  %s: %s\n", c.ID, c.Message)
+				}
+			}
+		}
+		return ExitBlocked
+	}
+
+	currentFP, err := currentFingerprints(ctx, resolved, preflightSnapshot.Fingerprint)
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.run", "cannot fingerprint current state", err))
+	}
+
 	sink := scheduler.FileSink{StateDir: resolved.StateDir}
 	sch := scheduler.Scheduler{Executor: runner.New(), MaxParallel: resolved.MaxParallel, Sink: sink}
 	var state scheduler.RunState
@@ -263,11 +299,26 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 		if loadErr != nil {
 			return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.resume", "cannot load persisted run", loadErr))
 		}
+		previousEvidence, evidenceErr := (evidence.Store{StateDir: resolved.StateDir}).LoadRun(runID)
+		fresh := map[string]bool{}
+		if evidenceErr == nil {
+			for _, ev := range previousEvidence {
+				if ev.Fresh(currentFP) && ev.Result == evidence.Proven {
+					fresh[ev.Subject] = true
+				}
+			}
+		}
+		for id, result := range persisted.Checks {
+			if (result.Status == domain.CheckPass || result.Status == domain.CheckSkipped) && !fresh["check:"+id] {
+				persisted.Checks[id] = domain.CheckResult{CheckID: id, Status: domain.CheckPending}
+			}
+		}
 		state, err = sch.Resume(ctx, resolved.Root, artifactRoot, resolved.Config.Checks, persisted)
 	}
 	if err != nil {
 		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.run", "execution engine failed", err))
 	}
+
 	registry := adapters.NewRegistry()
 	issues, parseErrs := adapters.ParseRun(registry, resolved.Config.Checks, state.Checks)
 	if err := (diagnostics.Store{StateDir: resolved.StateDir}).Save(state.RunID, issues); err != nil {
@@ -278,10 +329,34 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 			fmt.Fprintf(r.deps.Stderr, "Diagnostic parser warning: %v\n", pe)
 		}
 	}
-	return r.renderRun(opts, state, issues)
+
+	// Bind evidence to the final state after all checks. A check that modified code or
+	// configuration cannot accidentally certify the pre-run state.
+	finalFP, fpErr := currentFingerprints(ctx, resolved, preflightSnapshot.Fingerprint)
+	if fpErr != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.run", "cannot fingerprint final state", fpErr))
+	}
+	records := evidence.FromRun(state, resolved.Config.Checks, finalFP)
+	if err := (evidence.Store{StateDir: resolved.StateDir}).SaveRun(state.RunID, records); err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.run", "cannot persist evidence", err))
+	}
+	return r.renderRun(opts, state, issues, records)
 }
 
-func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues []diagnostics.Diagnostic) int {
+func currentFingerprints(ctx context.Context, resolved config.Resolved, environmentFingerprint string) (evidence.Fingerprints, error) {
+	gitFP, err := evidence.GitFingerprint(ctx, resolved.Root)
+	if err != nil {
+		return evidence.Fingerprints{}, err
+	}
+	extra := []string{resolved.PolicyPaths.Architecture, resolved.PolicyPaths.Quality, resolved.PolicyPaths.Certification}
+	configFP, err := evidence.ConfigFingerprint(resolved.Root, extra...)
+	if err != nil {
+		return evidence.Fingerprints{}, err
+	}
+	return evidence.Fingerprints{Git: gitFP, Config: configFP, Environment: environmentFingerprint, Providers: evidence.ProviderMap(resolved.Config.Checks)}, nil
+}
+
+func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues []diagnostics.Diagnostic, records []evidence.Record) int {
 	counts := map[domain.CheckStatus]int{}
 	ids := make([]string, 0, len(state.Checks))
 	for id, result := range state.Checks {
@@ -318,7 +393,7 @@ func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues 
 			res := state.Checks[id]
 			checks = append(checks, map[string]any{"id": id, "status": res.Status, "attempts": res.Attempts, "exit_code": res.ExitCode, "timeout_kind": res.TimeoutKind, "flaky": res.Flaky})
 		}
-		payload := map[string]any{"schema_version": 1, "command": "run", "run_id": state.RunID, "status": map[bool]string{true: "pass", false: "failed"}[exit == ExitOK], "summary": map[string]int{"pass": counts[domain.CheckPass], "fail": counts[domain.CheckFail], "timeout": counts[domain.CheckTimeout], "error": counts[domain.CheckError], "cancelled": counts[domain.CheckCancelled], "blocked": counts[domain.CheckBlocked], "skipped": counts[domain.CheckSkipped]}, "checks": checks, "issues": issues}
+		payload := map[string]any{"schema_version": 1, "command": "run", "run_id": state.RunID, "status": map[bool]string{true: "pass", false: "failed"}[exit == ExitOK], "summary": map[string]int{"pass": counts[domain.CheckPass], "fail": counts[domain.CheckFail], "timeout": counts[domain.CheckTimeout], "error": counts[domain.CheckError], "cancelled": counts[domain.CheckCancelled], "blocked": counts[domain.CheckBlocked], "skipped": counts[domain.CheckSkipped]}, "checks": checks, "issues": issues, "evidence": records}
 		_ = json.NewEncoder(r.deps.Stdout).Encode(payload)
 		return exit
 	}
@@ -327,11 +402,65 @@ func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues 
 		res := state.Checks[id]
 		fmt.Fprintf(r.deps.Stdout, "%-24s %-22s attempts=%d\n", id, res.Status, res.Attempts)
 	}
-	fmt.Fprintf(r.deps.Stdout, "Summary: pass=%d fail=%d timeout=%d error=%d blocked=%d skipped=%d issues=%d\n", counts[domain.CheckPass], counts[domain.CheckFail], counts[domain.CheckTimeout], counts[domain.CheckError], counts[domain.CheckBlocked], counts[domain.CheckSkipped], len(issues))
+	fmt.Fprintf(r.deps.Stdout, "Summary: pass=%d fail=%d timeout=%d error=%d blocked=%d skipped=%d issues=%d evidence=%d\n", counts[domain.CheckPass], counts[domain.CheckFail], counts[domain.CheckTimeout], counts[domain.CheckError], counts[domain.CheckBlocked], counts[domain.CheckSkipped], len(issues), len(records))
 	for _, d := range issues {
 		fmt.Fprintf(r.deps.Stdout, "  %s %s %s:%d %s\n", d.IssueID, d.Code, d.File, d.Line, d.Message)
 	}
 	return exit
+}
+
+func (r *Runner) runCertify(opts globalOptions) int {
+	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
+	if err != nil {
+		return r.fail(opts, err)
+	}
+	if strings.TrimSpace(resolved.PolicyPaths.Certification) == "" {
+		return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.certify", "policies.certification is required"))
+	}
+	policy, err := config.LoadCertificationPolicy(resolved.PolicyPaths.Certification)
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeConfigInvalid, "cli.certify", "certification policy invalid", err))
+	}
+	ctx := r.deps.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	snapshot := preflight.Run(ctx, resolved.Root, resolved.StateDir, resolved.Config.Preflight)
+	if !snapshot.Ready {
+		if opts.Format == "agent-json" {
+			_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "certify", "status": "blocked", "preflight": snapshot})
+		} else {
+			fmt.Fprintln(r.deps.Stdout, "Certification BLOCKED: preflight is not ready")
+		}
+		return ExitBlocked
+	}
+	fp, err := currentFingerprints(ctx, resolved, snapshot.Fingerprint)
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.certify", "cannot fingerprint current state", err))
+	}
+	latest, err := (evidence.Store{StateDir: resolved.StateDir}).LatestBySubject()
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.certify", "cannot read evidence ledger", err))
+	}
+	result := certify.Evaluate(policy, latest, fp)
+	if err := (certify.Store{StateDir: resolved.StateDir}).Save(result); err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeStatePersistence, "cli.certify", "cannot persist certification", err))
+	}
+	if opts.Format == "agent-json" {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "certify", "status": strings.ToLower(result.Verdict), "certification": result})
+		if result.Verdict == "CERTIFIED" {
+			return ExitOK
+		}
+		return ExitNotCertified
+	}
+	fmt.Fprintf(r.deps.Stdout, "Certification %s: %s\nFingerprint: %s\n", result.CertificationID, result.Verdict, result.Fingerprint)
+	for _, c := range result.Claims {
+		fmt.Fprintf(r.deps.Stdout, "%-24s %-22s blocking=%t %s\n", c.ClaimID, c.Status, c.Blocking, strings.Join(c.Reasons, "; "))
+	}
+	if result.Verdict == "CERTIFIED" {
+		return ExitOK
+	}
+	return ExitNotCertified
 }
 
 func (r *Runner) runInspectRepository(opts globalOptions) int {

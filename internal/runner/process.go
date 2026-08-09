@@ -32,6 +32,42 @@ type streamEvent struct {
 	Bytes     int       `json:"bytes"`
 }
 
+type eventWriter struct {
+	stream        string
+	dst           io.Writer
+	events        io.Writer
+	eventMu       *sync.Mutex
+	sequence      *atomic.Uint64
+	bytes         *atomic.Int64
+	lastActivity  *atomic.Int64
+	firstActivity *atomic.Bool
+}
+
+func (w *eventWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	n, err := w.dst.Write(p)
+	if n > 0 {
+		w.firstActivity.Store(true)
+		w.lastActivity.Store(time.Now().UnixNano())
+		w.bytes.Add(int64(n))
+		event := streamEvent{
+			Sequence:  w.sequence.Add(1),
+			Timestamp: time.Now().UTC(),
+			Stream:    w.stream,
+			Bytes:     n,
+		}
+		w.eventMu.Lock()
+		eventErr := json.NewEncoder(w.events).Encode(event)
+		w.eventMu.Unlock()
+		if eventErr != nil && err == nil {
+			err = eventErr
+		}
+	}
+	return n, err
+}
+
 func (p *ProcessExecutor) Execute(parent context.Context, spec Spec) domain.CheckResult {
 	started := time.Now().UTC()
 	result := domain.CheckResult{CheckID: spec.CheckID, Status: domain.CheckError, ExitCode: -1, StartedAt: started, CommandDigest: commandDigest(spec)}
@@ -82,23 +118,6 @@ func (p *ProcessExecutor) Execute(parent context.Context, spec Spec) domain.Chec
 		cmd.Env = spec.Environment
 	}
 	configureProcessTree(cmd)
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		result.ErrorCode = "RUNNER_STDOUT_PIPE"
-		result.ErrorMessage = err.Error()
-		return finish()
-	}
-	stderr, err := cmd.StderrPipe()
-	if err != nil {
-		result.ErrorCode = "RUNNER_STDERR_PIPE"
-		result.ErrorMessage = err.Error()
-		return finish()
-	}
-	if err := cmd.Start(); err != nil {
-		result.ErrorCode = "RUNNER_START"
-		result.ErrorMessage = err.Error()
-		return finish()
-	}
 
 	var lastActivity atomic.Int64
 	var firstActivity atomic.Bool
@@ -107,40 +126,31 @@ func (p *ProcessExecutor) Execute(parent context.Context, spec Spec) domain.Chec
 	var stdoutBytes, stderrBytes atomic.Int64
 	var sequence atomic.Uint64
 	var eventMu sync.Mutex
-	stream := func(name string, src io.Reader, dst io.Writer, bytes *atomic.Int64, done chan<- error) {
-		buf := make([]byte, 32*1024)
-		for {
-			n, readErr := src.Read(buf)
-			if n > 0 {
-				firstActivity.Store(true)
-				lastActivity.Store(time.Now().UnixNano())
-				bytes.Add(int64(n))
-				if _, err := dst.Write(buf[:n]); err != nil {
-					done <- err
-					return
-				}
-				e := streamEvent{Sequence: sequence.Add(1), Timestamp: time.Now().UTC(), Stream: name, Bytes: n}
-				eventMu.Lock()
-				encErr := json.NewEncoder(eventsFile).Encode(e)
-				eventMu.Unlock()
-				if encErr != nil {
-					done <- encErr
-					return
-				}
-			}
-			if readErr != nil {
-				if errors.Is(readErr, io.EOF) || errors.Is(readErr, os.ErrClosed) || strings.Contains(strings.ToLower(readErr.Error()), "file already closed") {
-					done <- nil
-				} else {
-					done <- readErr
-				}
-				return
-			}
-		}
+	cmd.Stdout = &eventWriter{
+		stream:        "stdout",
+		dst:           stdoutFile,
+		events:        eventsFile,
+		eventMu:       &eventMu,
+		sequence:      &sequence,
+		bytes:         &stdoutBytes,
+		lastActivity:  &lastActivity,
+		firstActivity: &firstActivity,
 	}
-	streamDone := make(chan error, 2)
-	go stream("stdout", stdout, stdoutFile, &stdoutBytes, streamDone)
-	go stream("stderr", stderr, stderrFile, &stderrBytes, streamDone)
+	cmd.Stderr = &eventWriter{
+		stream:        "stderr",
+		dst:           stderrFile,
+		events:        eventsFile,
+		eventMu:       &eventMu,
+		sequence:      &sequence,
+		bytes:         &stderrBytes,
+		lastActivity:  &lastActivity,
+		firstActivity: &firstActivity,
+	}
+	if err := cmd.Start(); err != nil {
+		result.ErrorCode = "RUNNER_START"
+		result.ErrorMessage = err.Error()
+		return finish()
+	}
 
 	waitDone := make(chan error, 1)
 	go func() { waitDone <- cmd.Wait() }()
@@ -190,13 +200,6 @@ func (p *ProcessExecutor) Execute(parent context.Context, spec Spec) domain.Chec
 				result.ErrorMessage = "process exceeded " + strings.ToLower(string(timeout)) + " timeout"
 				waited = true
 			}
-		}
-	}
-	for i := 0; i < 2; i++ {
-		if streamErr := <-streamDone; streamErr != nil && result.ErrorCode == "" {
-			result.Status = domain.CheckError
-			result.ErrorCode = "RUNNER_STREAM"
-			result.ErrorMessage = streamErr.Error()
 		}
 	}
 	result.StdoutBytes, result.StderrBytes = stdoutBytes.Load(), stderrBytes.Load()

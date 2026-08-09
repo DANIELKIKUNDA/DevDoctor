@@ -10,7 +10,8 @@ const (
 	ExitExecutionError = 11 // reserved for later phases
 	ExitTimeout        = 12 // reserved for later phases
 	ExitCancelled      = 13 // reserved for later phases
-	ExitBlocked        = 14 // reserved for later phases
+	ExitBlocked        = 14
+	ExitNotCertified   = 15
 	ExitInternal       = 20
 )
 

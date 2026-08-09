@@ -37,3 +37,11 @@ func TestMissingRequiredEnvFails(t *testing.T) {
 		t.Fatal("expected not ready")
 	}
 }
+
+func TestFingerprintIgnoresVolatileDiskFreeValue(t *testing.T) {
+	a := Snapshot{OS: "linux", Arch: "amd64", Checks: []Check{{ID: "disk.free", Status: StatusPass, Observed: "1000 MB", Expected: ">= 100 MB"}}}
+	b := Snapshot{OS: "linux", Arch: "amd64", Checks: []Check{{ID: "disk.free", Status: StatusPass, Observed: "999 MB", Expected: ">= 100 MB"}}}
+	if fingerprint(a) != fingerprint(b) {
+		t.Fatal("volatile disk free value must not stale evidence")
+	}
+}

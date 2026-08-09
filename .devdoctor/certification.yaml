@@ -1,0 +1,12 @@
+version: 1
+claims:
+  go-tests:
+    description: DevDoctor Go test suite passes
+    blocking: true
+    requires: ["check:go-test"]
+    allow_states: ["PROVEN"]
+  go-vet:
+    description: DevDoctor Go vet passes
+    blocking: true
+    requires: ["check:go-vet"]
+    allow_states: ["PROVEN"]

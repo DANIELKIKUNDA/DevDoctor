@@ -19,6 +19,7 @@ Commands available through Phase 2:
   preflight         Verify environment readiness before expensive checks
   check             Analyze Git changes against a baseline
   inspect           Inventory the repository; 'inspect database' inspects PostgreSQL
+  certify           Evaluate claims against fresh evidence
   version           Print DevDoctor build information
   help              Show this help
 
@@ -108,5 +109,14 @@ func printInspectHelp(w io.Writer) {
 
 Repository inspection reports observed technologies, modules, tests, configuration,
 Docker and CI facts. Database inspection is structural and read-only by default.
+`)
+}
+
+func printCertifyHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: devdoctor [global options] certify
+
+Loads the versioned certification policy, recomputes current fingerprints, marks
+stale evidence conservatively, evaluates all claims, and refuses CERTIFIED when a
+blocking claim is not proven.
 `)
 }

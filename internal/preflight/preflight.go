@@ -225,7 +225,18 @@ func fingerprint(s Snapshot) string {
 	h := sha256.New()
 	fmt.Fprintln(h, s.OS, s.Arch)
 	for _, c := range s.Checks {
-		fmt.Fprintln(h, c.ID, c.Status, c.Observed, c.Expected)
+		observed := c.Observed
+		switch {
+		case c.ID == "disk.free":
+			// Exact free bytes are volatile and must not stale evidence after writing logs.
+			observed = ""
+		case c.ID == "state.writable":
+			observed = ""
+		case strings.HasPrefix(c.ID, "service."):
+			// Reachability is represented by the status; error text/latency is volatile.
+			observed = ""
+		}
+		fmt.Fprintln(h, c.ID, c.Status, observed, c.Expected)
 	}
 	return hex.EncodeToString(h.Sum(nil))
 }
