@@ -12,6 +12,7 @@ import (
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/adapters"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/apperr"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/change"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/diagnostics"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/domain"
@@ -34,6 +35,8 @@ type Dependencies struct {
 type globalOptions struct {
 	Project string
 	Profile string
+	Base    string
+	Scope   string
 	Format  string
 	Verbose bool
 	Help    bool
@@ -115,6 +118,15 @@ func (r *Runner) Run(args []string) int {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.preflight", "preflight does not accept positional arguments"))
 		}
 		return r.runPreflight(opts)
+	case "check":
+		if opts.Help {
+			printCheckHelp(r.deps.Stdout)
+			return ExitOK
+		}
+		if len(commandArgs) != 1 {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.check", "check does not accept positional arguments"))
+		}
+		return r.runChangeCheck(opts)
 	default:
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli", fmt.Sprintf("unknown command %q", commandArgs[0])))
 	}
@@ -304,6 +316,45 @@ func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues 
 	return exit
 }
 
+func (r *Runner) runChangeCheck(opts globalOptions) int {
+	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
+	if err != nil {
+		return r.fail(opts, err)
+	}
+	ctx := r.deps.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var scopes []string
+	for _, s := range strings.Split(opts.Scope, ",") {
+		if strings.TrimSpace(s) != "" {
+			scopes = append(scopes, strings.TrimSpace(s))
+		}
+	}
+	report, err := change.Analyze(ctx, resolved.Root, strings.TrimSpace(opts.Base), scopes)
+	if err != nil {
+		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.check", "git change analysis failed", err))
+	}
+	if opts.Format == "agent-json" {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "check", "status": map[bool]string{true: "failed", false: "pass"}[report.HasBlocking], "change": report})
+		if report.HasBlocking {
+			return ExitCheckFailed
+		}
+		return ExitOK
+	}
+	fmt.Fprintf(r.deps.Stdout, "Change Doctor base=%s head=%s branch=%s dirty=%t changed=%d\n", report.Baseline, report.Head, report.Branch, report.Dirty, report.ChangedCount)
+	for _, f := range report.Changes {
+		fmt.Fprintf(r.deps.Stdout, "%-4s %-60s sensitive=%v in_scope=%t\n", f.Status, f.Path, f.Sensitive, f.InScope)
+	}
+	for _, f := range report.Findings {
+		fmt.Fprintf(r.deps.Stdout, "[%s] %s %s %s\n", f.Severity, f.Code, f.Path, f.Message)
+	}
+	if report.HasBlocking {
+		return ExitCheckFailed
+	}
+	return ExitOK
+}
+
 func (r *Runner) runPreflight(opts globalOptions) int {
 	resolved, err := config.Load(r.deps.FS, opts.Project, opts.Profile)
 	if err != nil {
@@ -430,6 +481,30 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 			}
 			i++
 			opts.Profile = args[i]
+			continue
+		}
+		if strings.HasPrefix(arg, "--base=") {
+			opts.Base = strings.TrimPrefix(arg, "--base=")
+			continue
+		}
+		if arg == "--base" {
+			if i+1 >= len(args) {
+				return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--base requires a ref")
+			}
+			i++
+			opts.Base = args[i]
+			continue
+		}
+		if strings.HasPrefix(arg, "--scope=") {
+			opts.Scope = strings.TrimPrefix(arg, "--scope=")
+			continue
+		}
+		if arg == "--scope" {
+			if i+1 >= len(args) {
+				return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--scope requires comma-separated patterns")
+			}
+			i++
+			opts.Scope = args[i]
 			continue
 		}
 		if strings.HasPrefix(arg, "--format=") {

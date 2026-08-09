@@ -17,6 +17,7 @@ Commands available through Phase 2:
   resume <run-id>   Resume incomplete/failed checks from a persisted run
   diagnose <id>     Show a normalized diagnostic and its raw-artifact reference
   preflight         Verify environment readiness before expensive checks
+  check             Analyze Git changes against a baseline
   version           Print DevDoctor build information
   help              Show this help
 
@@ -24,6 +25,8 @@ Global options:
   --project <path>          Project root (default: current directory)
   --profile <name>          Execution profile override
   --format <format>         human | agent-json (json is accepted as an alias)
+  --base <git-ref>          Baseline for change analysis
+  --scope <patterns>        Comma-separated path patterns for declared scope
   --verbose, -v             Emit diagnostic logs to stderr
   --help, -h                Show help
 
@@ -86,5 +89,13 @@ func printPreflightHelp(w io.Writer) {
 Checks configured tools/versions, environment-variable presence, TCP services,
 project paths, state-directory writability, disk space, OS and architecture.
 Secret values are never emitted.
+`)
+}
+
+func printCheckHelp(w io.Writer) {
+	fmt.Fprint(w, `Usage: devdoctor [global options] check [--base REF] [--scope PATTERN,...]
+
+Analyzes changed files, dependency/lockfiles, migrations, CI/security/deploy zones,
+validation weakening, removed test code, and files outside the declared scope.
 `)
 }
