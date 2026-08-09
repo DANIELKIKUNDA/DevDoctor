@@ -1,0 +1,15 @@
+# DevDoctor runtime state
+.devdoctor-state/
+
+# Build outputs
+bin/
+dist/
+coverage.out
+*.test
+*.prof
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

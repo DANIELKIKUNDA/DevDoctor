@@ -1,0 +1,428 @@
+package config
+
+import (
+	"fmt"
+	"sort"
+)
+
+func decodeConfig(root *node) (Config, error) {
+	m, err := expectMap(root, "root")
+	if err != nil {
+		return Config{}, err
+	}
+	if err := rejectUnknown(m, "root", "version", "project", "default_profile", "execution", "logging", "profiles", "checks", "policies"); err != nil {
+		return Config{}, err
+	}
+
+	var cfg Config
+	cfg.Profiles = make(map[string]ProfileConfig)
+	cfg.Checks = make(map[string]CheckConfig)
+
+	if n := m["version"]; n != nil {
+		cfg.Version, err = expectInt(n, "version")
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["project"]; n != nil {
+		cfg.Project, err = decodeProject(n)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["default_profile"]; n != nil {
+		cfg.DefaultProfile, err = expectString(n, "default_profile")
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["execution"]; n != nil {
+		cfg.Execution, err = decodeExecution(n, "execution")
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["logging"]; n != nil {
+		cfg.Logging, err = decodeLogging(n)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["profiles"]; n != nil {
+		cfg.Profiles, err = decodeProfiles(n)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["checks"]; n != nil {
+		cfg.Checks, err = decodeChecks(n)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	if n := m["policies"]; n != nil {
+		cfg.Policies, err = decodePolicies(n)
+		if err != nil {
+			return Config{}, err
+		}
+	}
+	return cfg, nil
+}
+
+func decodeProject(n *node) (ProjectConfig, error) {
+	m, err := expectMap(n, "project")
+	if err != nil {
+		return ProjectConfig{}, err
+	}
+	if err := rejectUnknown(m, "project", "id", "name"); err != nil {
+		return ProjectConfig{}, err
+	}
+	var out ProjectConfig
+	if x := m["id"]; x != nil {
+		out.ID, err = expectString(x, "project.id")
+		if err != nil {
+			return ProjectConfig{}, err
+		}
+	}
+	if x := m["name"]; x != nil {
+		out.Name, err = expectString(x, "project.name")
+		if err != nil {
+			return ProjectConfig{}, err
+		}
+	}
+	return out, nil
+}
+
+func decodeExecution(n *node, path string) (ExecutionConfig, error) {
+	m, err := expectMap(n, path)
+	if err != nil {
+		return ExecutionConfig{}, err
+	}
+	if err := rejectUnknown(m, path, "max_parallel", "state_dir", "allow_external_state_dir"); err != nil {
+		return ExecutionConfig{}, err
+	}
+	var out ExecutionConfig
+	if x := m["max_parallel"]; x != nil {
+		out.MaxParallel, err = expectInt(x, path+".max_parallel")
+		if err != nil {
+			return ExecutionConfig{}, err
+		}
+	}
+	if x := m["state_dir"]; x != nil {
+		out.StateDir, err = expectString(x, path+".state_dir")
+		if err != nil {
+			return ExecutionConfig{}, err
+		}
+	}
+	if x := m["allow_external_state_dir"]; x != nil {
+		out.AllowExternalStateDir, err = expectBool(x, path+".allow_external_state_dir")
+		if err != nil {
+			return ExecutionConfig{}, err
+		}
+	}
+	return out, nil
+}
+
+func decodeLogging(n *node) (LoggingConfig, error) {
+	m, err := expectMap(n, "logging")
+	if err != nil {
+		return LoggingConfig{}, err
+	}
+	if err := rejectUnknown(m, "logging", "level", "format"); err != nil {
+		return LoggingConfig{}, err
+	}
+	var out LoggingConfig
+	if x := m["level"]; x != nil {
+		out.Level, err = expectString(x, "logging.level")
+		if err != nil {
+			return LoggingConfig{}, err
+		}
+	}
+	if x := m["format"]; x != nil {
+		out.Format, err = expectString(x, "logging.format")
+		if err != nil {
+			return LoggingConfig{}, err
+		}
+	}
+	return out, nil
+}
+
+func decodeProfiles(n *node) (map[string]ProfileConfig, error) {
+	m, err := expectMap(n, "profiles")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]ProfileConfig, len(m))
+	for name, profileNode := range m {
+		path := "profiles." + name
+		pm, err := expectMap(profileNode, path)
+		if err != nil {
+			return nil, err
+		}
+		if err := rejectUnknown(pm, path, "description", "enabled", "execution"); err != nil {
+			return nil, err
+		}
+		var profile ProfileConfig
+		if x := pm["description"]; x != nil {
+			profile.Description, err = expectString(x, path+".description")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if x := pm["enabled"]; x != nil {
+			value, err := expectBool(x, path+".enabled")
+			if err != nil {
+				return nil, err
+			}
+			profile.Enabled = &value
+		}
+		if x := pm["execution"]; x != nil {
+			em, err := expectMap(x, path+".execution")
+			if err != nil {
+				return nil, err
+			}
+			if err := rejectUnknown(em, path+".execution", "max_parallel"); err != nil {
+				return nil, err
+			}
+			if p := em["max_parallel"]; p != nil {
+				profile.Execution.MaxParallel, err = expectInt(p, path+".execution.max_parallel")
+				if err != nil {
+					return nil, err
+				}
+			}
+		}
+		out[name] = profile
+	}
+	return out, nil
+}
+
+func decodeChecks(n *node) (map[string]CheckConfig, error) {
+	m, err := expectMap(n, "checks")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]CheckConfig, len(m))
+	for id, checkNode := range m {
+		path := "checks." + id
+		cm, err := expectMap(checkNode, path)
+		if err != nil {
+			return nil, err
+		}
+		if err := rejectUnknown(cm, path, "adapter", "enabled", "command", "depends_on", "timeout", "retry", "resource_class"); err != nil {
+			return nil, err
+		}
+		var check CheckConfig
+		if x := cm["adapter"]; x != nil {
+			check.Adapter, err = expectString(x, path+".adapter")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if x := cm["enabled"]; x != nil {
+			value, err := expectBool(x, path+".enabled")
+			if err != nil {
+				return nil, err
+			}
+			check.Enabled = &value
+		}
+		if x := cm["command"]; x != nil {
+			check.Command, err = decodeCommand(x, path+".command")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if x := cm["depends_on"]; x != nil {
+			check.DependsOn, err = expectStringSlice(x, path+".depends_on")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if x := cm["timeout"]; x != nil {
+			check.Timeout, err = decodeTimeout(x, path+".timeout")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if x := cm["retry"]; x != nil {
+			check.Retry, err = decodeRetry(x, path+".retry")
+			if err != nil {
+				return nil, err
+			}
+		}
+		if x := cm["resource_class"]; x != nil {
+			check.ResourceClass, err = expectString(x, path+".resource_class")
+			if err != nil {
+				return nil, err
+			}
+		}
+		out[id] = check
+	}
+	return out, nil
+}
+
+func decodeCommand(n *node, path string) (CommandConfig, error) {
+	m, err := expectMap(n, path)
+	if err != nil {
+		return CommandConfig{}, fmt.Errorf("%s must be a mapping with executable/args; shell command strings are intentionally rejected", path)
+	}
+	if err := rejectUnknown(m, path, "executable", "args", "working_dir"); err != nil {
+		return CommandConfig{}, err
+	}
+	var out CommandConfig
+	if x := m["executable"]; x != nil {
+		out.Executable, err = expectString(x, path+".executable")
+		if err != nil {
+			return CommandConfig{}, err
+		}
+	}
+	if x := m["args"]; x != nil {
+		out.Args, err = expectStringSlice(x, path+".args")
+		if err != nil {
+			return CommandConfig{}, err
+		}
+	}
+	if x := m["working_dir"]; x != nil {
+		out.WorkingDir, err = expectString(x, path+".working_dir")
+		if err != nil {
+			return CommandConfig{}, err
+		}
+	}
+	return out, nil
+}
+
+func decodeTimeout(n *node, path string) (TimeoutConfig, error) {
+	m, err := expectMap(n, path)
+	if err != nil {
+		return TimeoutConfig{}, err
+	}
+	if err := rejectUnknown(m, path, "startup", "idle", "hard"); err != nil {
+		return TimeoutConfig{}, err
+	}
+	var out TimeoutConfig
+	for key, dest := range map[string]*string{"startup": &out.Startup, "idle": &out.Idle, "hard": &out.Hard} {
+		if x := m[key]; x != nil {
+			*dest, err = expectString(x, path+"."+key)
+			if err != nil {
+				return TimeoutConfig{}, err
+			}
+		}
+	}
+	return out, nil
+}
+
+func decodeRetry(n *node, path string) (RetryConfig, error) {
+	m, err := expectMap(n, path)
+	if err != nil {
+		return RetryConfig{}, err
+	}
+	if err := rejectUnknown(m, path, "max_attempts", "backoff"); err != nil {
+		return RetryConfig{}, err
+	}
+	var out RetryConfig
+	if x := m["max_attempts"]; x != nil {
+		out.MaxAttempts, err = expectInt(x, path+".max_attempts")
+		if err != nil {
+			return RetryConfig{}, err
+		}
+	}
+	if x := m["backoff"]; x != nil {
+		out.Backoff, err = expectString(x, path+".backoff")
+		if err != nil {
+			return RetryConfig{}, err
+		}
+	}
+	return out, nil
+}
+
+func decodePolicies(n *node) (PoliciesConfig, error) {
+	m, err := expectMap(n, "policies")
+	if err != nil {
+		return PoliciesConfig{}, err
+	}
+	if err := rejectUnknown(m, "policies", "architecture", "quality", "certification"); err != nil {
+		return PoliciesConfig{}, err
+	}
+	var out PoliciesConfig
+	for key, dest := range map[string]*string{"architecture": &out.Architecture, "quality": &out.Quality, "certification": &out.Certification} {
+		if x := m[key]; x != nil {
+			*dest, err = expectString(x, "policies."+key)
+			if err != nil {
+				return PoliciesConfig{}, err
+			}
+		}
+	}
+	return out, nil
+}
+
+func rejectUnknown(m map[string]*node, path string, allowed ...string) error {
+	set := make(map[string]struct{}, len(allowed))
+	for _, key := range allowed {
+		set[key] = struct{}{}
+	}
+	var unknown []string
+	for key := range m {
+		if _, ok := set[key]; !ok {
+			unknown = append(unknown, key)
+		}
+	}
+	if len(unknown) == 0 {
+		return nil
+	}
+	sort.Strings(unknown)
+	return fmt.Errorf("%s contains unknown key(s): %v", path, unknown)
+}
+
+func expectMap(n *node, path string) (map[string]*node, error) {
+	if n == nil || n.kind != nodeMap {
+		return nil, fmt.Errorf("%s must be a mapping", path)
+	}
+	return n.mapping, nil
+}
+
+func expectString(n *node, path string) (string, error) {
+	if n == nil || n.kind != nodeScalar {
+		return "", fmt.Errorf("%s must be a string", path)
+	}
+	value, ok := n.scalar.(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be a string", path)
+	}
+	return value, nil
+}
+
+func expectInt(n *node, path string) (int, error) {
+	if n == nil || n.kind != nodeScalar {
+		return 0, fmt.Errorf("%s must be an integer", path)
+	}
+	value, ok := n.scalar.(int)
+	if !ok {
+		return 0, fmt.Errorf("%s must be an integer", path)
+	}
+	return value, nil
+}
+
+func expectBool(n *node, path string) (bool, error) {
+	if n == nil || n.kind != nodeScalar {
+		return false, fmt.Errorf("%s must be a boolean", path)
+	}
+	value, ok := n.scalar.(bool)
+	if !ok {
+		return false, fmt.Errorf("%s must be a boolean", path)
+	}
+	return value, nil
+}
+
+func expectStringSlice(n *node, path string) ([]string, error) {
+	if n == nil || n.kind != nodeSequence {
+		return nil, fmt.Errorf("%s must be a sequence of strings", path)
+	}
+	out := make([]string, 0, len(n.sequence))
+	for i, item := range n.sequence {
+		value, err := expectString(item, fmt.Sprintf("%s[%d]", path, i))
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, value)
+	}
+	return out, nil
+}

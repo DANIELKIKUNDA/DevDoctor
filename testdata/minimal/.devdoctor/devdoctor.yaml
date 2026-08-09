@@ -1,0 +1,43 @@
+version: 1
+project:
+  id: devdoctor
+  name: DevDoctor
+default_profile: local
+execution:
+  max_parallel: 2
+  state_dir: .devdoctor-state
+logging:
+  level: info
+  format: text
+profiles:
+  local:
+    description: Local development workstation
+    enabled: true
+  ci:
+    description: Continuous integration
+    enabled: true
+    execution:
+      max_parallel: 2
+checks:
+  go-test:
+    adapter: generic
+    command:
+      executable: go
+      args: ["test", "./..."]
+    depends_on: []
+    timeout:
+      hard: 5m
+    retry:
+      max_attempts: 1
+    resource_class: cpu
+  go-vet:
+    adapter: generic
+    command:
+      executable: go
+      args: ["vet", "./..."]
+    depends_on: []
+    timeout:
+      hard: 5m
+    retry:
+      max_attempts: 1
+    resource_class: cpu
