@@ -1,0 +1,14 @@
+version: 1
+groups:
+  domain:
+    paths: ["internal/domain/**"]
+  adapters:
+    paths: ["internal/adapters/**"]
+  runner:
+    paths: ["internal/runner/**", "internal/scheduler/**"]
+  platform:
+    paths: ["internal/platform/**"]
+rules:
+  domain:
+    deny: ["adapters", "runner", "platform"]
+waivers: {}

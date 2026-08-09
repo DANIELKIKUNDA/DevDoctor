@@ -12,6 +12,7 @@ import (
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/adapters"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/apperr"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/change"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/diagnostics"
@@ -331,25 +332,45 @@ func (r *Runner) runChangeCheck(opts globalOptions) int {
 			scopes = append(scopes, strings.TrimSpace(s))
 		}
 	}
-	report, err := change.Analyze(ctx, resolved.Root, strings.TrimSpace(opts.Base), scopes)
+	changeReport, err := change.Analyze(ctx, resolved.Root, strings.TrimSpace(opts.Base), scopes)
 	if err != nil {
 		return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.check", "git change analysis failed", err))
 	}
+	var archReport architecture.Report
+	if strings.TrimSpace(resolved.PolicyPaths.Architecture) != "" {
+		if _, statErr := r.deps.FS.Stat(resolved.PolicyPaths.Architecture); statErr == nil {
+			policy, loadErr := config.LoadArchitecturePolicy(resolved.PolicyPaths.Architecture)
+			if loadErr != nil {
+				return r.fail(opts, apperr.Wrap(apperr.CodeConfigInvalid, "cli.check", "architecture policy invalid", loadErr))
+			}
+			archReport, err = architecture.Check(ctx, resolved.Root, policy)
+			if err != nil {
+				return r.fail(opts, apperr.Wrap(apperr.CodeInternal, "cli.check", "architecture analysis failed", err))
+			}
+		}
+	}
+	blocking := changeReport.HasBlocking || archReport.Violations > 0
 	if opts.Format == "agent-json" {
-		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "check", "status": map[bool]string{true: "failed", false: "pass"}[report.HasBlocking], "change": report})
-		if report.HasBlocking {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "check", "status": map[bool]string{true: "failed", false: "pass"}[blocking], "change": changeReport, "architecture": archReport})
+		if blocking {
 			return ExitCheckFailed
 		}
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, "Change Doctor base=%s head=%s branch=%s dirty=%t changed=%d\n", report.Baseline, report.Head, report.Branch, report.Dirty, report.ChangedCount)
-	for _, f := range report.Changes {
+	fmt.Fprintf(r.deps.Stdout, "Change Doctor base=%s head=%s branch=%s dirty=%t changed=%d\n", changeReport.Baseline, changeReport.Head, changeReport.Branch, changeReport.Dirty, changeReport.ChangedCount)
+	for _, f := range changeReport.Changes {
 		fmt.Fprintf(r.deps.Stdout, "%-4s %-60s sensitive=%v in_scope=%t\n", f.Status, f.Path, f.Sensitive, f.InScope)
 	}
-	for _, f := range report.Findings {
+	for _, f := range changeReport.Findings {
 		fmt.Fprintf(r.deps.Stdout, "[%s] %s %s %s\n", f.Severity, f.Code, f.Path, f.Message)
 	}
-	if report.HasBlocking {
+	if strings.TrimSpace(resolved.PolicyPaths.Architecture) != "" {
+		fmt.Fprintf(r.deps.Stdout, "Architecture: checked=%d violations=%d waived=%d\n", archReport.CheckedFiles, archReport.Violations, archReport.Waived)
+		for _, f := range archReport.Findings {
+			fmt.Fprintf(r.deps.Stdout, "[%s] %s %s %s\n", f.Severity, f.Code, f.File, f.Message)
+		}
+	}
+	if blocking {
 		return ExitCheckFailed
 	}
 	return ExitOK

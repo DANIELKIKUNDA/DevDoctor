@@ -62,3 +62,6 @@ preflight:
       path: .
       required: true
       writable: true
+
+policies:
+  architecture: .devdoctor/architecture.yaml
