@@ -19,6 +19,12 @@ devdoctor report --human
 
 The V1 engine includes direct argv process execution, stdout/stderr streaming, startup/idle/hard timeouts, process-tree cancellation, retries, DAG scheduling, preflight, normalized diagnostics, Git change analysis, architecture policies, read-only PostgreSQL inspection, repository inspection, evidence freshness, certification, secret redaction and versioned reports.
 
+## Premium deterministic automation
+
+The Premium branch adds zero-config discovery, incremental impact-aware smart runs, a content-addressed PASS cache, watch/live dashboard, versioned policy packs, CI parity, native supply-chain/SBOM inventory, flaky/performance/health history, PostgreSQL migration-risk analysis, safe Docker sandbox plans, redacted agent handoff packs, deterministic remediation recipes, release gates, maturity levels and checksum-verified updates — still without an LLM or automatic project-source edits.
+
+See `docs/PREMIUM_AUTOMATION.md`, `docs/PREMIUM_TESTING.md`, and `docs/STANDARD_ENVIRONMENTS.md`.
+
 ## Trust model
 
 DevDoctor is deterministic-first, evidence-first, change-centric, local-first and safe by default. It does not modify audited source code in V1 and needs no paid LLM API. A PASS is not automatically a certification; blocking claims require fresh evidence.
