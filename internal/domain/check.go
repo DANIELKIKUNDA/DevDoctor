@@ -54,6 +54,8 @@ type CheckResult struct {
 	ErrorMessage  string            `json:"error_message,omitempty"`
 	BlockedBy     []string          `json:"blocked_by,omitempty"`
 	Flaky         bool              `json:"flaky,omitempty"`
+	Cached        bool              `json:"cached,omitempty"`
+	CacheKey      string            `json:"cache_key,omitempty"`
 	CommandDigest string            `json:"command_digest,omitempty"`
 	Observations  map[string]string `json:"observations,omitempty"`
 }

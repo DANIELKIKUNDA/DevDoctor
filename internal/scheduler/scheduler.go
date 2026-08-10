@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
@@ -62,6 +63,47 @@ func (s Scheduler) Resume(ctx context.Context, root, artifactRoot string, checks
 		}
 	}
 	state.FinishedAt = time.Time{}
+	return s.runState(ctx, root, artifactRoot, checks, state)
+}
+
+// RunPrepared executes a caller-supplied initial state. Terminal PASS results may be
+// pre-populated by deterministic cache lookup; all other enabled checks must be pending.
+// The method is intentionally explicit so normal Run behavior remains unchanged.
+func (s Scheduler) RunPrepared(ctx context.Context, root, artifactRoot string, checks map[string]config.CheckConfig, state RunState) (RunState, error) {
+	if strings.TrimSpace(state.RunID) == "" {
+		return RunState{}, fmt.Errorf("prepared run id is required")
+	}
+	if state.StartedAt.IsZero() {
+		state.StartedAt = time.Now().UTC()
+	}
+	if state.Checks == nil {
+		state.Checks = make(map[string]domain.CheckResult, len(checks))
+	}
+	for id, c := range checks {
+		r, ok := state.Checks[id]
+		if !ok {
+			r = domain.CheckResult{CheckID: id, Status: domain.CheckPending}
+		}
+		if c.Enabled != nil && !*c.Enabled {
+			r.Status = domain.CheckSkipped
+			r.Cached = false
+		}
+		if r.CheckID == "" {
+			r.CheckID = id
+		}
+		if r.Status == "" {
+			r.Status = domain.CheckPending
+		}
+		if r.Status.Terminal() && r.Status != domain.CheckPass && r.Status != domain.CheckSkipped {
+			r = domain.CheckResult{CheckID: id, Status: domain.CheckPending}
+		}
+		state.Checks[id] = r
+	}
+	for id := range state.Checks {
+		if _, ok := checks[id]; !ok {
+			delete(state.Checks, id)
+		}
+	}
 	return s.runState(ctx, root, artifactRoot, checks, state)
 }
 

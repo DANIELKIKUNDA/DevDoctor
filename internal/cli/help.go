@@ -15,6 +15,26 @@ Commands:
   config validate   Strictly validate .devdoctor/devdoctor.yaml
   preflight         Verify environment readiness before expensive checks
   run               Execute configured checks through the deterministic DAG engine
+  discover          Detect project technologies and propose deterministic checks
+  init              Preview or explicitly write a discovered DevDoctor configuration
+  impact            Compute which checks are affected by Git changes
+  smart-run         Incremental run with content-addressed PASS cache reuse
+  cache             Inspect or prune deterministic check cache
+  ci parity         Compare local DevDoctor checks/tool versions with GitHub Actions
+  supply-chain      Inventory dependencies, risky tracked files, and generate SBOM
+  flaky             Analyze historical instability across persisted runs
+  performance       Record, ingest, and compare deterministic performance baselines
+  health            Show longitudinal run/check health
+  dashboard         Compact terminal quality dashboard; optional live watch mode
+  handoff           Build a compact redacted agent handoff ZIP
+  policy            List/show/install built-in deterministic policy packs
+  sandbox           Plan or execute an isolated Docker check
+  watch             Watch files and trigger smart validation after debounce
+  release check     Evaluate local release gates without overstating external proof
+  db risk           Statically classify PostgreSQL migration risks without executing SQL
+  remedy            Show deterministic remediation recipes; never auto-edit project code
+  status            Compute DevDoctor maturity level
+  update verify     Verify a binary against a SHA-256 release manifest
   resume <run-id>   Resume only checks whose previous evidence is not reusable
   diagnose <id>     Show a normalized diagnostic and raw-artifact reference
   check             Analyze Git changes and configured architecture policies

@@ -31,6 +31,8 @@ type Check struct {
 	ExitCode     int                `json:"exit_code"`
 	TimeoutKind  domain.TimeoutKind `json:"timeout_kind,omitempty"`
 	Flaky        bool               `json:"flaky,omitempty"`
+	Cached       bool               `json:"cached,omitempty"`
+	CacheKey     string             `json:"cache_key,omitempty"`
 	BlockedBy    []string           `json:"blocked_by,omitempty"`
 	Observations map[string]string  `json:"observations,omitempty"`
 }
@@ -176,7 +178,7 @@ func Generate(stateDir, runID string, redactor security.Redactor) (Bundle, error
 		res := state.Checks[id]
 		report.Checks = append(report.Checks, Check{
 			ID: id, Status: res.Status, Attempts: res.Attempts, DurationMS: res.Duration.Milliseconds(),
-			ExitCode: res.ExitCode, TimeoutKind: res.TimeoutKind, Flaky: res.Flaky, BlockedBy: append([]string(nil), res.BlockedBy...), Observations: cloneStringMap(res.Observations),
+			ExitCode: res.ExitCode, TimeoutKind: res.TimeoutKind, Flaky: res.Flaky, Cached: res.Cached, CacheKey: res.CacheKey, BlockedBy: append([]string(nil), res.BlockedBy...), Observations: cloneStringMap(res.Observations),
 		})
 		report.Context.RawOutputBytes += res.StdoutBytes + res.StderrBytes
 		count(&report.Summary, res.Status)

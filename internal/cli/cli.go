@@ -101,6 +101,46 @@ func (r *Runner) Run(args []string) int {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.run", "run does not accept positional arguments"))
 		}
 		return r.runChecks(opts, "")
+	case "discover":
+		return r.runDiscover(opts, commandArgs[1:])
+	case "init":
+		return r.runPremiumInit(opts, commandArgs[1:])
+	case "impact":
+		return r.runImpact(opts, commandArgs[1:])
+	case "smart-run":
+		return r.runSmart(opts, commandArgs[1:])
+	case "cache":
+		return r.runCache(opts, commandArgs[1:])
+	case "ci":
+		return r.runCI(opts, commandArgs[1:])
+	case "supply-chain":
+		return r.runSupplyChain(opts, commandArgs[1:])
+	case "flaky":
+		return r.runFlaky(opts, commandArgs[1:])
+	case "performance":
+		return r.runPerformance(opts, commandArgs[1:])
+	case "health":
+		return r.runHealth(opts, commandArgs[1:])
+	case "dashboard":
+		return r.runDashboard(opts, commandArgs[1:])
+	case "handoff":
+		return r.runHandoff(opts, commandArgs[1:])
+	case "policy":
+		return r.runPolicy(opts, commandArgs[1:])
+	case "sandbox":
+		return r.runSandbox(opts, commandArgs[1:])
+	case "watch":
+		return r.runWatch(opts, commandArgs[1:])
+	case "release":
+		return r.runRelease(opts, commandArgs[1:])
+	case "status":
+		return r.runMaturity(opts, commandArgs[1:])
+	case "update":
+		return r.runUpdate(opts, commandArgs[1:])
+	case "db":
+		return r.runDBPremium(opts, commandArgs[1:])
+	case "remedy":
+		return r.runRemedy(opts, commandArgs[1:])
 	case "resume":
 		if opts.Help {
 			printResumeHelp(r.deps.Stdout)

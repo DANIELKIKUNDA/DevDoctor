@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -266,5 +267,40 @@ func TestPrioritySelectsHigherPriorityFirst(t *testing.T) {
 	close(exec.release["a-low"])
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRunPreparedReusesCachedPass(t *testing.T) {
+	dir := t.TempDir()
+	exec := &fakeExec{statuses: map[string][]domain.CheckStatus{"b": {domain.CheckPass}}}
+	s := Scheduler{Executor: exec, MaxParallel: 1}
+	checks := map[string]config.CheckConfig{
+		"a": {Command: config.CommandConfig{Executable: "noop"}},
+		"b": {Command: config.CommandConfig{Executable: "noop"}, DependsOn: []string{"a"}},
+	}
+	state := RunState{RunID: "run-prepared", Checks: map[string]domain.CheckResult{"a": {CheckID: "a", Status: domain.CheckPass, Cached: true, CacheKey: "abc"}}}
+	got, err := s.RunPrepared(context.Background(), dir, filepath.Join(dir, "artifacts"), checks, state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Checks["a"].Cached || got.Checks["a"].Status != domain.CheckPass {
+		t.Fatalf("a=%+v", got.Checks["a"])
+	}
+	if got.Checks["b"].Status != domain.CheckPass {
+		t.Fatalf("b=%+v", got.Checks["b"])
+	}
+	exec.mu.Lock()
+	callsA, callsB := exec.calls["a"], exec.calls["b"]
+	exec.mu.Unlock()
+	if callsA != 0 || callsB != 1 {
+		t.Fatalf("calls a=%d b=%d", callsA, callsB)
+	}
+}
+
+func TestRunPreparedRejectsMissingRunID(t *testing.T) {
+	s := Scheduler{Executor: &fakeExec{statuses: map[string][]domain.CheckStatus{}}, MaxParallel: 1}
+	_, err := s.RunPrepared(context.Background(), t.TempDir(), t.TempDir(), map[string]config.CheckConfig{}, RunState{})
+	if err == nil {
+		t.Fatal("expected error")
 	}
 }
