@@ -2,7 +2,7 @@ name: ci
 
 on:
   push:
-    branches: [main, "phase/**"]
+    branches: [main, "phase/**", "feat/**"]
   pull_request:
 
 permissions:
@@ -77,3 +77,31 @@ jobs:
         run: npm install --global typescript@5.8.3
       - name: Validate a real TypeScript project through DevDoctor
         run: ./scripts/validate-typescript-fixture.sh
+
+
+  premium-acceptance:
+    name: premium-acceptance
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Premium deterministic certification
+        env:
+          DEVDOCTOR_SKIP_RACE: '1'
+        run: ./scripts/certify-premium.sh
+      - name: Upload Premium evidence and handoff
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdoctor-premium-evidence
+          path: |
+            .devdoctor-state/runs/*/report-*
+            .devdoctor-state/handoff/*.zip
+            .devdoctor-state/release/*
+          if-no-files-found: ignore
