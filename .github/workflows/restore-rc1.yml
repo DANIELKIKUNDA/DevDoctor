@@ -1,0 +1,30 @@
+name: Restore original DevDoctor RC1 history
+on:
+  push:
+    branches: [restore/bundle-rc1]
+    paths: ['recovery/DevDoctor-premium.bundle', '.github/workflows/restore-rc1.yml']
+permissions:
+  contents: write
+jobs:
+  restore:
+    if: github.repository == 'DANIELKIKUNDA/DevDoctor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify original bundle and import its history
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'cae9075400d94500a2d8cfb0f5edd3b0359183a8835631c2ed316a5b2e998d05  recovery/DevDoctor-premium.bundle' | sha256sum --check
+          git bundle verify recovery/DevDoctor-premium.bundle
+          git fetch --no-tags recovery/DevDoctor-premium.bundle HEAD:refs/heads/local-verified-rc1
+          target=bceeb5468b8f00fe5caa1934e7df7605ba65f483
+          test "$(git rev-parse refs/heads/local-verified-rc1)" = "$target"
+          test "$(git rev-parse "$target^{tree}")" = f9eb5c77e7e51b27d0a47c48ab18d6337537c180
+          test "$(git rev-list --count "$target")" = 11
+          git fsck --full
+          git push origin "$target:refs/heads/restore/premium-rc1"
+          test "$(git ls-remote origin refs/heads/restore/premium-rc1 | cut -f1)" = "$target"
