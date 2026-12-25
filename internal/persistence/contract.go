@@ -22,6 +22,7 @@ type Contract struct {
 	Write          []string `json:"write"`
 	Read           []string `json:"read"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
+	ReadOnly       bool     `json:"read_only"`
 }
 
 var identifier = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,62}$`)

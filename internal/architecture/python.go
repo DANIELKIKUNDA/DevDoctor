@@ -28,10 +28,11 @@ type pythonSQL struct {
 }
 
 type pythonResult struct {
-	Imports []pythonImport `json:"imports"`
-	SQL     []pythonSQL    `json:"sql"`
-	Writes  []pythonSQL    `json:"writes"`
-	Error   string         `json:"error"`
+	Imports   []pythonImport `json:"imports"`
+	SQL       []pythonSQL    `json:"sql"`
+	Writes    []pythonSQL    `json:"writes"`
+	ORMWrites []pythonSQL    `json:"orm_writes"`
+	Error     string         `json:"error"`
 }
 
 // Read only explicitly classified source. -I -S excludes project modules,

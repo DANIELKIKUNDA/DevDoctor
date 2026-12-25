@@ -92,6 +92,10 @@ func randomHex() (string, error) {
 // Build a narrow environment, rather than inheriting production DB passwords,
 // PG service files, or unrelated tokens. Project commands remain trusted code.
 func isolatedEnv(temp, bin, port, password, key, value string) []string {
+	return isolatedRoleEnv(temp, bin, port, "devdoctor_probe", password, key, value)
+}
+
+func isolatedRoleEnv(temp, bin, port, role, password, key, value string) []string {
 	var env []string
 	for _, item := range os.Environ() {
 		k, v, ok := strings.Cut(item, "=")
@@ -107,8 +111,8 @@ func isolatedEnv(temp, bin, port, password, key, value string) []string {
 	}
 	for k, v := range map[string]string{
 		"HOME": temp, "USERPROFILE": temp, "TMP": temp, "TEMP": temp, "TMPDIR": temp,
-		"PGHOST": "127.0.0.1", "PGPORT": port, "PGUSER": "devdoctor_probe", "PGPASSWORD": password, "PGDATABASE": "postgres", "PGSSLMODE": "disable", "PGCONNECT_TIMEOUT": "5",
-		"DATABASE_URL":       "postgresql://devdoctor_probe:" + password + "@127.0.0.1:" + port + "/postgres?sslmode=disable",
+		"PGHOST": "127.0.0.1", "PGPORT": port, "PGUSER": role, "PGPASSWORD": password, "PGDATABASE": "postgres", "PGSSLMODE": "disable", "PGCONNECT_TIMEOUT": "5",
+		"DATABASE_URL":       "postgresql://" + role + ":" + password + "@127.0.0.1:" + port + "/postgres?sslmode=disable",
 		"DEVDOCTOR_PROBE_ID": key, "DEVDOCTOR_PROBE_VALUE": value, "DEVDOCTOR_PERSISTENCE_TEST": "1", "APP_ENV": "test", "NODE_ENV": "test",
 	} {
 		env = append(env, k+"="+v)
@@ -304,11 +308,25 @@ func Verify(ctx context.Context, project string, contract Contract) (rep Report)
 		return fail("independent-read-after-restart", "probe lost or changed after PostgreSQL restart")
 	}
 	pass("independent-read-after-restart")
-	actual, err := run(ctx, timeout, project, c.env, contract.Read...)
+	readEnv := c.env
+	if contract.ReadOnly {
+		var reason string
+		readEnv, reason = c.verifyReader(ctx, contract, pass)
+		if reason != "" {
+			return fail("read-only-enforcement", reason)
+		}
+	}
+	actual, err := run(ctx, timeout, project, readEnv, contract.Read...)
 	if err != nil || actual != c.value {
 		return fail("fresh-application-read", "fresh application process did not return expected probe value")
 	}
 	pass("fresh-application-read")
+	if contract.ReadOnly {
+		if actual, e := c.sql(ctx, c.query(contract, false)); e != nil || actual != "OK" {
+			return fail("read-only-postcondition", "probe changed during read")
+		}
+		pass("read-only-postcondition")
+	}
 	rep.Status = "pass"
 	return rep
 }

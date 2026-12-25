@@ -125,6 +125,10 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 				for _, pattern := range patterns {
 					readOnlyCoverage[pattern]++
 				}
+				for _, write := range result.ORMWrites {
+					r.Violations++
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_ORM_WRITE_FORBIDDEN", Severity: "error", File: rel, Line: write.Line, From: from, Fingerprint: write.Fingerprint, Message: "potential SQLAlchemy mutation in configured read-only Python source"})
+				}
 				for _, write := range result.Writes {
 					r.Violations++
 					r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_WRITE_FORBIDDEN", Severity: "error", File: rel, Line: write.Line, From: from, Fingerprint: write.Fingerprint, Message: "potential database mutation in configured read-only Python source"})

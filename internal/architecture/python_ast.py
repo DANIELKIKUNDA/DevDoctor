@@ -67,12 +67,96 @@ def fingerprint(node):
     return hashlib.sha256(ast.dump(node, include_attributes=False).encode("utf-8")).hexdigest()
 
 
+# Direct SQLAlchemy imports and explicitly typed/constructed Session/Table
+# objects. No package import, execution or arbitrary method-name guessing.
+CORE_MUTATIONS = {"insert", "update", "delete"}
+SESSION_MUTATIONS = {"add", "add_all", "delete", "merge", "flush",
+                     "bulk_save_objects", "bulk_insert_mappings", "bulk_update_mappings"}
+SESSION_TYPES = {"sqlalchemy.orm.Session", "sqlalchemy.orm.session.Session",
+                 "sqlalchemy.ext.asyncio.AsyncSession", "sqlalchemy.ext.asyncio.session.AsyncSession"}
+TABLE_TYPES = {"sqlalchemy.Table", "sqlalchemy.sql.schema.Table"}
+CORE_MODULES = {"sqlalchemy", "sqlalchemy.sql", "sqlalchemy.sql.expression", "sqlalchemy.sql.dml"}
+
+def orm_writes(tree):
+    aliases = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for name in node.names:
+                if name.name == "sqlalchemy" or name.name.startswith("sqlalchemy."):
+                    aliases[name.asname or name.name.split(".")[0]] = name.name if name.asname else name.name.split(".")[0]
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module and (
+                node.module == "sqlalchemy" or node.module.startswith("sqlalchemy.")):
+            for name in node.names:
+                aliases[name.asname or name.name] = node.module + "." + name.name
+
+    def qualified(expr):
+        if isinstance(expr, ast.Name):
+            return aliases.get(expr.id, "")
+        if isinstance(expr, ast.Attribute):
+            prefix = qualified(expr.value)
+            return prefix + "." + expr.attr if prefix else ""
+        if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+            try:
+                return qualified(ast.parse(expr.value, mode="eval").body)
+            except (SyntaxError, ValueError, RecursionError):
+                return ""
+        return ""
+
+    def kind(name):
+        if name in SESSION_TYPES:
+            return "session"
+        if name in TABLE_TYPES:
+            return "table"
+        return ""
+
+    typed = {}
+    def record(target, typ):
+        if typ and isinstance(target, ast.Name):
+            typed.setdefault(target.id, set()).add(typ)
+        elif typ and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name):
+            typed.setdefault(target.value.id + "." + target.attr, set()).add(typ)
+
+    def constructed(expr):
+        return kind(qualified(expr.func)) if isinstance(expr, ast.Call) else ""
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg) and node.annotation:
+            record(ast.Name(id=node.arg), kind(qualified(node.annotation)))
+        elif isinstance(node, ast.AnnAssign):
+            record(node.target, kind(qualified(node.annotation)) or constructed(node.value))
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                record(target, constructed(node.value))
+        elif isinstance(node, (ast.With, ast.AsyncWith)):
+            for item in node.items:
+                record(item.optional_vars, constructed(item.context_expr))
+
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = qualified(node.func)
+        module, _, member = name.rpartition(".")
+        mutation = module in CORE_MODULES and member in CORE_MUTATIONS
+        if isinstance(node.func, ast.Attribute):
+            target = node.func.value
+            key = target.id if isinstance(target, ast.Name) else (
+                target.value.id + "." + target.attr
+                if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) else "")
+            candidates = typed.get(key, set()) | {constructed(target)}
+            mutation = mutation or ("session" in candidates and node.func.attr in SESSION_MUTATIONS)
+            mutation = mutation or ("table" in candidates and node.func.attr in CORE_MUTATIONS)
+        if mutation:
+            found.append({"line": node.lineno, "fingerprint": fingerprint(node)})
+    return found
+
+
 results = {}
 request = json.load(sys.stdin)
 read_only = set(request["read_only"])
 for filename, encoded in request["sources"].items():
     check_writes = filename in read_only
-    result = {"imports": [], "sql": [], "writes": []}
+    result = {"imports": [], "sql": [], "writes": [], "orm_writes": []}
     results[filename] = result
     try:
         tree = ast.parse(base64.b64decode(encoded), filename=filename)
@@ -110,6 +194,8 @@ for filename, encoded in request["sources"].items():
                 result["writes"].append({"line": node.lineno, "fingerprint": fingerprint(node)})
         if SQL.match(value):
             result["sql"].append({"line": node.lineno, "fingerprint": hashlib.sha256(ast.dump(node, include_attributes=False).encode("utf-8")).hexdigest()})
+    if check_writes:
+        result["orm_writes"] = sorted(orm_writes(tree), key=lambda item: (item["line"], item["fingerprint"]))
     result["writes"].sort(key=lambda item: (item["line"], item["fingerprint"]))
     result["imports"].sort(key=lambda item: (item["line"], item["module"], item["name"]))
     result["sql"].sort(key=lambda item: (item["line"], item["fingerprint"]))

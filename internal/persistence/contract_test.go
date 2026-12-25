@@ -59,3 +59,14 @@ func TestIsolatedEnvDoesNotInheritProductionCredentials(t *testing.T) {
 		t.Fatal("unsafe test environment")
 	}
 }
+
+func TestReadOnlyRoleEnvironment(t *testing.T) {
+	t.Setenv("PGUSER", "devdoctor_probe")
+	t.Setenv("PGPASSWORD", "owner-secret")
+	t.Setenv("DATABASE_URL", "postgres://owner-secret")
+	env := strings.Join(isolatedRoleEnv(t.TempDir(), "/bin", "12345", "devdoctor_reader", "reader-secret", "id", "value"), "\n")
+	if strings.Contains(env, "owner-secret") || strings.Contains(env, "devdoctor_probe") ||
+		!strings.Contains(env, "PGUSER=devdoctor_reader") || !strings.Contains(env, "postgresql://devdoctor_reader:reader-secret@127.0.0.1:12345/") {
+		t.Fatal("reader environment does not isolate owner credentials")
+	}
+}

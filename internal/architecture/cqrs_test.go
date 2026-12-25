@@ -125,3 +125,47 @@ func TestCQRSPinnedDeltaAndBrief(t *testing.T) {
 		t.Fatalf("%+v", d)
 	}
 }
+
+func TestCQRSSQLAlchemyDirectMutations(t *testing.T) {
+	p, err := config.ParseArchitecturePolicy([]byte(cqrsPolicy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{
+		"src/infra/read_model.py": `import sqlalchemy as sa
+from sqlalchemy import delete as remove
+from sqlalchemy.orm import Session as DBSession
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import insert
+def read(session: DBSession, other_set):
+    other_set.add(1)
+    return session.execute(sa.select(User))
+def bad(session: DBSession):
+    session.execute(sa.update(User).values(name="secret"))
+    session.add(User())
+    remove(User)
+    insert(User)
+    table = sa.Table("users", metadata)
+    table.delete()
+async def bad_async(s: AsyncSession):
+    await s.delete(User())
+def bad_context():
+    with DBSession(engine) as s:
+        s.merge(User())
+`,
+		"src/infra/command.py": "import sqlalchemy as sa\nsa.update(User)\n",
+	})
+	r, err := Check(context.Background(), root, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Violations != 7 || r.ReadOnlyCheckedFiles != 1 {
+		t.Fatalf("%+v", r)
+	}
+	for _, f := range r.Findings {
+		if f.Code != "ARCH_CQRS_ORM_WRITE_FORBIDDEN" || f.Line < 10 || f.File != "src/infra/read_model.py" || len(f.Fingerprint) != 64 {
+			t.Fatalf("%+v", f)
+		}
+	}
+}

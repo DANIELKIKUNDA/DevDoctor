@@ -201,3 +201,36 @@ model, DevDoctor reported exactly two new CQRS findings; after replacement
 with SELECT, zero new. The existing EduSync guard also rejected the bad
 probe and accepted the corrected one. Metrics are in
 `scripts/pilots/edusync_cqrs_metrics.json`.
+
+## CQRS: direct SQLAlchemy mutation signals (lot 7)
+
+The same opted-in read-only Python path policy now also flags direct,
+statically recognizable SQLAlchemy mutations. It recognizes imports and
+aliases of common SQLAlchemy Core insert/update/delete constructors and
+mutation methods on explicitly annotated or constructed Session,
+AsyncSession and Table objects. It deliberately does not flag an arbitrary
+object's `add()` method merely because it shares a name. Findings are
+`ARCH_CQRS_ORM_WRITE_FORBIDDEN` with a stable AST fingerprint and a compact
+repair action; the source expression is not emitted.
+
+This is conservative evidence, not complete Python name binding or type
+inference. Shadowing, SQLAlchemy factories, indirect aliases, model
+attribute assignment followed by commit, custom repository methods, and
+dynamic code are possible false positives or omissions. No framework import
+or execution occurs during analysis. Keep the read-only PostgreSQL
+integration gate described in [PERSISTENCE.md](PERSISTENCE.md) and
+application-specific tests.
+
+Re-run the lot-6 pilot command with `--orm` to exercise a synthetic
+SQLAlchemy query model on the same disposable EduSync checkout. The
+probe uses a directly imported update constructor and a typed Session.add
+call. The expected result is two DevDoctor findings and exit 10 while
+the pre-existing SQL-text-only EduSync guard passes; replacing with a
+SELECT query yields zero new findings. No real SQL or ORM is executed in
+this static pilot. The separate PostgreSQL fixture verifies actual
+database permissions and ORM behavior.
+
+Observed: 394 baseline files, three read models, 93 inherited static
+signals; with the fourth (synthetic) model DevDoctor found two new ORM
+violations, while EduSync's existing guard passed. Corrected SELECT
+reported zero new violations. See `scripts/pilots/edusync_orm_metrics.json`.
