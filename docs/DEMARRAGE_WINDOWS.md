@@ -42,7 +42,25 @@ Pour désinstaller, supprimez uniquement le dossier de l'installation choisie
 après avoir vérifié son contenu. Vous pouvez ajouter le dossier à votre PATH
 utilisateur via les paramètres Windows, mais ce n'est pas obligatoire.
 
-## 3. Développer sans ralentir chaque frappe
+## 3. Préparer les contrôles avec le Studio (facultatif)
+
+Depuis PowerShell, avec le binaire vérifié (adaptez au chemin portable si besoin) :
+
+```powershell
+$dd = "$env:LOCALAPPDATA\VolcanoTech\DevDoctor\devdoctor.exe"
+& $dd --project "C:\projets\copie-test" studio
+```
+
+Ouvrez l’adresse locale affichée. Onglet Architecture : choisissez les
+couches et contrôles, générez le YAML et relisez-le. Onglet Qualité et tests :
+sélectionnez les contrôles détectés ; pour 8 Go, choisissez un seul contrôle
+à la fois. Les fichiers proposés sont distincts. Aucun contrôle n’est
+exécuté et aucun fichier du projet n’est modifié par le Studio. Ne remplacez
+pas une configuration déjà approuvée sans revue. Consultez
+[STUDIO.md](STUDIO.md) pour les étapes d'approbation et la configuration locale.
+L’extension VS Code est facultative ; voir [EXTENSION_VSCODE.md](EXTENSION_VSCODE.md).
+
+## 4. Développer sans ralentir chaque frappe
 
 Dans PowerShell, depuis un dépôt Git de test, définissez le chemin du binaire :
 
@@ -84,7 +102,7 @@ docs/INTEGRATION_GITHUB.md et docs/PREMIUM_AUTOMATION.md :
 
 https://github.com/DANIELKIKUNDA/DevDoctor/tree/feat/architecture-guard-v2
 
-## 4. Rapport d'architecture lisible en français
+## 5. Rapport d'architecture lisible en français
 
 Après configuration des références approuvées (voir
 [ARCHITECTURE_DELTA.md](ARCHITECTURE_DELTA.md#rapport-français-et-raccourci-de-lagent)) :

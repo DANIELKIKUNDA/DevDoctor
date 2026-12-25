@@ -61,3 +61,14 @@ integration template](docs/INTEGRATION_GITHUB.md), and [independent delivery
 gate](docs/UNIFIED_GATE.md). Use local impact-aware feedback during development
 and fresh required checks at delivery. ContextForge is optional, not an
 installation dependency.
+
+### Configuration and editor integration
+
+`devdoctor --project /path/to/copy studio` opens the optional local browser
+assistant for architecture policies and quality/test configuration. It
+proposes and validates YAML without running project checks or writing project
+files. See [Studio (French)](docs/STUDIO.md).
+The optional [VS Code extension](docs/EXTENSION_VSCODE.md) displays
+architecture findings using an explicitly approved local binary, policy and
+Git reference. DevDoctor remains independent of the editor and coding agent.
+For a bounded, practical agent workflow, see [Flux agent](docs/FLUX_AGENT.md).

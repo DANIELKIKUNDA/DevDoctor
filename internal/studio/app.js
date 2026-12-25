@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const labels = {'':'Non classé', domain:'Domaine', application:'Application', infrastructure:'Infrastructure', interfaces:'Interface'};
+let qualityCurrent=null, qualityRevision=0, qualitySelection=new Set();
 let inventory, assignments = new Map(), roots = new Set(), reads = new Set(), current = null, revision = 0;
 function node(tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;}
 function invalid(){revision++;current=null;$('download').disabled=true;$('result').hidden=true;$('feedback').textContent='';}
@@ -33,6 +34,52 @@ function renderReads(){
  for(const f of inventory.python_files){if(!f.toLowerCase().includes(q)||(!q&&!reads.has(f)&&!/(query|read|projection)/i.test(f)))continue;if(count++>=200)continue;checkbox($('reads'),f,reads.has(f),yes=>{yes?reads.add(f):reads.delete(f);$('read-count').textContent=reads.size+' fichier(s) sélectionné(s).';});}
  $('read-count').textContent=reads.size+' fichier(s) sélectionné(s). Recherchez par nom pour afficher d’autres fichiers.';
 }
+function switchTab(name){
+ const quality=name==='quality';
+ $('architecture-panel').hidden=quality;$('quality-panel').hidden=!quality;
+ for(const [id,active] of [['tab-quality',quality],['tab-architecture',!quality]]){
+  $(id).setAttribute('aria-pressed',String(active));$(id).classList.toggle('secondary',!active);
+ }
+}
+$('tab-quality').onclick=()=>switchTab('quality');$('tab-architecture').onclick=()=>switchTab('architecture');
+function invalidateQuality(){
+ qualityRevision++;qualityCurrent=null;$('quality-download').disabled=true;$('quality-result').hidden=true;
+ $('quality-feedback').textContent='';$('quality-preview').disabled=qualitySelection.size===0;
+}
+function renderQuality(){
+ const q=inventory.quality||{technologies:[],checks:[],unavailable:true};
+ $('technologies').replaceChildren(...q.technologies.map(x=>{const span=node('span',x);span.className='tech';return span;}));
+ if(!q.technologies.length)$('technologies').append(node('p','Aucune technologie détectée.'));
+ $('quality-checks').replaceChildren();
+ const empty=$('quality-empty');empty.hidden=!!q.checks?.length;
+ empty.textContent=q.unavailable?'Inventaire indisponible ou trop volumineux. Utilisez la configuration manuelle.':'Aucun contrôle déterministe proposé ; une configuration manuelle reste possible.';
+ const names={generic:'Contrôle général',typescript:'Vérification TypeScript',test:'Tests',eslint:'Qualité du code'};
+ for(const c of q.checks||[]){
+  const label=node('label');label.className='check-option';
+  const input=node('input');input.type='checkbox';input.value=c.id;input.setAttribute('aria-label',c.id);
+  input.onchange=()=>{if(input.checked)qualitySelection.add(c.id);else qualitySelection.delete(c.id);invalidateQuality();};
+  const body=node('div'),heading=node('strong',c.id),tag=node('span',names[c.adapter]||c.adapter);tag.className='check-tag';
+  body.append(heading,tag,node('p','Dossier : '+(c.working_dir||'.')),node('code',[c.executable,...c.args].join(' ')));
+  label.append(input,body);$('quality-checks').append(label);
+ }
+}
+async function previewQuality(){
+ invalidateQuality();const requested=qualityRevision;
+ $('quality-preview').disabled=true;$('quality-feedback').textContent='Validation de la configuration…';
+ try{
+  const response=await fetch('quality-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checks:[...qualitySelection],max_parallel:Number(document.querySelector('input[name=parallel]:checked').value)})});
+  if(!response.ok)throw Error(await response.text());
+  const result=await response.json();if(requested!==qualityRevision)return;
+  qualityCurrent=result;$('quality-yaml').textContent=result.yaml;$('quality-digest').textContent=result.sha256;
+  $('quality-warnings').replaceChildren(...result.warnings.map(x=>node('li',x)));
+  $('quality-result').hidden=false;$('quality-download').disabled=false;
+  $('quality-feedback').className='ok';$('quality-feedback').textContent=result.checks+' contrôle(s) proposé(s). À relire avant utilisation.';
+ }catch(e){if(requested!==qualityRevision)return;$('quality-feedback').className='error';$('quality-feedback').textContent=e.message;}
+ finally{$('quality-preview').disabled=qualitySelection.size===0;}
+}
+$('quality-preview').onclick=previewQuality;
+$('quality-download').onclick=()=>{if(!qualityCurrent)return;const url=URL.createObjectURL(new Blob([qualityCurrent.yaml],{type:'application/yaml;charset=utf-8'}));const a=node('a');a.href=url;a.download='devdoctor-qualite-proposition.yaml';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+for(const input of document.querySelectorAll('input[name=parallel]'))input.onchange=invalidateQuality;
 function preset(){return document.querySelector('input[name=preset]:checked').value;}
 async function preview(){
  invalid();const requested=revision;const groups={};for(const [dir,g] of assignments){if(g)(groups[g]??=[]).push(dir);}
@@ -58,5 +105,5 @@ for(const input of document.querySelectorAll('input[name=preset]'))input.onchang
  $('notice').textContent+=' '+inventory.excluded_directories+' dossier(s) techniques ou masqués exclus de l’inventaire.';
  for(const d of inventory.directories){if(d.suggested && ![...assignments.keys()].some(parent=>d.path.startsWith(parent+'/')))assignments.set(d.path,d.suggested);}
  roots=new Set(inventory.python_roots);
- $('python-section').hidden=inventory.python_files.length===0;render();renderRoots();renderReads();
- }catch(e){$('notice').textContent=e.message;$('preview').disabled=true;}})();
+ $('python-section').hidden=inventory.python_files.length===0;render();renderRoots();renderReads();renderQuality();
+ }catch(e){$('notice').textContent=e.message;$('preview').disabled=true;$('quality-preview').disabled=true;}})();

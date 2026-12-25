@@ -66,13 +66,13 @@ Test d'interface réel facultatif, avec un module Playwright et un navigateur
 de test installés hors du projet, puis le binaire construit :
 
 ```sh
-node scripts/test-studio-browser.cjs /absolute/path/to/devdoctor screenshot.png
+node scripts/test-studio-browser.cjs /absolute/path/to/devdoctor architecture.png quality.png
 ```
 
 Le script utilise une fixture temporaire, vérifie les 4 dossiers proposés,
 la prévisualisation valide, l'empreinte exacte du YAML téléchargé,
 le refus d'un CQRS incomplet puis son export valide, et l'invalidation du
-téléchargement si la sélection change. Il génère une capture facultative.
+téléchargement si la sélection change. Il génère des captures facultatives.
 Le test a réussi sous Chromium headless 134, sans erreur JavaScript.
 
 ### Pilote d'inventaire EduSync Web
@@ -87,3 +87,63 @@ restent à examiner. La génération a pris environ 350 ms après navigation
 sur le navigateur de test ; ce n'est pas une mesure de l'analyse complète ni
 une mesure sur le PC de Daniel. Le dépôt est resté propre. La proposition
 n'a pas été approuvée ni déployée.
+
+## Onglet Qualité et tests
+
+Le Studio propose aussi une **configuration locale** distincte
+(`devdoctor-qualite-proposition.yaml`). Il réutilise le moteur de découverte
+de DevDoctor : technologies, tests explicites et vérification TypeScript,
+scripts de lint/typecheck/test, Go et pytest. La découverte parcourt les
+métadonnées (100 000 entrées, 128 manifests) et ne lit que les petits
+manifests nécessaires, jusqu'à 1 Mio chacun. Elle ne lit ni les contenus des
+sources, ni les corps des scripts dans le résultat, ni les données
+d'environnement. Les liens symboliques et les fichiers non ordinaires
+sont exclus. Un projet JavaScript placé à la racine est aussi détecté.
+En l'absence de script typecheck, la proposition npm/pnpm utilise le
+compilateur TypeScript local installé, sans résolution/installation
+automatique via npm exec.
+
+- Choisir les contrôles proposés, non sélectionnés par défaut. Le serveur
+  n'accepte que leurs identifiants issus de son inventaire, pas une commande
+  arbitraire fournie par le navigateur.
+- Choisir 1 ou 2 contrôles simultanés. Pour 8 Go de RAM, commencer avec 1 ;
+  ce réglage limite la concurrence, pas la mémoire d'un outil individuel.
+- Prévisualiser et télécharger le YAML : le même parseur et validateur que
+  `config validate` valide le fichier en mémoire ; son SHA-256 correspond
+  aux octets téléchargés. Toute modification de sélection invalide l'export.
+- Après examen des scripts et dépendances, dans une **copie de test**, placer
+  la configuration approuvée dans `.devdoctor/devdoctor.yaml` uniquement
+  si aucune configuration existante n'est à préserver. Sinon, intégrer les
+  contrôles choisis manuellement dans la configuration existante.
+  Utiliser `config validate`, puis `preflight`, et les contrôles locaux
+  `impact` / `smart-run`. Les scripts de projet peuvent exécuter du code ;
+  ne pas lancer de tests inconnus avec des identifiants de production.
+
+Le Studio ne lance aucun de ces contrôles, ne crée aucun fichier et ne
+prétend pas certifier le projet. Il rappelle les contrôles indépendants
+obligatoires avant livraison : architecture, sécurité, tests métier et
+persistance. Le gate complet nécessite un manifeste approuvé à part.
+
+### Validation réelle de l'onglet
+
+Le navigateur Chromium headless 134 a vérifié la sélection explicite,
+l'export SHA-256, la validation des deux niveaux de concurrence, l'absence
+de commande exécutée et de fichier écrit, ainsi que le refus des sélections
+non détectées, des origines non autorisées et de tout champ de commande
+arbitraire (tests Go HTTP). Les anciennes fonctionnalités d'architecture
+ont également été retestées.
+
+| Copie Git testée | Technologies détectées | Contrôles proposés | Temps de génération de la proposition |
+|---|---:|---|---:|
+| EduSync `cf47fa7` | 10 | pytest backend, TypeScript frontend, tests frontend | 71 ms |
+| SCPT `e1a849d` | 4 | typecheck, lint, tests | 65 ms |
+
+Le téléchargement des deux propositions a été vérifié par SHA-256 ;
+aucun test des projets n'a été exécuté, aucune donnée de production
+utilisée et les deux copies Git sont restées propres. Il s'agit du temps
+de génération de la configuration locale sur le banc Linux, pas d'un
+temps de vérification intégrale ni d'une mesure Windows.
+
+Reproduction : `node scripts/pilots/studio_quality.cjs edusync|scpt
+/path/to/copy /path/to/devdoctor /path/to/metrics.json [screenshot.png]`
+avec les références Git exactes du script et le module Playwright approuvé.

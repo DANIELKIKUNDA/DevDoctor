@@ -1,4 +1,4 @@
-// Package studio prepares architecture policy proposals from directory metadata.
+// Package studio prepares architecture policy proposals from directory metadata and limited manifest inspection.
 // It does not execute project code, approve a baseline, or write project files.
 package studio
 
@@ -25,13 +25,15 @@ type Directory struct {
 	Suggested string `json:"suggested,omitempty"`
 }
 type Snapshot struct {
-	Project             string      `json:"project"`
-	Directories         []Directory `json:"directories"`
-	PythonFiles         []string    `json:"python_files"`
-	PythonRoots         []string    `json:"python_roots"`
-	Sources             int         `json:"sources"`
-	ExcludedDirectories int         `json:"excluded_directories"`
+	Project             string           `json:"project"`
+	Directories         []Directory      `json:"directories"`
+	PythonFiles         []string         `json:"python_files"`
+	PythonRoots         []string         `json:"python_roots"`
+	Sources             int              `json:"sources"`
+	ExcludedDirectories int              `json:"excluded_directories"`
+	Quality             QualityInventory `json:"quality"`
 	files               []string
+	root                string
 }
 type Proposal struct {
 	Preset        string              `json:"preset"`
@@ -57,7 +59,7 @@ func Scan(root string) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
-	s := Snapshot{Project: filepath.Base(abs), Directories: []Directory{}, PythonFiles: []string{}, PythonRoots: []string{}}
+	s := Snapshot{Project: filepath.Base(abs), Directories: []Directory{}, PythonFiles: []string{}, PythonRoots: []string{}, root: abs}
 	dirs := map[string]*Directory{}
 	entries := 0
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, e error) error {
@@ -129,6 +131,7 @@ func Scan(root string) (Snapshot, error) {
 	if len(s.PythonFiles) > 0 && len(s.PythonRoots) == 0 {
 		s.PythonRoots = []string{"."}
 	}
+	s.Quality = discoverQuality(abs)
 	return s, nil
 }
 

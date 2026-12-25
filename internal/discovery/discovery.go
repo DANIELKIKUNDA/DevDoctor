@@ -51,6 +51,7 @@ func Scan(root string) (Report, error) {
 	idx := fileIndex{files: map[string]struct{}{}}
 	var packageRoots, dockerFiles, workflows, migrationDirs []string
 	migrationSet := map[string]bool{}
+	entries, manifests := 0, 0
 	walkErr := filepath.WalkDir(abs, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			if os.IsPermission(walkErr) {
@@ -66,6 +67,10 @@ func Scan(root string) (Report, error) {
 		if rel == "." {
 			return nil
 		}
+		entries++
+		if entries > 100000 {
+			return fmt.Errorf("discovery metadata limit exceeded")
+		}
 		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
@@ -80,11 +85,18 @@ func Scan(root string) (Report, error) {
 			}
 			return nil
 		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
 		idx.files[rel] = struct{}{}
 		low := strings.ToLower(rel)
 		name := strings.ToLower(filepath.Base(rel))
 		dir := filepath.ToSlash(filepath.Dir(rel))
 		if name == "package.json" || name == "go.mod" || name == "pyproject.toml" || name == "requirements.txt" || name == "requirements.lock" || name == "pytest.ini" || name == "cargo.toml" {
+			manifests++
+			if manifests > 128 {
+				return fmt.Errorf("discovery manifest limit exceeded")
+			}
 			packageRoots = append(packageRoots, normalizeDir(dir))
 		}
 		if name == "dockerfile" || strings.HasPrefix(name, "dockerfile.") || strings.Contains(name, "compose") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
@@ -105,11 +117,16 @@ func Scan(root string) (Report, error) {
 	if walkErr != nil {
 		return Report{}, walkErr
 	}
-	packageRoots = uniqueSorted(packageRoots)
+	packageRoots = uniqueRoots(packageRoots)
 	dockerFiles = uniqueSorted(dockerFiles)
 	workflows = uniqueSorted(workflows)
 	migrationDirs = uniqueSorted(migrationDirs)
 
+	for i, root := range packageRoots {
+		if root == "" {
+			packageRoots[i] = "."
+		}
+	}
 	r := Report{Root: abs, PackageRoots: packageRoots, DockerFiles: dockerFiles, CIWorkflows: workflows, MigrationDirs: migrationDirs}
 	addTech := func(name string, evidence ...string) {
 		evidence = uniqueSorted(evidence)
@@ -140,7 +157,13 @@ func Scan(root string) (Report, error) {
 			if _, ok := scripts["typecheck"]; ok {
 				r.Suggested = append(r.Suggested, scriptCheck(pr, manager, "typecheck", "typescript", "typecheck script detected", 30))
 			} else if idx.has(joinRel(pr, "tsconfig.json")) {
-				r.Suggested = append(r.Suggested, SuggestedCheck{ID: scopedID(pr, "typescript"), Adapter: "typescript", Executable: manager, Args: runArgs(manager, "exec", "tsc", "--", "--noEmit"), WorkingDir: normalizeDir(pr), Reason: "tsconfig.json detected", Priority: 30})
+				// Never use npm exec to resolve/install a missing compiler.
+				// npm/pnpm use the existing project-local TypeScript dependency.
+				executable, args := "node", []string{"node_modules/typescript/bin/tsc", "--noEmit"}
+				if manager == "yarn" {
+					executable, args = "yarn", []string{"exec", "tsc", "--noEmit"}
+				}
+				r.Suggested = append(r.Suggested, SuggestedCheck{ID: scopedID(pr, "typescript"), Adapter: "typescript", Executable: executable, Args: args, WorkingDir: normalizeDir(pr), Reason: "tsconfig.json detected; requires the installed project TypeScript compiler", Priority: 30})
 			}
 			if _, ok := scripts["lint"]; ok {
 				r.Suggested = append(r.Suggested, scriptCheck(pr, manager, "lint", "eslint", "lint script detected", 20))
@@ -155,7 +178,12 @@ func Scan(root string) (Report, error) {
 	for _, evidence := range pythonFiles {
 		pythonRoots[normalizeDir(filepath.ToSlash(filepath.Dir(evidence)))] = true
 	}
+	roots := make([]string, 0, len(pythonRoots))
 	for root := range pythonRoots {
+		roots = append(roots, root)
+	}
+	sort.Strings(roots)
+	for _, root := range roots {
 		ini := joinRel(root, "pytest.ini")
 		project := joinRel(root, "pyproject.toml")
 		evidence := ""
@@ -226,6 +254,11 @@ func Scan(root string) (Report, error) {
 }
 
 func RenderConfig(r Report, projectID, projectName string) string {
+	return RenderConfigParallel(r, projectID, projectName, 2)
+}
+
+// RenderConfigParallel allows a caller to select a validated worker limit.
+func RenderConfigParallel(r Report, projectID, projectName string, parallel int) string {
 	if strings.TrimSpace(projectID) == "" {
 		projectID = sanitizeID(filepath.Base(r.Root))
 		if projectID == "" {
@@ -236,7 +269,7 @@ func RenderConfig(r Report, projectID, projectName string) string {
 		projectName = filepath.Base(r.Root)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "version: 1\nproject:\n  id: %s\n  name: %s\ndefault_profile: local\nexecution:\n  max_parallel: 2\n  state_dir: .devdoctor-state\nlogging:\n  level: info\n  format: text\nprofiles:\n  local:\n    description: Local development workstation\n    enabled: true\n  ci:\n    description: Continuous integration\n    enabled: true\nchecks:\n", yamlScalar(projectID), yamlScalar(projectName))
+	fmt.Fprintf(&b, "version: 1\nproject:\n  id: %s\n  name: %s\ndefault_profile: local\nexecution:\n  max_parallel: %d\n  state_dir: .devdoctor-state\nlogging:\n  level: info\n  format: text\nprofiles:\n  local:\n    description: Local development workstation\n    enabled: true\n  ci:\n    description: Continuous integration\n    enabled: true\nchecks:\n", yamlScalar(projectID), yamlScalar(projectName), parallel)
 	for _, c := range r.Suggested {
 		fmt.Fprintf(&b, "  %s:\n    adapter: %s\n    priority: %d\n    command:\n      executable: %s\n", c.ID, c.Adapter, c.Priority, yamlScalar(c.Executable))
 		if len(c.Args) > 0 {
@@ -308,7 +341,7 @@ func rootsContaining(files map[string]struct{}, name string) []string {
 			out = append(out, normalizeDir(filepath.ToSlash(filepath.Dir(p))))
 		}
 	}
-	return uniqueSorted(out)
+	return uniqueRoots(out)
 }
 func pathsAtRoots(roots []string, name string) []string {
 	out := make([]string, 0, len(roots))
@@ -339,6 +372,15 @@ func findNames(files map[string]struct{}, names ...string) []string {
 	}
 	return uniqueSorted(out)
 }
+func uniqueRoots(in []string) []string {
+	out := uniqueSorted(in)
+	for _, v := range in {
+		if v == "" {
+			return append([]string{""}, out...)
+		}
+	}
+	return out
+}
 func uniqueSorted(in []string) []string {
 	set := map[string]bool{}
 	for _, v := range in {
@@ -357,14 +399,8 @@ func uniqueSorted(in []string) []string {
 // Recognize explicit pytest configuration without importing project code or
 // interpreting arbitrary TOML values. Limit discovery reads to 1 MiB.
 func hasPytestSection(path string) bool {
-	f, err := os.Open(path)
+	data, err := readManifest(path)
 	if err != nil {
-		return false
-	}
-	defer f.Close()
-	const max = 1 << 20
-	data, err := io.ReadAll(io.LimitReader(f, max+1))
-	if err != nil || len(data) > max {
 		return false
 	}
 	for _, line := range strings.Split(string(data), "\n") {
@@ -375,8 +411,30 @@ func hasPytestSection(path string) bool {
 	return false
 }
 
+// Only small regular manifests are read. No source, script or dependency is executed.
+func readManifest(path string) ([]byte, error) {
+	const max = 1 << 20
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Size() > max {
+		return nil, fmt.Errorf("manifest unavailable or exceeds limit")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	st, err = f.Stat()
+	if err != nil || !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("manifest is not regular")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil || len(data) > max {
+		return nil, fmt.Errorf("manifest read limit exceeded")
+	}
+	return data, nil
+}
 func packageScripts(path string) map[string]string {
-	b, err := os.ReadFile(path)
+	b, err := readManifest(path)
 	if err != nil {
 		return nil
 	}
@@ -397,27 +455,8 @@ func packageManager(root, pr string, idx fileIndex) string {
 	}
 	return "npm"
 }
-func runArgs(manager, mode string, parts ...string) []string {
-	if mode == "script" {
-		if manager == "npm" {
-			return append([]string{"run"}, parts...)
-		}
-		return append([]string{"run"}, parts...)
-	}
-	if mode == "exec" {
-		switch manager {
-		case "npm":
-			return append([]string{"exec"}, parts...)
-		case "pnpm":
-			return append([]string{"exec"}, parts...)
-		case "yarn":
-			return append([]string{"exec"}, parts...)
-		}
-	}
-	return parts
-}
 func scriptCheck(pr, manager, script, adapter, reason string, priority int) SuggestedCheck {
-	return SuggestedCheck{ID: scopedID(pr, script), Adapter: adapter, Executable: manager, Args: runArgs(manager, "script", script), WorkingDir: normalizeDir(pr), Reason: reason, Priority: priority}
+	return SuggestedCheck{ID: scopedID(pr, script), Adapter: adapter, Executable: manager, Args: []string{"run", script}, WorkingDir: normalizeDir(pr), Reason: reason, Priority: priority}
 }
 func scopedID(root, id string) string {
 	if root == "" {

@@ -1,0 +1,30 @@
+{
+  "pilot": "edusync",
+  "base": "cf47fa76636367d8d513d4fb29b21650b51e7ef5",
+  "technologies": [
+    "docker",
+    "github-actions",
+    "javascript-tests",
+    "node",
+    "playwright",
+    "postgresql-migrations",
+    "pytest",
+    "python",
+    "typescript",
+    "vite"
+  ],
+  "checks": [
+    "backend-pytest",
+    "frontend-test",
+    "frontend-typescript"
+  ],
+  "selected_checks": 3,
+  "parallel": 1,
+  "configuration_sha256": "66b8d04313615ab1d779518b02a335a91f89b9b57aedbed18920d86323288fa2",
+  "configuration_bytes": 1663,
+  "startup_ms": 52,
+  "preview_ms": 71,
+  "project_code_executed": false,
+  "checks_executed": false,
+  "project_clean": true
+}

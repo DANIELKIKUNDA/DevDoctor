@@ -65,16 +65,21 @@ func handler(s Snapshot, host, prefix string) http.Handler {
 			http.Error(w, "Forbidden", 403)
 			return
 		}
-		if path == "preview" {
+		if path == "preview" || path == "quality-preview" {
 			if r.Method != "POST" || r.Header.Get("Origin") != "http://"+host || r.Header.Get("Content-Type") != "application/json" {
 				http.Error(w, "Forbidden", 403)
 				return
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, 256<<10)
 			var p Proposal
+			var q QualityProposal
+			var dest any = &p
+			if path == "quality-preview" {
+				dest = &q
+			}
 			dec := json.NewDecoder(r.Body)
 			dec.DisallowUnknownFields()
-			if e := dec.Decode(&p); e != nil {
+			if e := dec.Decode(dest); e != nil {
 				http.Error(w, "Requête de configuration invalide", 400)
 				return
 			}
@@ -82,7 +87,13 @@ func handler(s Snapshot, host, prefix string) http.Handler {
 				http.Error(w, "Requête de configuration invalide", 400)
 				return
 			}
-			preview, e := s.Propose(p)
+			var preview any
+			var e error
+			if path == "quality-preview" {
+				preview, e = s.ProposeQuality(q)
+			} else {
+				preview, e = s.Propose(p)
+			}
 			if e != nil {
 				http.Error(w, e.Error(), 400)
 				return
