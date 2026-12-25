@@ -304,3 +304,23 @@ func TestRunPreparedRejectsMissingRunID(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestResumeNeverReusesFreshCheckOrItsDependents(t *testing.T) {
+	fresh := check()
+	fresh.AlwaysRun = true
+	checks := map[string]config.CheckConfig{"persistence": fresh, "dependent": check("persistence"), "independent": check()}
+	f := &fakeExec{statuses: map[string][]domain.CheckStatus{"persistence": {domain.CheckPass, domain.CheckFail}}}
+	s := Scheduler{Executor: f, MaxParallel: 2}
+	root, artifacts := t.TempDir(), t.TempDir()
+	first, e := s.Run(context.Background(), "fresh", root, artifacts, checks)
+	if e != nil || first.Checks["dependent"].Status != domain.CheckPass {
+		t.Fatalf("%+v %v", first, e)
+	}
+	resumed, e := s.Resume(context.Background(), root, artifacts, checks, first)
+	if e != nil || resumed.Checks["persistence"].Status != domain.CheckFail || resumed.Checks["dependent"].Status != domain.CheckBlocked {
+		t.Fatalf("%+v %v", resumed, e)
+	}
+	if f.calls["persistence"] != 2 || f.calls["dependent"] != 1 || f.calls["independent"] != 1 {
+		t.Fatalf("unexpected executions %v", f.calls)
+	}
+}

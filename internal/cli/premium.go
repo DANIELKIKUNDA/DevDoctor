@@ -32,6 +32,7 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/impact"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/maturity"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/performance"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/persistence"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/policypack"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/preflight"
@@ -182,6 +183,7 @@ func (r *Runner) runSmart(opts globalOptions, args []string) int {
 	initial := scheduler.RunState{RunID: runID, StartedAt: time.Now().UTC(), Checks: map[string]domain.CheckResult{}}
 	cacheHits := 0
 	cacheMisses := 0
+	freshChecks := config.FreshChecks(resolved.Config.Checks)
 	impactReuses := 0
 	runByID := make(map[string]bool, len(plan.Checks))
 	for _, item := range plan.Checks {
@@ -196,6 +198,11 @@ func (r *Runner) runSmart(opts globalOptions, args []string) int {
 		c := resolved.Config.Checks[id]
 		if c.Enabled != nil && !*c.Enabled {
 			initial.Checks[id] = domain.CheckResult{CheckID: id, Status: domain.CheckSkipped}
+			continue
+		}
+		if freshChecks[id] {
+			initial.Checks[id] = domain.CheckResult{CheckID: id, Status: domain.CheckPending}
+			cacheMisses++
 			continue
 		}
 		provider := fp.Providers["check:"+id]
@@ -267,7 +274,7 @@ func (r *Runner) runSmart(opts globalOptions, args []string) int {
 	}
 	for _, id := range ids {
 		res := state.Checks[id]
-		if res.Status != domain.CheckPass || res.Cached {
+		if res.Status != domain.CheckPass || res.Cached || freshChecks[id] {
 			continue
 		}
 		c := resolved.Config.Checks[id]
@@ -875,6 +882,34 @@ func (r *Runner) runUpdate(opts globalOptions, args []string) int {
 }
 
 func (r *Runner) runDBPremium(opts globalOptions, args []string) int {
+	if opts.Help {
+		fmt.Fprintln(r.deps.Stdout, "Usage: devdoctor [global options] db risk | db persistence <project-relative-contract.json>")
+		return ExitOK
+	}
+	if len(args) == 2 && args[0] == "persistence" {
+		contract, err := persistence.Load(opts.Project, args[1])
+		if err != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeConfigInvalid, "cli.db.persistence", "invalid persistence contract", err))
+		}
+		rep := persistence.Verify(r.ctx(), opts.Project, contract)
+		exit := ExitCheckFailed
+		if rep.Status == "pass" {
+			exit = ExitOK
+		} else if rep.Status == "blocked" {
+			exit = ExitBlocked
+		}
+		if opts.Format == "agent-json" {
+			return r.outputPremiumExit(opts, "db.persistence", rep, "", exit)
+		}
+		fmt.Fprintf(r.deps.Stdout, "PostgreSQL persistence: %s\n", rep.Status)
+		for _, step := range rep.Steps {
+			fmt.Fprintf(r.deps.Stdout, "  %s %s\n", step.Status, step.Name)
+		}
+		if rep.Detail != "" {
+			fmt.Fprintln(r.deps.Stdout, rep.Detail)
+		}
+		return exit
+	}
 	if len(args) != 1 || args[0] != "risk" {
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.db", "usage: db risk"))
 	}

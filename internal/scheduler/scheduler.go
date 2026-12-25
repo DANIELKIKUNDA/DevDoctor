@@ -42,6 +42,7 @@ func (s Scheduler) Run(ctx context.Context, runID, root, artifactRoot string, ch
 }
 
 func (s Scheduler) Resume(ctx context.Context, root, artifactRoot string, checks map[string]config.CheckConfig, state RunState) (RunState, error) {
+	fresh := config.FreshChecks(checks)
 	for id, c := range checks {
 		r, ok := state.Checks[id]
 		if !ok {
@@ -53,7 +54,7 @@ func (s Scheduler) Resume(ctx context.Context, root, artifactRoot string, checks
 			state.Checks[id] = r
 			continue
 		}
-		if r.Status != domain.CheckPass && r.Status != domain.CheckSkipped {
+		if fresh[id] || (r.Status != domain.CheckPass && r.Status != domain.CheckSkipped) {
 			state.Checks[id] = domain.CheckResult{CheckID: id, Status: domain.CheckPending}
 		}
 	}
@@ -79,9 +80,10 @@ func (s Scheduler) RunPrepared(ctx context.Context, root, artifactRoot string, c
 	if state.Checks == nil {
 		state.Checks = make(map[string]domain.CheckResult, len(checks))
 	}
+	fresh := config.FreshChecks(checks)
 	for id, c := range checks {
 		r, ok := state.Checks[id]
-		if !ok {
+		if !ok || fresh[id] {
 			r = domain.CheckResult{CheckID: id, Status: domain.CheckPending}
 		}
 		if c.Enabled != nil && !*c.Enabled {

@@ -22,6 +22,7 @@ devdoctor policy list|show|install
 devdoctor sandbox plan|run
 devdoctor watch [once]
 devdoctor db risk
+devdoctor db persistence <contract.json>
 devdoctor remedy list|<issue-id>
 devdoctor release check
 devdoctor status

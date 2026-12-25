@@ -180,6 +180,9 @@ func resolveProfile(cfg Config, requested string) (string, error) {
 
 func validateChecks(checks map[string]CheckConfig) error {
 	for id, check := range checks {
+		if check.AlwaysRun && check.Enabled != nil && !*check.Enabled {
+			return fmt.Errorf("checks.%s always_run cannot be disabled", id)
+		}
 		if !identity.ValidCheckID(id) {
 			return fmt.Errorf("check id %q must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}", id)
 		}

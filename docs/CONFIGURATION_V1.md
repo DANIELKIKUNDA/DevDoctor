@@ -128,3 +128,11 @@ devdoctor --format agent-json config validate
 ```
 
 `config validate` is read-only. It does not run project checks and does not create runtime state.
+
+### Fresh checks
+
+Optional `checks.<id>.always_run: true` prevents reuse from the smart-run
+cache and from a resumed run for that check and its transitive dependents.
+Use it for integration/persistence checks whose external conditions cannot
+be proved by unchanged source fingerprints. It cannot be combined with
+`enabled: false`. See [PostgreSQL persistence verification](PERSISTENCE.md).

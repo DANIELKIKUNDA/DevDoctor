@@ -32,6 +32,7 @@ Commands:
   watch             Watch files and trigger smart validation after debounce
   release check     Evaluate local release gates without overstating external proof
   db risk           Statically classify PostgreSQL migration risks without executing SQL
+  db persistence    Verify a configured application write/read using disposable PostgreSQL
   remedy            Show deterministic remediation recipes; never auto-edit project code
   status            Compute DevDoctor maturity level
   update verify     Verify a binary against a SHA-256 release manifest

@@ -25,6 +25,8 @@ The Premium branch adds zero-config discovery, incremental impact-aware smart ru
 
 See `docs/PREMIUM_AUTOMATION.md`, `docs/PREMIUM_TESTING.md`, and `docs/STANDARD_ENVIRONMENTS.md`.
 
+Use `devdoctor db persistence contract.json` for a real isolated PostgreSQL persistence acceptance. See [the persistence contract](docs/PERSISTENCE.md).
+
 ## Trust model
 
 DevDoctor is deterministic-first, evidence-first, change-centric, local-first and safe by default. It does not modify audited source code in V1 and needs no paid LLM API. A PASS is not automatically a certification; blocking claims require fresh evidence.

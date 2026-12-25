@@ -85,6 +85,14 @@ func Build(report change.Report, checks map[string]config.CheckConfig) Plan {
 		p.FullRun = true
 		p.Reason = "conservative fallback"
 	}
+	for id := range config.FreshChecks(checks) {
+		c := checks[id]
+		if c.Enabled != nil && !*c.Enabled {
+			continue
+		}
+		selected[id] = append(selected[id], "always-run check or dependent requires fresh execution")
+		includeDeps(id, id)
+	}
 	for _, id := range ids {
 		reasons := unique(selected[id])
 		run := len(reasons) > 0
