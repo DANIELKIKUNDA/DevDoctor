@@ -103,3 +103,16 @@ Les deux modes vérifient les mêmes fichiers ; seule la présentation change.
 Le premier explique le résultat en français, le deuxième est structuré pour
 l'agent. Toute erreur de configuration ou nouvelle violation bloque le
 contrôle. Le raccourci ne remplace pas un pipeline de livraison protégé.
+
+## 5. Assistant graphique de configuration (facultatif)
+
+Depuis le dossier où se trouve DevDoctor :
+
+```powershell
+.\devdoctor.exe --project "C:\projets\copie-test" studio
+```
+
+Ouvrez l'adresse locale affichée. Choisissez un modèle, revoyez les dossiers
+et téléchargez la proposition YAML. Aucun fichier du projet n'est modifié.
+Le responsable doit approuver la politique et la référence Git séparément.
+Voir [STUDIO.md](STUDIO.md).
