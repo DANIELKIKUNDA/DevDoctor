@@ -37,3 +37,16 @@ rules:
 		t.Fatal("escaping project root accepted")
 	}
 }
+
+func TestReadOnlyPythonPatterns(t *testing.T) {
+	for _, pattern := range []string{"../outside.py", "/abs.py", "src/**/read_model.py", "src/[.py", "src/not_python.js", "src/../model.py"} {
+		_, err := ParseArchitecturePolicy([]byte("version: 1\nread_only_python_paths: [\"" + pattern + "\"]\n"))
+		if err == nil {
+			t.Fatalf("invalid read-only pattern accepted: %q", pattern)
+		}
+	}
+	p, err := ParseArchitecturePolicy([]byte("version: 1\nread_only_python_paths: [\"src/*read_model*.py\"]\n"))
+	if err != nil || len(p.ReadOnlyPythonPaths) != 1 {
+		t.Fatalf("%+v %v", p, err)
+	}
+}

@@ -30,12 +30,13 @@ type pythonSQL struct {
 type pythonResult struct {
 	Imports []pythonImport `json:"imports"`
 	SQL     []pythonSQL    `json:"sql"`
+	Writes  []pythonSQL    `json:"writes"`
 	Error   string         `json:"error"`
 }
 
 // Read only explicitly classified source. -I -S excludes project modules,
 // PYTHONPATH and site customizations. No project code is imported or executed.
-func scanPython(ctx context.Context, root string, paths []string) (map[string]pythonResult, error) {
+func scanPython(ctx context.Context, root string, paths []string, readOnly map[string][]string) (map[string]pythonResult, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -68,7 +69,16 @@ func scanPython(ctx context.Context, root string, paths []string) (map[string]py
 		}
 		sources[rel] = b
 	}
-	payload, err := json.Marshal(sources)
+	marked := make([]string, 0)
+	for _, rel := range paths {
+		if len(readOnly[rel]) > 0 {
+			marked = append(marked, rel)
+		}
+	}
+	payload, err := json.Marshal(struct {
+		Sources  map[string][]byte `json:"sources"`
+		ReadOnly []string          `json:"read_only"`
+	}{sources, marked})
 	if err != nil {
 		return nil, err
 	}

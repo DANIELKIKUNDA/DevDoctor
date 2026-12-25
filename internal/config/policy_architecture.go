@@ -3,19 +3,21 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
 )
 
 type ArchitecturePolicy struct {
-	Version         int
-	RequireCoverage bool
-	PythonRoots     []string
-	ImportAliases   map[string]string
-	Groups          map[string]ArchitectureGroup
-	Rules           map[string]ArchitectureRule
-	Waivers         map[string]ArchitectureWaiver
+	Version             int
+	RequireCoverage     bool
+	PythonRoots         []string
+	ReadOnlyPythonPaths []string
+	ImportAliases       map[string]string
+	Groups              map[string]ArchitectureGroup
+	Rules               map[string]ArchitectureRule
+	Waivers             map[string]ArchitectureWaiver
 }
 type ArchitectureGroup struct{ Paths []string }
 type ArchitectureRule struct {
@@ -49,7 +51,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths"); err != nil {
 		return ArchitecturePolicy{}, err
 	}
 	p := ArchitecturePolicy{Groups: map[string]ArchitectureGroup{}, Rules: map[string]ArchitectureRule{}, Waivers: map[string]ArchitectureWaiver{}}
@@ -77,6 +79,24 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 			if !safeArchitectureRoot(root) {
 				return p, fmt.Errorf("invalid Python root %q", root)
 			}
+		}
+	}
+	if x := m["read_only_python_paths"]; x != nil {
+		p.ReadOnlyPythonPaths, err = expectStringSlice(x, "read_only_python_paths")
+		if err != nil {
+			return p, err
+		}
+		if len(p.ReadOnlyPythonPaths) == 0 {
+			return p, fmt.Errorf("read_only_python_paths cannot be empty")
+		}
+		seen := map[string]bool{}
+		for _, pattern := range p.ReadOnlyPythonPaths {
+			_, matchErr := path.Match(pattern, "")
+			if matchErr != nil || !safeArchitectureRoot(pattern) || path.Clean(pattern) != pattern ||
+				strings.Contains(pattern, "**") || !strings.HasSuffix(pattern, ".py") || seen[pattern] {
+				return p, fmt.Errorf("invalid or duplicate read-only Python path %q (use project-relative .py glob, no recursive **)", pattern)
+			}
+			seen[pattern] = true
 		}
 	}
 	p.ImportAliases = map[string]string{}

@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"os"
 	"os/exec"
+	pathmatch "path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -31,18 +32,21 @@ type Finding struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 }
 type Report struct {
-	Findings     []Finding      `json:"findings"`
-	CheckedFiles int            `json:"checked_files"`
-	Coverage     map[string]int `json:"coverage"`
-	Violations   int            `json:"violations"`
-	Waived       int            `json:"waived"`
-	Cycles       []string       `json:"cycles,omitempty"`
+	Findings             []Finding      `json:"findings"`
+	ReadOnlyCheckedFiles int            `json:"read_only_checked_files,omitempty"`
+	CheckedFiles         int            `json:"checked_files"`
+	Coverage             map[string]int `json:"coverage"`
+	Violations           int            `json:"violations"`
+	Waived               int            `json:"waived"`
+	Cycles               []string       `json:"cycles,omitempty"`
 }
 
 func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Report, error) {
 	module := readModule(root)
 	r := Report{Coverage: map[string]int{}}
 	var files, pythonFiles []string
+	readOnly := map[string][]string{}
+	readOnlyCoverage := map[string]int{}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -61,6 +65,18 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		fromGroups := groupsFor(rel, p.Groups)
+		if ext == ".py" {
+			for _, pattern := range p.ReadOnlyPythonPaths {
+				if match, _ := pathmatch.Match(pattern, rel); match {
+					readOnly[rel] = append(readOnly[rel], pattern)
+				}
+			}
+		}
+		if len(readOnly[rel]) > 0 && len(fromGroups) == 0 {
+			r.Violations++
+			r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_UNCLASSIFIED", Severity: "error", File: rel, Message: "read-only Python source must belong to one architecture group"})
+			return nil
+		}
 		if len(fromGroups) == 0 {
 			return nil
 		}
@@ -92,7 +108,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		}
 	}
-	py, err := scanPython(ctx, root, pythonFiles)
+	py, err := scanPython(ctx, root, pythonFiles, readOnly)
 	if err != nil {
 		return r, err
 	}
@@ -104,6 +120,16 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		if ext == ".py" {
 			result := py[rel]
 			deps = pythonDependencies(root, rel, p.PythonRoots, result)
+			if patterns := readOnly[rel]; len(patterns) > 0 {
+				r.ReadOnlyCheckedFiles++
+				for _, pattern := range patterns {
+					readOnlyCoverage[pattern]++
+				}
+				for _, write := range result.Writes {
+					r.Violations++
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_WRITE_FORBIDDEN", Severity: "error", File: rel, Line: write.Line, From: from, Fingerprint: write.Fingerprint, Message: "potential database mutation in configured read-only Python source"})
+				}
+			}
 			if p.Rules[from].DenyPythonSQL {
 				for _, sql := range result.SQL {
 					r.Violations++
@@ -165,6 +191,12 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 				r.Violations++
 				r.Findings = append(r.Findings, Finding{Code: "ARCH_EMPTY_COVERAGE", Severity: "error", From: id, Message: "no supported source files analyzed for configured group"})
 			}
+		}
+	}
+	for _, pattern := range p.ReadOnlyPythonPaths {
+		if readOnlyCoverage[pattern] == 0 {
+			r.Violations++
+			r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_EMPTY_COVERAGE", Severity: "error", File: pattern, Message: "read-only Python path matched no analyzed files"})
 		}
 	}
 	r.Cycles = detectGoCycles(ctx, root)

@@ -87,8 +87,8 @@ instructions, and review before sharing with an external agent. For structural
 findings needing more detail, consult the full delta report.
 
 Keep existing project checks and run impacted behavioral tests. In particular,
-the current generic delta does not model every CQRS rule (e.g., a read model
-issuing an UPDATE); keep a project-specific guard. A passing repair brief does
+the generic delta alone does not model every CQRS rule. The optional read-only
+Python guard below covers common SQL literals; keep the project-specific guard. A passing repair brief does
 not certify business behavior or prove security.
 
 ### Reproduce the EduSync correction pilot
@@ -126,5 +126,78 @@ before repair, zero after. The full JSON was 89,269 bytes; the repair JSON
 was 1,309 bytes (98.53% fewer bytes). The deterministic one-edit correction
 and verification took 10.534 seconds, including both scans and the two
 behavior cases. The existing EduSync guard caught the read-model write,
-while the current DevDoctor policy did not. Scan time measurements varied
+while the lot-5 DevDoctor policy did not. Scan time measurements varied
 and were not controlled for caches or concurrent test execution.
+
+## CQRS: Python read-only files (lot 6)
+
+Keep read models in the infrastructure group, but declare the read-only
+Python paths independently of group boundaries:
+
+```yaml
+version: 1
+require_coverage: true
+python_roots: ["backend/src"]
+read_only_python_paths: ["backend/src/edusync/adapters/*read_model*.py"]
+groups:
+  infrastructure:
+    paths: ["backend/src/edusync/adapters/**"]
+```
+
+The optional list uses case-sensitive, slash-separated project-relative
+Python file globs (standard path matching, single-directory wildcards; no
+recursive **). Each pattern must cover at least one analyzed file, and all
+matched files must have exactly one group. Add explicit path patterns where
+a specific file must remain covered. The command reports
+`read_only_checked_files` when enabled.
+
+The Python AST analyzer detects potential mutations in SQL-looking
+literal strings, f-strings with placeholders, and static string addition:
+common INSERT/UPDATE/DELETE/MERGE, writes in CTEs, TRUNCATE, common schema
+changes, multi-statement literals, locking reads, SELECT INTO, and selected
+potentially mutating PostgreSQL functions/statements. It does not run the
+Python package or execute SQL. Quoted SQL data and comments are ignored
+when looking for write keywords. A normal SELECT remains allowed, and the
+same write in an authorized command adapter does not violate this rule.
+
+`ARCH_CQRS_WRITE_FORBIDDEN` uses a position-independent AST fingerprint
+and participates in the same occurrence-sensitive pinned baseline and repair
+brief. No SQL text is included. An unmatched pattern or unclassified
+read-only file is a structural coverage failure, not inheritable debt.
+A syntax failure or missing Python interpreter blocks analysis as before.
+
+This is a deliberately limited static heuristic, not a SQL grammar,
+data-flow analysis or database authorization mechanism. It cannot prove
+read-only behavior: dynamic SQL, ORM method calls, arbitrary functions,
+stored procedures and indirect writes may not be detected; unusual SQL
+or SQL-like text can be misclassified. Keep project-specific guards and
+test query paths with real read-only PostgreSQL credentials/transactions.
+Protect the policy and reviewed baseline outside the coding agent's control;
+review file moves and architecture changes (a wildcard alone cannot prove a
+specific read model was not renamed).
+
+### Reproduce lot-6 EduSync pilot
+
+Use the same disposable clone at commit
+`60be07ae1e203d7d5d45af44de7a0f218294e255` and a newly built binary:
+
+```sh
+python scripts/pilots/edusync_cqrs.py --project /path/to/edusync-copy \
+  --devdoctor /path/to/devdoctor --output /path/to/new-evidence-directory
+```
+
+The script pins `scripts/pilots/edusync_cqrs_policy.yaml` to SHA-256
+`4d5f19871612e5d3b270706f43c91804e187f1a54df5061331c932a024a2781c`
+(exact LF bytes). It validates the clean checkout, creates one temporary
+synthetic read model containing UPDATE and a DELETE CTE, confirms exit 10
+and two CQRS findings, replaces it with a pure SELECT and confirms exit 0,
+and removes the probe. The existing EduSync guard runs independently
+throughout. No SQL is executed, no database is accessed, and no tracked
+EduSync files are changed. The pilot is not a modification of EduSync itself.
+
+Verified local result: 394 baseline source files, three read models, 93
+inherited architecture signals, zero new. With the temporary fourth read
+model, DevDoctor reported exactly two new CQRS findings; after replacement
+with SELECT, zero new. The existing EduSync guard also rejected the bad
+probe and accepted the corrected one. Metrics are in
+`scripts/pilots/edusync_cqrs_metrics.json`.

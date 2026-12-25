@@ -3,16 +3,17 @@ package architecture
 // RepairBrief is a compact, advisory projection of a fresh DeltaReport.
 // It deliberately does not repeat baseline findings, source text, or SQL.
 type RepairBrief struct {
-	Base          string       `json:"base_commit"`
-	Head          string       `json:"head_commit"`
-	PolicySHA256  string       `json:"policy_sha256"`
-	CurrentTree   string       `json:"current_tree"`
-	CheckedFiles  int          `json:"checked_files"`
-	ExistingCount int          `json:"existing_count"`
-	NewCount      int          `json:"new_count"`
-	ResolvedCount int          `json:"resolved_count"`
-	Actions       []RepairItem `json:"actions"`
-	Verification  []string     `json:"verification"`
+	Base                 string       `json:"base_commit"`
+	Head                 string       `json:"head_commit"`
+	PolicySHA256         string       `json:"policy_sha256"`
+	CurrentTree          string       `json:"current_tree"`
+	ReadOnlyCheckedFiles int          `json:"read_only_checked_files,omitempty"`
+	CheckedFiles         int          `json:"checked_files"`
+	ExistingCount        int          `json:"existing_count"`
+	NewCount             int          `json:"new_count"`
+	ResolvedCount        int          `json:"resolved_count"`
+	Actions              []RepairItem `json:"actions"`
+	Verification         []string     `json:"verification"`
 }
 
 type RepairItem struct {
@@ -28,7 +29,7 @@ type RepairItem struct {
 func Brief(d DeltaReport) RepairBrief {
 	b := RepairBrief{
 		Base: d.Base, Head: d.Head, PolicySHA256: d.PolicySHA256, CurrentTree: d.CurrentTree,
-		CheckedFiles: d.Current.CheckedFiles, ExistingCount: len(d.Existing), NewCount: len(d.New),
+		CheckedFiles: d.Current.CheckedFiles, ReadOnlyCheckedFiles: d.Current.ReadOnlyCheckedFiles, ExistingCount: len(d.Existing), NewCount: len(d.New),
 		ResolvedCount: len(d.Resolved), Actions: make([]RepairItem, 0, len(d.New)),
 		Verification: []string{
 			"Re-run architecture repair with the same trusted base and policy digest; require exit 0.",
@@ -53,6 +54,12 @@ func correction(code string) string {
 		return "Move SQL to a persistence adapter behind a port; preserve parameters, transaction and tenant scope."
 	case "ARCH_AMBIGUOUS_GROUP", "ARCH_AMBIGUOUS_TARGET":
 		return "Resolve the ambiguous source or import classification; request policy-owner review if the intended boundary is unclear."
+	case "ARCH_CQRS_WRITE_FORBIDDEN":
+		return "Keep this query/read adapter read-only; move the mutation to a command-side adapter behind an allowed port and retain transaction and tenant rules."
+	case "ARCH_CQRS_UNCLASSIFIED":
+		return "Restore the intended architecture group classification or request policy-owner review."
+	case "ARCH_CQRS_EMPTY_COVERAGE":
+		return "Restore analyzed read-only Python files for this path pattern; do not weaken the policy."
 	case "ARCH_EMPTY_COVERAGE":
 		return "Restore analyzed source coverage for the configured group; do not bypass it."
 	case "ARCH_NONREGULAR_SOURCE":
