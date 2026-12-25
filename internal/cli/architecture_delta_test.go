@@ -77,6 +77,25 @@ rules:
 	if code != ExitCheckFailed || !strings.Contains(out, "architecture.repair") || !strings.Contains(out, "src/domain/probe.ts") || strings.Contains(out, "src/application/service.ts") {
 		t.Fatalf("repair: %d %s %s", code, out, stderr)
 	}
+	// Review must preserve the pinned repair JSON and exit codes exactly.
+	t.Setenv("DEVDOCTOR_APPROVED_BASE", strings.TrimSpace(string(b)))
+	t.Setenv("DEVDOCTOR_APPROVED_POLICY", policyPath)
+	t.Setenv("DEVDOCTOR_APPROVED_POLICY_SHA256", fmt.Sprintf("%x", sha256.Sum256(policy)))
+	reviewArgs := []string{"--project", root, "architecture", "review"}
+	reviewJSON := append(append([]string(nil), reviewArgs...), "--format", "agent-json")
+	jout, jerr, jcode := runCLI(t, reviewJSON)
+	if jcode != code || jout != out || jerr != stderr {
+		t.Fatalf("review JSON differs from repair: %d %s %s", jcode, jout, jerr)
+	}
+	human, _, hcode := runCLI(t, reviewArgs)
+	for _, phrase := range []string{"livraison BLOQUÉE", "Nouvelles violations : 1", "Signalements préexistants : 1", "Dépendance interdite", "ligne 1", "src/domain/probe.ts", "Correction :"} {
+		if !strings.Contains(human, phrase) {
+			t.Fatalf("missing %q in %s", phrase, human)
+		}
+	}
+	if hcode != ExitCheckFailed || strings.Contains(human, "src/application/service.ts") || strings.Contains(human, fmt.Sprintf("%x", sha256.Sum256(policy))) {
+		t.Fatalf("French blocked review: %d %s", hcode, human)
+	}
 	if err = os.Remove(filepath.Join(root, "src/domain/probe.ts")); err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +103,22 @@ rules:
 	if code != ExitOK || !strings.Contains(out, `"actions":[]`) {
 		t.Fatalf("clean repair: %d %s %s", code, out, stderr)
 	}
+	human, _, hcode = runCLI(t, reviewArgs)
+	if hcode != ExitOK || !strings.Contains(human, "aucune nouvelle violation détectée") || !strings.Contains(human, "Nouvelles violations : 0") || !strings.Contains(human, "tests restent nécessaires") {
+		t.Fatalf("French pass review: %d %s", hcode, human)
+	}
+	t.Setenv("DEVDOCTOR_APPROVED_BASE", "")
+	_, ferr, fcode := runCLI(t, reviewArgs)
+	if fcode != ExitConfiguration || !strings.Contains(ferr, "CONTRÔLE NON TERMINÉ") || !strings.Contains(ferr, "ARCH_REVIEW_PINS_MISSING") {
+		t.Fatalf("missing approved pins: %d %s", fcode, ferr)
+	}
+	t.Setenv("DEVDOCTOR_APPROVED_BASE", strings.TrimSpace(string(b)))
+	t.Setenv("DEVDOCTOR_APPROVED_POLICY", "relative.yaml")
+	_, ferr, fcode = runCLI(t, reviewArgs)
+	if fcode != ExitConfiguration || !strings.Contains(ferr, "ARCH_REVIEW_POLICY_PATH") {
+		t.Fatalf("relative policy: %d %s", fcode, ferr)
+	}
+	t.Setenv("DEVDOCTOR_APPROVED_POLICY", policyPath)
 	if err = os.WriteFile(policyPath, append(policy, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -94,6 +129,10 @@ rules:
 	out, _, code = runCLI(t, repairArgs)
 	if code != ExitConfiguration || !strings.Contains(out, "ARCH_POLICY_DIGEST_MISMATCH") || !strings.Contains(out, "diagnostic_code") {
 		t.Fatalf("modified repair policy exit=%d output=%s", code, out)
+	}
+	_, ferr, fcode = runCLI(t, reviewArgs)
+	if fcode != ExitConfiguration || !strings.Contains(ferr, "empreinte approuvée") || !strings.Contains(ferr, "ARCH_POLICY_DIGEST_MISMATCH") {
+		t.Fatalf("modified policy human: %d %s", fcode, ferr)
 	}
 	if err = os.WriteFile(policyPath, policy, 0600); err != nil {
 		t.Fatal(err)

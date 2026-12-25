@@ -914,6 +914,10 @@ func (r *Runner) fail(opts globalOptions, err error) int {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(payload)
 		return code
 	}
+	if opts.Format == "human-fr" {
+		printFrenchReviewError(r.deps.Stderr, err)
+		return code
+	}
 	fmt.Fprintf(r.deps.Stderr, "Error [%s]: %s\n", apperr.CodeOf(err), safeErrorMessage(err))
 	if appError, ok := apperr.As(err); ok {
 		if reason := appError.Details["reason"]; reason != "" {

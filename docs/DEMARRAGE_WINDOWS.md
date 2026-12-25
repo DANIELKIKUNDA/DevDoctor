@@ -83,3 +83,23 @@ Voir le dépôt DevDoctor, docs/UNIFIED_GATE.md, docs/ARCHITECTURE_DELTA.md,
 docs/INTEGRATION_GITHUB.md et docs/PREMIUM_AUTOMATION.md :
 
 https://github.com/DANIELKIKUNDA/DevDoctor/tree/feat/architecture-guard-v2
+
+## 4. Rapport d'architecture lisible en français
+
+Après configuration des références approuvées (voir
+[ARCHITECTURE_DELTA.md](ARCHITECTURE_DELTA.md#rapport-français-et-raccourci-de-lagent)) :
+
+```powershell
+& $dd architecture review
+```
+
+Le même contrôle pour Claude/Codex :
+
+```powershell
+& $dd --format agent-json architecture review
+```
+
+Les deux modes vérifient les mêmes fichiers ; seule la présentation change.
+Le premier explique le résultat en français, le deuxième est structuré pour
+l'agent. Toute erreur de configuration ou nouvelle violation bloque le
+contrôle. Le raccourci ne remplace pas un pipeline de livraison protégé.

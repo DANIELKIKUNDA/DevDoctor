@@ -409,3 +409,71 @@ credentials and absolute paths remain excluded. On Windows the analyzer
 prefers the working `python` command to a potentially broken `python3`
 application alias, probes the interpreter in isolated mode and fails closed
 if Python cannot analyze the actual source.
+
+## Rapport français et raccourci de l'agent
+
+Le contrôle `architecture review` exécute exactement le même scan frais
+que `architecture repair`. Sans option de format, il affiche un résumé
+français, les nombres de signalements préexistants/nouveaux/résolus, les
+emplacements et des conseils compréhensibles. Il ne répète pas les détails
+historiques et ne présente pas un résultat réussi comme une certification
+complète. Avec `--format agent-json`, la sortie (y compris ses codes de
+sortie et son schéma) reste celle de `architecture repair`.
+
+Exemple avec les références explicites :
+
+```powershell
+& $dd --project $test --base $base architecture review $policy $approvedDigest
+& $dd --project $test --base $base --format agent-json architecture review $policy $approvedDigest
+```
+
+Pour ne pas répéter les références à chaque demande, le responsable peut
+préparer l'environnement de la session de développement, une seule fois :
+
+```powershell
+$env:DEVDOCTOR_APPROVED_BASE = $base
+$env:DEVDOCTOR_APPROVED_POLICY = $policy
+$env:DEVDOCTOR_APPROVED_POLICY_SHA256 = $approvedDigest
+```
+
+Ces trois valeurs doivent avoir été vérifiées et approuvées hors du code
+candidat. Le chemin de la politique doit être absolu et il est recommandé
+de garder le fichier en dehors du dépôt. Ne pas calculer automatiquement
+la référence Git à partir du HEAD candidat ni recalculer l'empreinte de
+la politique modifiée. Dans le dossier du projet, la commande est alors :
+
+```powershell
+& $dd architecture review
+& $dd --format agent-json architecture review
+```
+
+Ou ajouter le chemin de l'exécutable au PATH utilisateur pour utiliser
+`devdoctor architecture review`. Un environnement absent ou incomplet
+échoue sans deviner de référence. Le contrôle ne charge aucun script
+provenant de la configuration de l'agent. Les variables d'environnement
+de développement ne sont pas une frontière de sécurité : l'agent peut
+les changer. Pour une livraison opposable, conserver le binaire,
+la politique, les références et la commande de contrôle dans une CI
+protégée, hors de son contrôle.
+
+### Instruction à donner à Claude, Codex ou un autre agent
+
+Dans un projet où le responsable a déjà préparé ces références et rendu
+le binaire accessible, exécuter après chaque lot cohérent de modifications,
+pas à chaque frappe :
+
+```text
+Respecte les règles DDD et d'architecture approuvées de ce projet.
+Exécute devdoctor --format agent-json architecture review.
+Si le code de sortie est 10, corrige les nouvelles violations indiquées
+sans modifier le comportement ni les règles, puis relance le contrôle.
+Si le code est différent de 0 ou 10, arrête et signale le diagnostic ;
+ne modifie pas la politique, la référence Git ou les empreintes.
+Même si le code est 0, exécute les tests métier affectés et le contrôle
+de livraison indépendant avant de déclarer le travail terminé.
+```
+
+Aucune IA n'est appelée par cette commande. L'agent qui la lance peut
+consommer ses propres quotas. Un contrôle obligatoire doit rester
+indépendant de l'agent. Le raccourci effectue toujours une analyse fraîche ;
+il ne change pas la politique de cache ni la fréquence des contrôles.

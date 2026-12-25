@@ -6,14 +6,48 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/apperr"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
 )
 
 func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
+	// Review is the same pinned repair check, with a French human projection
+	// and an optional owner-configured environment shortcut. Never derive pins
+	// from the candidate directory or its HEAD.
+	if len(args) > 0 && args[0] == "review" {
+		if opts.Format == "human" {
+			opts.Format = "human-fr"
+		}
+		if opts.Help {
+			fmt.Fprintln(r.deps.Stdout, "devdoctor [--project PATH] [--format agent-json] architecture review")
+			fmt.Fprintln(r.deps.Stdout, "Utilise DEVDOCTOR_APPROVED_BASE, DEVDOCTOR_APPROVED_POLICY et DEVDOCTOR_APPROVED_POLICY_SHA256 définis dans un environnement de confiance.")
+			fmt.Fprintln(r.deps.Stdout, "Ou fournir --base COMMIT architecture review POLICY SHA256 explicitement.")
+			return ExitOK
+		}
+		if len(args) == 1 && opts.Base == "" {
+			base, policy, digest := os.Getenv("DEVDOCTOR_APPROVED_BASE"), os.Getenv("DEVDOCTOR_APPROVED_POLICY"), os.Getenv("DEVDOCTOR_APPROVED_POLICY_SHA256")
+			if base == "" || policy == "" || digest == "" {
+				failure := apperr.New(apperr.CodeConfigInvalid, "cli.architecture.review", "approved baseline, policy and digest must be configured by the owner")
+				apperr.WithDetail(failure, "diagnostic_code", "ARCH_REVIEW_PINS_MISSING")
+				return r.fail(opts, failure)
+			}
+			// Require an absolute policy path in shortcut mode. An
+			// explicit relative policy path can still be used with repair.
+			if !filepath.IsAbs(policy) {
+				failure := apperr.New(apperr.CodeConfigInvalid, "cli.architecture.review", "approved policy path must be absolute")
+				apperr.WithDetail(failure, "diagnostic_code", "ARCH_REVIEW_POLICY_PATH")
+				return r.fail(opts, failure)
+			}
+			opts.Base = base
+			args = []string{"repair", policy, digest}
+		} else {
+			args = append([]string{"repair"}, args[1:]...)
+		}
+	}
 	if opts.Help {
-		fmt.Fprintln(r.deps.Stdout, "Usage: devdoctor --project PATH --base FULL_COMMIT_SHA [--format agent-json] architecture {delta|repair} TRUSTED_POLICY_YAML POLICY_SHA256")
+		fmt.Fprintln(r.deps.Stdout, "Usage: devdoctor --project PATH --base FULL_COMMIT_SHA [--format agent-json] architecture {delta|repair|review} TRUSTED_POLICY_YAML POLICY_SHA256")
 		fmt.Fprintln(r.deps.Stdout, "Compare full scans using the pinned policy; repair emits only new actionable findings.")
 		return ExitOK
 	}
@@ -63,6 +97,8 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 			if err = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "architecture.repair", "status": status, "exit_code": code, "result": brief}); err != nil {
 				return ExitInternal
 			}
+		} else if opts.Format == "human-fr" {
+			printFrenchReview(r.deps.Stdout, brief)
 		} else {
 			fmt.Fprintf(r.deps.Stdout, "Architecture repair: %s | checked=%d existing=%d new=%d resolved=%d\n", status, brief.CheckedFiles, brief.ExistingCount, brief.NewCount, brief.ResolvedCount)
 			fmt.Fprintf(r.deps.Stdout, "Base=%s head=%s policy_sha256=%s\n", brief.Base, brief.Head, brief.PolicySHA256)

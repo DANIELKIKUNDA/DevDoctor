@@ -42,6 +42,7 @@ Commands:
   gate               Run a pinned unified architecture, security, quality and persistence gate
   architecture delta Compare architecture debt against a pinned Git commit and policy
   architecture repair Generate a compact correction brief from a fresh pinned delta
+  architecture review French human summary or identical agent JSON; uses approved pins
   inspect           Inventory the repository; 'inspect database' inspects PostgreSQL
   certify           Evaluate claims against fresh evidence
   report [run-id]   Render the versioned agent JSON or human Markdown report
