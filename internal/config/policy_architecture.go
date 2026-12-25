@@ -36,6 +36,11 @@ func LoadArchitecturePolicy(path string) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
+	return ParseArchitecturePolicy(data)
+}
+
+// ParseArchitecturePolicy decodes the exact bytes of a trusted policy.
+func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	n, err := parseYAML(data)
 	if err != nil {
 		return ArchitecturePolicy{}, err

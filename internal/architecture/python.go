@@ -22,9 +22,14 @@ type pythonImport struct {
 	Name   string `json:"name"`
 	Line   int    `json:"line"`
 }
+type pythonSQL struct {
+	Line        int    `json:"line"`
+	Fingerprint string `json:"fingerprint"`
+}
+
 type pythonResult struct {
 	Imports []pythonImport `json:"imports"`
-	SQL     []int          `json:"sql"`
+	SQL     []pythonSQL    `json:"sql"`
 	Error   string         `json:"error"`
 }
 

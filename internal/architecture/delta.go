@@ -1,0 +1,379 @@
+package architecture
+
+import (
+	"archive/tar"
+	"context"
+	"crypto/sha1"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"hash"
+	"io"
+	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
+)
+
+// DeltaReport lists every existing, removed and newly introduced violation.
+// Only exact dependency/SQL findings can be inherited; structural findings fail closed.
+type DeltaReport struct {
+	Base         string    `json:"base_commit"`
+	Head         string    `json:"head_commit"`
+	PolicySHA256 string    `json:"policy_sha256"`
+	CurrentTree  string    `json:"current_tree"`
+	Baseline     Report    `json:"baseline"`
+	Current      Report    `json:"current"`
+	Existing     []Finding `json:"existing"`
+	New          []Finding `json:"new"`
+	Resolved     []Finding `json:"resolved"`
+}
+
+var fullHash = regexp.MustCompile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+var sha256Hash = regexp.MustCompile("^[0-9a-f]{64}$")
+
+type identity struct{ code, file, from, to, spec, message, fingerprint string }
+
+func findingIdentity(f Finding) (identity, bool) {
+	switch f.Code {
+	case "ARCH_DEPENDENCY_FORBIDDEN", "ARCH_IMPORT_FORBIDDEN":
+		if f.Import == "" {
+			return identity{}, false
+		}
+	case "ARCH_SQL_FORBIDDEN":
+		if !sha256Hash.MatchString(f.Fingerprint) {
+			return identity{}, false
+		}
+	default:
+		return identity{}, false
+	}
+	return identity{f.Code, f.File, f.From, f.To, f.Import, f.Message, f.Fingerprint}, true
+}
+
+func Compare(base, current Report) DeltaReport {
+	d := DeltaReport{Baseline: base, Current: current, Existing: []Finding{}, New: []Finding{}, Resolved: []Finding{}}
+	old := map[identity][]Finding{}
+	for _, f := range base.Findings {
+		if f.Severity != "error" {
+			continue
+		}
+		if key, ok := findingIdentity(f); ok {
+			old[key] = append(old[key], f)
+		}
+	}
+	for _, f := range current.Findings {
+		if f.Severity != "error" {
+			continue
+		}
+		if key, ok := findingIdentity(f); ok && len(old[key]) > 0 {
+			d.Existing = append(d.Existing, f)
+			old[key] = old[key][1:]
+		} else {
+			d.New = append(d.New, f)
+		}
+	}
+	for _, fs := range old {
+		d.Resolved = append(d.Resolved, fs...)
+	}
+	sort.Slice(d.Resolved, func(i, j int) bool {
+		a, b := d.Resolved[i], d.Resolved[j]
+		if a.File != b.File {
+			return a.File < b.File
+		}
+		if a.Line != b.Line {
+			return a.Line < b.Line
+		}
+		if a.Code != b.Code {
+			return a.Code < b.Code
+		}
+		return a.Import+a.Fingerprint < b.Import+b.Fingerprint
+	})
+	return d
+}
+
+// PinnedDelta uses an immutable Git commit and independently pinned policy bytes.
+// No in-repository baseline counters or exemptions can be regenerated to hide debt.
+func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expected string) (DeltaReport, error) {
+	var d DeltaReport
+	if !fullHash.MatchString(base) {
+		return d, fmt.Errorf("base must be a full lowercase Git commit hash")
+	}
+	sum := sha256.Sum256(policyData)
+	digest := hex.EncodeToString(sum[:])
+	if !sha256Hash.MatchString(expected) || expected != digest {
+		return d, fmt.Errorf("architecture policy SHA-256 mismatch")
+	}
+	policy, err := config.ParseArchitecturePolicy(policyData)
+	if err != nil {
+		return d, err
+	}
+	if !policy.RequireCoverage {
+		return d, fmt.Errorf("delta requires require_coverage: true")
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return d, err
+	}
+	root, err = filepath.EvalSymlinks(abs)
+	if err != nil {
+		return d, err
+	}
+	top, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return d, err
+	}
+	top, err = filepath.EvalSymlinks(strings.TrimSpace(top))
+	if err != nil {
+		return d, err
+	}
+	rootInfo, rootErr := os.Stat(root)
+	topInfo, topErr := os.Stat(top)
+	if rootErr != nil || topErr != nil || !os.SameFile(rootInfo, topInfo) {
+		return d, fmt.Errorf("project must be the Git worktree root")
+	}
+	head, err := gitOutput(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return d, err
+	}
+	head = strings.TrimSpace(head)
+	kind, err := gitOutput(ctx, root, "cat-file", "-t", base)
+	if err != nil || strings.TrimSpace(kind) != "commit" {
+		return d, fmt.Errorf("approved base commit is unavailable")
+	}
+	if _, err = gitOutput(ctx, root, "merge-base", "--is-ancestor", base, head); err != nil {
+		return d, fmt.Errorf("approved base must be an ancestor of HEAD (fetch history if shallow)")
+	}
+	tmp, err := os.MkdirTemp("", "devdoctor-architecture-base-")
+	if err != nil {
+		return d, err
+	}
+	defer os.RemoveAll(tmp)
+	if err = materializeTree(ctx, root, base, tmp); err != nil {
+		return d, err
+	}
+	if err = verifyTree(ctx, root, base, tmp); err != nil {
+		return d, err
+	}
+	// The baseline is scanned with the exact same policy as the checkout.
+	prior, err := Check(ctx, tmp, policy)
+	if err != nil {
+		return d, fmt.Errorf("base analysis: %w", err)
+	}
+	// Unverifiable baseline coverage or structural errors must not be accepted as debt.
+	for _, f := range prior.Findings {
+		if f.Severity == "error" {
+			if _, ok := findingIdentity(f); !ok {
+				return d, fmt.Errorf("base has non-inheritable finding %s (%s)", f.Code, f.File)
+			}
+		}
+	}
+	if err = verifyWorktree(root); err != nil {
+		return d, err
+	}
+	now, err := Check(ctx, root, policy)
+	if err != nil {
+		return d, fmt.Errorf("current analysis: %w", err)
+	}
+	endHead, err := gitOutput(ctx, root, "rev-parse", "HEAD")
+	if err != nil || strings.TrimSpace(endHead) != head {
+		return d, fmt.Errorf("HEAD changed during scan")
+	}
+	d = Compare(prior, now)
+	d.CurrentTree = "working-tree"
+	d.Base, d.Head, d.PolicySHA256 = base, head, digest
+	return d, nil
+}
+
+func gitCommand(ctx context.Context, root string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = root
+	// Do not let replace refs or repository-selection environment redirect the base.
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(v), "GIT_") {
+			cmd.Env = append(cmd.Env, v)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	return cmd
+}
+
+func gitOutput(ctx context.Context, root string, args ...string) (string, error) {
+	b, err := gitCommand(ctx, root, args...).Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s failed: %w", args[0], err)
+	}
+	return string(b), nil
+}
+
+// Stream a Git archive without checkout, hooks, or executing baseline source.
+// Only regular files/directories are materialized; symlinks and submodules
+// are rejected rather than silently producing an incomplete trusted scan.
+func materializeTree(ctx context.Context, root, base, dst string) error {
+	cmd := gitCommand(ctx, root, "archive", "--format=tar", base)
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	if err = cmd.Start(); err != nil {
+		return err
+	}
+	success := false
+	defer func() {
+		if !success {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	tr := tar.NewReader(pipe)
+	var total int64
+	const max = 512 << 20
+	for {
+		h, e := tr.Next()
+		if e == io.EOF {
+			break
+		}
+		if e != nil {
+			return e
+		}
+		if h.Typeflag == tar.TypeXGlobalHeader {
+			continue
+		}
+		name := strings.TrimSuffix(h.Name, "/")
+		if !safeTreePath(name) {
+			return fmt.Errorf("unsafe base tree path")
+		}
+		target := filepath.Join(dst, filepath.FromSlash(name))
+		switch h.Typeflag {
+		case tar.TypeDir:
+			if e = os.MkdirAll(target, 0700); e != nil {
+				return e
+			}
+		case tar.TypeReg, tar.TypeRegA:
+			total += h.Size
+			if h.Size < 0 || total > max {
+				return fmt.Errorf("base archive exceeds 512 MiB")
+			}
+			if e = os.MkdirAll(filepath.Dir(target), 0700); e != nil {
+				return e
+			}
+			f, e := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+			if e != nil {
+				return e
+			}
+			_, copyErr := io.CopyN(f, tr, h.Size)
+			closeErr := f.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
+			}
+		default:
+			return fmt.Errorf("unsupported base tree entry %s", name)
+		}
+	}
+	// Drain tar padding and ensure Git did not fail.
+	if _, err = io.Copy(io.Discard, pipe); err != nil {
+		return err
+	}
+	err = cmd.Wait()
+	success = true
+	return err
+}
+
+// Verify that archive attributes did not omit or rewrite any source file,
+// including source that is needed for resolving an import target.
+func verifyTree(ctx context.Context, root, base, dst string) error {
+	manifest, err := gitOutput(ctx, root, "ls-tree", "-r", "-z", "--full-tree", base)
+	if err != nil {
+		return err
+	}
+	for _, entry := range strings.Split(manifest, "\x00") {
+		if entry == "" {
+			continue
+		}
+		meta, name, ok := strings.Cut(entry, "\t")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 3 || !safeTreePath(name) {
+			return fmt.Errorf("invalid Git tree entry")
+		}
+		if fields[0] == "160000" {
+			return fmt.Errorf("submodules are not supported by architecture delta: %s", name)
+		}
+		// Every source and Go module file may affect static resolution.
+		if !supportedSourceExtension(strings.ToLower(filepath.Ext(name))) && filepath.Base(name) != "go.mod" {
+			continue
+		}
+		if fields[0] != "100644" && fields[0] != "100755" {
+			return fmt.Errorf("non-regular Git source: %s", name)
+		}
+		f, e := os.Open(filepath.Join(dst, filepath.FromSlash(name)))
+		if e != nil {
+			return fmt.Errorf("base archive omitted %s", name)
+		}
+		info, e := f.Stat()
+		if e != nil {
+			f.Close()
+			return e
+		}
+		var h hash.Hash
+		if len(fields[2]) == 40 {
+			h = sha1.New()
+		} else if len(fields[2]) == 64 {
+			h = sha256.New()
+		} else {
+			f.Close()
+			return fmt.Errorf("unknown Git object digest")
+		}
+		fmt.Fprintf(h, "blob %d\x00", info.Size())
+		_, e = io.Copy(h, f)
+		f.Close()
+		if e != nil {
+			return e
+		}
+		if hex.EncodeToString(h.Sum(nil)) != fields[2] {
+			return fmt.Errorf("base archive rewrote %s", name)
+		}
+	}
+	return nil
+}
+
+func safeTreePath(name string) bool {
+	if name == "" || name == "." || path.Clean(name) != name || path.IsAbs(name) || strings.ContainsAny(name, "\\:\x00") {
+		return false
+	}
+	for _, s := range strings.Split(name, "/") {
+		if s == ".." || strings.EqualFold(s, ".git") {
+			return false
+		}
+	}
+	return true
+}
+
+func verifyWorktree(root string) error {
+	return filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p == root {
+			return nil
+		}
+		switch d.Name() {
+		case ".git", "node_modules", ".devdoctor-state", "__pycache__", ".venv":
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			rel, _ := filepath.Rel(root, p)
+			return fmt.Errorf("symlink in current architecture worktree: %s", filepath.ToSlash(rel))
+		}
+		return nil
+	})
+}

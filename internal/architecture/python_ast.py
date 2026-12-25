@@ -2,6 +2,7 @@
 import ast
 import base64
 import json
+import hashlib
 import re
 import sys
 
@@ -45,7 +46,7 @@ for filename, encoded in json.load(sys.stdin).items():
         elif isinstance(node, ast.JoinedStr):
             value = "".join(part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else "{x}" for part in node.values)
         if SQL.match(value):
-            result["sql"].append(node.lineno)
+            result["sql"].append({"line": node.lineno, "fingerprint": hashlib.sha256(ast.dump(node, include_attributes=False).encode("utf-8")).hexdigest()})
     result["imports"].sort(key=lambda item: (item["line"], item["module"], item["name"]))
-    result["sql"] = sorted(set(result["sql"]))
+    result["sql"].sort(key=lambda item: (item["line"], item["fingerprint"]))
 json.dump(results, sys.stdout)

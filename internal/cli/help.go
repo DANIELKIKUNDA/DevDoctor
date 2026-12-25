@@ -39,6 +39,7 @@ Commands:
   resume <run-id>   Resume only checks whose previous evidence is not reusable
   diagnose <id>     Show a normalized diagnostic and raw-artifact reference
   check             Analyze Git changes and configured architecture policies
+  architecture delta Compare architecture debt against a pinned Git commit and policy
   inspect           Inventory the repository; 'inspect database' inspects PostgreSQL
   certify           Evaluate claims against fresh evidence
   report [run-id]   Render the versioned agent JSON or human Markdown report

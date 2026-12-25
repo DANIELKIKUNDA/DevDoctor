@@ -168,6 +168,8 @@ func (r *Runner) Run(args []string) int {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.preflight", "preflight does not accept positional arguments"))
 		}
 		return r.runPreflight(opts)
+	case "architecture":
+		return r.runArchitectureDelta(opts, commandArgs[1:])
 	case "check":
 		if opts.Help {
 			printCheckHelp(r.deps.Stdout)

@@ -19,15 +19,16 @@ import (
 )
 
 type Finding struct {
-	Code     string `json:"code"`
-	Severity string `json:"severity"`
-	File     string `json:"file"`
-	Line     int    `json:"line,omitempty"`
-	From     string `json:"from"`
-	To       string `json:"to"`
-	Import   string `json:"import"`
-	Message  string `json:"message"`
-	Waiver   string `json:"waiver,omitempty"`
+	Code        string `json:"code"`
+	Severity    string `json:"severity"`
+	File        string `json:"file"`
+	Line        int    `json:"line,omitempty"`
+	From        string `json:"from"`
+	To          string `json:"to"`
+	Import      string `json:"import"`
+	Message     string `json:"message"`
+	Waiver      string `json:"waiver,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
 }
 type Report struct {
 	Findings     []Finding      `json:"findings"`
@@ -104,9 +105,9 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			result := py[rel]
 			deps = pythonDependencies(root, rel, p.PythonRoots, result)
 			if p.Rules[from].DenyPythonSQL {
-				for _, line := range result.SQL {
+				for _, sql := range result.SQL {
 					r.Violations++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_SQL_FORBIDDEN", Severity: "error", File: rel, Line: line, From: from, Message: "SQL literal forbidden in this layer; use a persistence adapter behind a port"})
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_SQL_FORBIDDEN", Severity: "error", File: rel, Line: sql.Line, From: from, Fingerprint: sql.Fingerprint, Message: "SQL literal forbidden in this layer; use a persistence adapter behind a port"})
 				}
 			}
 		} else {

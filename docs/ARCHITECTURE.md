@@ -93,3 +93,5 @@ in-memory adapter import, without banning it in unit tests. For example:
 `groups`, and `deny_imports: ["example.adapters.memory"]` for the corresponding
 group under `rules`. This flags that explicit dependency only; use persistence integration
 checks to prove the configured adapter actually writes durable data.
+
+For legacy projects, see [architecture debt delta](ARCHITECTURE_DELTA.md).
