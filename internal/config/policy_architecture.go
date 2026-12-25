@@ -9,15 +9,20 @@ import (
 )
 
 type ArchitecturePolicy struct {
-	Version int
-	Groups  map[string]ArchitectureGroup
-	Rules   map[string]ArchitectureRule
-	Waivers map[string]ArchitectureWaiver
+	Version         int
+	RequireCoverage bool
+	PythonRoots     []string
+	ImportAliases   map[string]string
+	Groups          map[string]ArchitectureGroup
+	Rules           map[string]ArchitectureRule
+	Waivers         map[string]ArchitectureWaiver
 }
 type ArchitectureGroup struct{ Paths []string }
 type ArchitectureRule struct {
-	Allow []string
-	Deny  []string
+	Allow         []string
+	Deny          []string
+	DenyImports   []string
+	DenyPythonSQL bool
 }
 type ArchitectureWaiver struct {
 	From    string
@@ -39,7 +44,7 @@ func LoadArchitecturePolicy(path string) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases"); err != nil {
 		return ArchitecturePolicy{}, err
 	}
 	p := ArchitecturePolicy{Groups: map[string]ArchitectureGroup{}, Rules: map[string]ArchitectureRule{}, Waivers: map[string]ArchitectureWaiver{}}
@@ -51,6 +56,40 @@ func LoadArchitecturePolicy(path string) (ArchitecturePolicy, error) {
 	}
 	if p.Version != 1 {
 		return p, fmt.Errorf("architecture policy version must be 1")
+	}
+	if x := m["require_coverage"]; x != nil {
+		p.RequireCoverage, err = expectBool(x, "require_coverage")
+		if err != nil {
+			return p, err
+		}
+	}
+	if x := m["python_roots"]; x != nil {
+		p.PythonRoots, err = expectStringSlice(x, "python_roots")
+		if err != nil {
+			return p, err
+		}
+		for _, root := range p.PythonRoots {
+			if !safeArchitectureRoot(root) {
+				return p, fmt.Errorf("invalid Python root %q", root)
+			}
+		}
+	}
+	p.ImportAliases = map[string]string{}
+	if x := m["import_aliases"]; x != nil {
+		aliases, e := expectStringSlice(x, "import_aliases")
+		if e != nil {
+			return p, e
+		}
+		for _, item := range aliases {
+			key, target, ok := strings.Cut(item, "=")
+			if !ok || key == "" || strings.HasPrefix(key, ".") || !strings.HasSuffix(key, "/") || !safeArchitectureRoot(target) {
+				return p, fmt.Errorf("invalid import alias %q (expected prefix=project-relative-directory)", item)
+			}
+			if _, exists := p.ImportAliases[key]; exists {
+				return p, fmt.Errorf("duplicate import alias %q", key)
+			}
+			p.ImportAliases[key] = target
+		}
 	}
 	if x := m["groups"]; x != nil {
 		gm, e := expectMap(x, "groups")
@@ -108,7 +147,7 @@ func LoadArchitecturePolicy(path string) (ArchitecturePolicy, error) {
 			if e != nil {
 				return p, e
 			}
-			if e = rejectUnknown(mm, path, "allow", "deny"); e != nil {
+			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql"); e != nil {
 				return p, e
 			}
 			var r ArchitectureRule
@@ -120,6 +159,23 @@ func LoadArchitecturePolicy(path string) (ArchitecturePolicy, error) {
 			}
 			if z := mm["deny"]; z != nil {
 				r.Deny, e = expectStringSlice(z, path+".deny")
+				if e != nil {
+					return p, e
+				}
+			}
+			if z := mm["deny_imports"]; z != nil {
+				r.DenyImports, e = expectStringSlice(z, path+".deny_imports")
+				if e != nil {
+					return p, e
+				}
+				for _, prefix := range r.DenyImports {
+					if strings.TrimSpace(prefix) == "" {
+						return p, fmt.Errorf("%s has an empty denied import", path)
+					}
+				}
+			}
+			if z := mm["deny_python_sql"]; z != nil {
+				r.DenyPythonSQL, e = expectBool(z, path+".deny_python_sql")
 				if e != nil {
 					return p, e
 				}
@@ -180,6 +236,9 @@ func LoadArchitecturePolicy(path string) (ArchitecturePolicy, error) {
 			p.Waivers[id] = w
 		}
 	}
+	if p.RequireCoverage && len(p.Groups) == 0 {
+		return p, fmt.Errorf("require_coverage needs at least one configured group")
+	}
 	for from, r := range p.Rules {
 		if _, ok := p.Groups[from]; !ok {
 			return p, fmt.Errorf("rule references unknown group %s", from)
@@ -199,4 +258,12 @@ func LoadArchitecturePolicy(path string) (ArchitecturePolicy, error) {
 		}
 	}
 	return p, nil
+}
+
+func safeArchitectureRoot(value string) bool {
+	if strings.TrimSpace(value) == "" || looksAbsoluteCrossPlatform(value) || strings.Contains(value, "\\") {
+		return false
+	}
+	clean := filepath.ToSlash(filepath.Clean(value))
+	return clean != ".." && !strings.HasPrefix(clean, "../")
 }

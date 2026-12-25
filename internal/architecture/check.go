@@ -22,6 +22,7 @@ type Finding struct {
 	Code     string `json:"code"`
 	Severity string `json:"severity"`
 	File     string `json:"file"`
+	Line     int    `json:"line,omitempty"`
 	From     string `json:"from"`
 	To       string `json:"to"`
 	Import   string `json:"import"`
@@ -29,23 +30,25 @@ type Finding struct {
 	Waiver   string `json:"waiver,omitempty"`
 }
 type Report struct {
-	Findings     []Finding `json:"findings"`
-	CheckedFiles int       `json:"checked_files"`
-	Violations   int       `json:"violations"`
-	Waived       int       `json:"waived"`
-	Cycles       []string  `json:"cycles,omitempty"`
+	Findings     []Finding      `json:"findings"`
+	CheckedFiles int            `json:"checked_files"`
+	Coverage     map[string]int `json:"coverage"`
+	Violations   int            `json:"violations"`
+	Waived       int            `json:"waived"`
+	Cycles       []string       `json:"cycles,omitempty"`
 }
 
 func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Report, error) {
 	module := readModule(root)
-	r := Report{}
+	r := Report{Coverage: map[string]int{}}
+	var files, pythonFiles []string
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if name == ".git" || name == "node_modules" || name == ".devdoctor-state" {
+			if name == ".git" || name == "node_modules" || name == ".devdoctor-state" || name == "__pycache__" || name == ".venv" {
 				return filepath.SkipDir
 			}
 			return nil
@@ -65,20 +68,74 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			r.Findings = append(r.Findings, Finding{Code: "ARCH_AMBIGUOUS_GROUP", Severity: "error", File: rel, From: strings.Join(fromGroups, ","), Message: "source file matches multiple architecture groups"})
 			return nil
 		}
-		from := fromGroups[0]
-		r.CheckedFiles++
-		deps, depErr := sourceDependencies(path, rel, module, ext)
-		if depErr != nil {
-			return depErr
+		if !d.Type().IsRegular() {
+			r.Violations++
+			r.Findings = append(r.Findings, Finding{Code: "ARCH_NONREGULAR_SOURCE", Severity: "error", File: rel, Message: "classified source is not a regular file"})
+			return nil
 		}
+		files = append(files, rel)
+		if ext == ".py" {
+			pythonFiles = append(pythonFiles, rel)
+		}
+		return nil
+	})
+	if err != nil {
+		return r, err
+	}
+	if len(pythonFiles) > 0 {
+		for _, sourceRoot := range p.PythonRoots {
+			path := filepath.Join(root, filepath.FromSlash(sourceRoot))
+			info, e := os.Stat(path)
+			if e != nil || !info.IsDir() {
+				return r, fmt.Errorf("configured Python root does not exist or is not a directory: %s", sourceRoot)
+			}
+		}
+	}
+	py, err := scanPython(ctx, root, pythonFiles)
+	if err != nil {
+		return r, err
+	}
+	for _, rel := range files {
+		from := groupsFor(rel, p.Groups)[0]
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		ext := strings.ToLower(filepath.Ext(rel))
+		var deps []sourceDependency
+		if ext == ".py" {
+			result := py[rel]
+			deps = pythonDependencies(root, rel, p.PythonRoots, result)
+			if p.Rules[from].DenyPythonSQL {
+				for _, line := range result.SQL {
+					r.Violations++
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_SQL_FORBIDDEN", Severity: "error", File: rel, Line: line, From: from, Message: "SQL literal forbidden in this layer; use a persistence adapter behind a port"})
+				}
+			}
+		} else {
+			var depErr error
+			deps, depErr = sourceDependencies(path, rel, module, ext, p.ImportAliases)
+			if depErr != nil {
+				return r, depErr
+			}
+		}
+		r.CheckedFiles++
+		r.Coverage[from]++
 		for _, dep := range deps {
+			for _, prefix := range p.Rules[from].DenyImports {
+				if dep.Import == prefix || strings.HasPrefix(dep.Import, prefix+".") || strings.HasPrefix(dep.Import, prefix+"/") {
+					r.Violations++
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_IMPORT_FORBIDDEN", Severity: "error", File: rel, Line: dep.Line, From: from, Import: dep.Import, Message: "forbidden import: " + prefix})
+					break
+				}
+			}
+			if dep.TargetRel == "" {
+				continue
+			}
 			targetGroups := groupsFor(dep.TargetRel, p.Groups)
 			if len(targetGroups) == 0 {
 				continue
 			}
 			if len(targetGroups) > 1 {
 				r.Violations++
-				r.Findings = append(r.Findings, Finding{Code: "ARCH_AMBIGUOUS_TARGET", Severity: "error", File: rel, From: from, To: strings.Join(targetGroups, ","), Import: dep.Import, Message: "import target matches multiple architecture groups"})
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_AMBIGUOUS_TARGET", Severity: "error", File: rel, Line: dep.Line, From: from, To: strings.Join(targetGroups, ","), Import: dep.Import, Message: "import target matches multiple architecture groups"})
 				continue
 			}
 			to := targetGroups[0]
@@ -88,17 +145,26 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			if denied(from, to, p.Rules) {
 				if wid, ok := activeWaiver(from, to, p.Waivers, time.Now()); ok {
 					r.Waived++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_WAIVED", Severity: "info", File: rel, From: from, To: to, Import: dep.Import, Message: "forbidden dependency explicitly waived", Waiver: wid})
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_WAIVED", Severity: "info", File: rel, Line: dep.Line, From: from, To: to, Import: dep.Import, Message: "forbidden dependency explicitly waived", Waiver: wid})
 				} else {
 					r.Violations++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_DEPENDENCY_FORBIDDEN", Severity: "error", File: rel, From: from, To: to, Import: dep.Import, Message: fmt.Sprintf("%s must not depend on %s", from, to)})
+					r.Findings = append(r.Findings, Finding{Code: "ARCH_DEPENDENCY_FORBIDDEN", Severity: "error", File: rel, Line: dep.Line, From: from, To: to, Import: dep.Import, Message: fmt.Sprintf("%s must not depend on %s", from, to)})
 				}
 			}
 		}
-		return nil
-	})
-	if err != nil {
-		return r, err
+	}
+	if p.RequireCoverage {
+		ids := make([]string, 0, len(p.Groups))
+		for id := range p.Groups {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		for _, id := range ids {
+			if r.Coverage[id] == 0 {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_EMPTY_COVERAGE", Severity: "error", From: id, Message: "no supported source files analyzed for configured group"})
+			}
+		}
 	}
 	r.Cycles = detectGoCycles(ctx, root)
 	for _, c := range r.Cycles {
@@ -111,6 +177,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 type sourceDependency struct {
 	Import    string
 	TargetRel string
+	Line      int
 }
 
 var (
@@ -120,14 +187,14 @@ var (
 
 func supportedSourceExtension(ext string) bool {
 	switch ext {
-	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs":
+	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py":
 		return true
 	default:
 		return false
 	}
 }
 
-func sourceDependencies(path, rel, module, ext string) ([]sourceDependency, error) {
+func sourceDependencies(path, rel, module, ext string, aliases map[string]string) ([]sourceDependency, error) {
 	if ext == ".go" {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
@@ -137,10 +204,14 @@ func sourceDependencies(path, rel, module, ext string) ([]sourceDependency, erro
 		var out []sourceDependency
 		for _, imp := range file.Imports {
 			v, err := strconv.Unquote(imp.Path.Value)
-			if err != nil || module == "" || !strings.HasPrefix(v, module+"/") {
+			if err != nil {
 				continue
 			}
-			out = append(out, sourceDependency{Import: v, TargetRel: strings.TrimPrefix(v, module+"/") + "/placeholder.go"})
+			dep := sourceDependency{Import: v, Line: fset.Position(imp.Pos()).Line}
+			if module != "" && strings.HasPrefix(v, module+"/") {
+				dep.TargetRel = strings.TrimPrefix(v, module+"/") + "/placeholder.go"
+			}
+			out = append(out, dep)
 		}
 		return out, nil
 	}
@@ -150,27 +221,40 @@ func sourceDependencies(path, rel, module, ext string) ([]sourceDependency, erro
 	}
 	seen := map[string]bool{}
 	var out []sourceDependency
-	add := func(spec string) {
-		if !strings.HasPrefix(spec, ".") {
-			return // package aliases require a provider-aware resolver; never guess them.
+	add := func(spec string, line int) {
+		target := ""
+		if strings.HasPrefix(spec, ".") {
+			target = filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(rel)), filepath.FromSlash(spec))))
+		} else {
+			longest := ""
+			for alias := range aliases {
+				if strings.HasPrefix(spec, alias) && len(alias) > len(longest) {
+					longest = alias
+				}
+			}
+			if longest != "" {
+				target = filepath.ToSlash(filepath.Clean(filepath.Join(aliases[longest], strings.TrimPrefix(spec, longest))))
+			}
 		}
-		target := filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(rel)), filepath.FromSlash(spec))))
-		if strings.HasPrefix(target, "../") || target == ".." {
-			return
+		if target != "" {
+			if strings.HasPrefix(target, "../") || target == ".." || filepath.IsAbs(target) {
+				target = ""
+			} else {
+				target += "/placeholder.ts"
+			}
 		}
-		target += "/placeholder.ts"
 		key := spec + "\x00" + target
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		out = append(out, sourceDependency{Import: spec, TargetRel: target})
+		out = append(out, sourceDependency{Import: spec, TargetRel: target, Line: line})
 	}
 	text := string(b)
 	for _, re := range []*regexp.Regexp{jsImportFrom, jsRequire} {
-		for _, match := range re.FindAllStringSubmatch(text, -1) {
-			if len(match) > 1 {
-				add(match[1])
+		for _, match := range re.FindAllStringSubmatchIndex(text, -1) {
+			if len(match) > 3 {
+				add(text[match[2]:match[3]], 1+strings.Count(text[:match[2]], "\n"))
 			}
 		}
 	}

@@ -674,7 +674,11 @@ func (r *Runner) runChangeCheck(opts globalOptions) int {
 	if strings.TrimSpace(resolved.PolicyPaths.Architecture) != "" {
 		fmt.Fprintf(r.deps.Stdout, "Architecture: checked=%d violations=%d waived=%d\n", archReport.CheckedFiles, archReport.Violations, archReport.Waived)
 		for _, f := range archReport.Findings {
-			fmt.Fprintf(r.deps.Stdout, "[%s] %s %s %s\n", f.Severity, f.Code, f.File, f.Message)
+			location := f.File
+			if f.Line > 0 {
+				location = fmt.Sprintf("%s:%d", f.File, f.Line)
+			}
+			fmt.Fprintf(r.deps.Stdout, "[%s] %s %s %s\n", f.Severity, f.Code, location, f.Message)
 		}
 	}
 	if blocking {
