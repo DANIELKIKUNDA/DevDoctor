@@ -46,7 +46,7 @@ type Report struct {
 func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Report, error) {
 	module := readModule(root)
 	r := Report{Coverage: map[string]int{}}
-	var files, pythonFiles []string
+	var files, pythonFiles, tsFiles []string
 	readOnly := map[string][]string{}
 	readOnlyCoverage := map[string]int{}
 	contextOwners := map[string]string{}
@@ -118,6 +118,8 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		files = append(files, rel)
 		if ext == ".py" {
 			pythonFiles = append(pythonFiles, rel)
+		} else if ext != ".go" && p.TypeScriptAST {
+			tsFiles = append(tsFiles, rel)
 		}
 		return nil
 	})
@@ -134,6 +136,10 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		}
 	}
 	py, err := scanPython(ctx, root, pythonFiles, readOnly)
+	if err != nil {
+		return r, err
+	}
+	tsImports, err := scanTypeScript(ctx, root, tsFiles)
 	if err != nil {
 		return r, err
 	}
@@ -168,7 +174,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		} else {
 			var depErr error
-			deps, depErr = sourceDependencies(root, path, rel, module, ext, p.ImportAliases)
+			deps, depErr = sourceDependencies(root, path, rel, module, ext, p.ImportAliases, p.TypeScriptAST, tsImports[rel])
 			if depErr != nil {
 				return r, depErr
 			}
@@ -203,7 +209,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 				continue
 			}
 			for _, prefix := range p.Rules[from].DenyImports {
-				if dep.Import == prefix || strings.HasPrefix(dep.Import, prefix+".") || strings.HasPrefix(dep.Import, prefix+"/") {
+				if dep.Import == prefix || strings.HasPrefix(dep.Import, prefix+".") || strings.HasPrefix(dep.Import, prefix+"/") || (strings.HasSuffix(prefix, ":") && strings.HasPrefix(dep.Import, prefix)) {
 					r.Violations++
 					r.Findings = append(r.Findings, Finding{Code: "ARCH_IMPORT_FORBIDDEN", Severity: "error", File: rel, Line: dep.Line, From: from, Import: dep.Import, Message: "forbidden import: " + prefix})
 					break
@@ -307,7 +313,7 @@ func supportedSourceExtension(ext string) bool {
 	}
 }
 
-func sourceDependencies(root, path, rel, module, ext string, aliases map[string]string) ([]sourceDependency, error) {
+func sourceDependencies(root, path, rel, module, ext string, aliases map[string]string, strictAST bool, imports []jsImport) ([]sourceDependency, error) {
 	if ext == ".go" {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
@@ -327,10 +333,6 @@ func sourceDependencies(root, path, rel, module, ext string, aliases map[string]
 			out = append(out, dep)
 		}
 		return out, nil
-	}
-	b, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
 	}
 	seen := map[string]bool{}
 	var out []sourceDependency
@@ -355,15 +357,29 @@ func sourceDependencies(root, path, rel, module, ext string, aliases map[string]
 				target = ""
 			} else {
 				contextTarget = jsContextTarget(root, target)
-				target += "/placeholder.ts"
+				if strictAST {
+					target = contextTarget
+				} else {
+					target += "/placeholder.ts"
+				}
 			}
 		}
 		key := spec + "\x00" + target
-		if seen[key] {
+		if !strictAST && seen[key] {
 			return
 		}
 		seen[key] = true
 		out = append(out, sourceDependency{Import: spec, TargetRel: target, ContextTarget: contextTarget, Line: line})
+	}
+	if strictAST {
+		for _, imp := range imports {
+			add(imp.Spec, imp.Line)
+		}
+		return out, nil
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
 	}
 	text := string(b)
 	for _, re := range []*regexp.Regexp{jsImportFrom, jsRequire} {
@@ -379,10 +395,13 @@ func sourceDependencies(root, path, rel, module, ext string, aliases map[string]
 func jsContextTarget(root, candidate string) string {
 	paths := []string{candidate}
 	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
-		paths = append(paths, candidate+ext, candidate+"/index"+ext)
+		paths = append(paths, candidate+ext)
 	}
 	if strings.HasSuffix(candidate, ".js") {
 		paths = append(paths, strings.TrimSuffix(candidate, ".js")+".ts", strings.TrimSuffix(candidate, ".js")+".tsx")
+	}
+	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
+		paths = append(paths, candidate+"/index"+ext)
 	}
 	for _, rel := range paths {
 		if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && st.Mode().IsRegular() {

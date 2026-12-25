@@ -123,6 +123,13 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 	if err != nil {
 		return d, err
 	}
+	// Reject a candidate-controlled provider before scanning the temporary
+	// baseline tree, whose path alone cannot reveal candidate ownership.
+	if policy.TypeScriptAST {
+		if _, err := trustedTypeScriptProvider(root); err != nil {
+			return d, err
+		}
+	}
 	top, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return d, err

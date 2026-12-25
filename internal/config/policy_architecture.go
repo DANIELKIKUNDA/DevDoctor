@@ -13,6 +13,7 @@ type ArchitecturePolicy struct {
 	Version             int
 	RequireCoverage     bool
 	PythonRoots         []string
+	TypeScriptAST       bool
 	ReadOnlyPythonPaths []string
 	ContextScope        []string
 	BoundedContexts     map[string]BoundedContext
@@ -53,7 +54,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast"); err != nil {
 		return ArchitecturePolicy{}, err
 	}
 	p := ArchitecturePolicy{Groups: map[string]ArchitectureGroup{}, Rules: map[string]ArchitectureRule{}, Waivers: map[string]ArchitectureWaiver{}}
@@ -68,6 +69,12 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	}
 	if x := m["require_coverage"]; x != nil {
 		p.RequireCoverage, err = expectBool(x, "require_coverage")
+		if err != nil {
+			return p, err
+		}
+	}
+	if x := m["typescript_ast"]; x != nil {
+		p.TypeScriptAST, err = expectBool(x, "typescript_ast")
 		if err != nil {
 			return p, err
 		}

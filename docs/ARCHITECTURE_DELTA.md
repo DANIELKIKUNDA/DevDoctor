@@ -311,3 +311,89 @@ Adding an unclassified context is independently blocked. The probes are
 removed, no existing project source or database is modified, and no
 project modules or queries are executed. Reproducible measured output:
 `scripts/pilots/edusync_context_metrics.json`.
+
+## TypeScript/JavaScript AST and SCPT pilot (lot 9)
+
+The default historical JS/TS import scan remains available for version-1
+policies. For a production gate, enable the parser explicitly:
+
+```yaml
+version: 1
+require_coverage: true
+typescript_ast: true
+groups:
+  domain:
+    paths: ["src/domain/**"]
+  infrastructure:
+    paths: ["src/infrastructure/**"]
+rules:
+  domain:
+    deny: ["infrastructure"]
+    deny_imports: ["node:", "better-sqlite3"]
+```
+
+Set the environment variable `DEVDOCTOR_TYPESCRIPT_MODULE` to the absolute
+path of a **trusted, separately installed TypeScript compiler module**
+(`typescript/lib/typescript.js`) outside the project being scanned. Use a
+reviewed/pinned provider on the CI runner, not candidate-controlled
+node_modules. Trusted Node.js must be on PATH. The scanner strips inherited
+NODE_OPTIONS and NODE_PATH, parses in the external provider directory and
+does not import compiled application code or execute project hooks.
+Provider unavailability, invalid source syntax and incomplete parser output
+fail nonzero; there is no silent regex fallback when enabled.
+
+AST extraction recognizes static imports/reexports (including multiline and
+type-only), import types, import-equals require, literal dynamic imports,
+and literal require calls. Comments and ordinary strings are not imports.
+Independent imports of the same specifier are counted as occurrences.
+Relative and explicitly pinned policy aliases resolve common existing source
+files, including common TS/JS file and index extensions. The import-prefix
+rule now also supports scheme-style prefixes such as `node:`.
+
+The parser is not a complete module resolver or compiler: arbitrary runtime
+expressions, framework loaders, shadowed require, package exports,
+unconfigured aliases and build-time transformations need additional
+checks. Keep the real TypeScript typecheck, lint, tests and runtime gates.
+The existing dedicated TypeScript CI job runs the original compiler
+acceptance fixture and the new AST architecture acceptance fixture.
+The latter rejects two real imports, ignores a comment/string, accepts a
+correction and fails closed on invalid syntax.
+
+### SCPT V2 pilot
+
+Audited separately on the development/v2 snapshot
+`e1a849dae23ff2b389db03e720dc48757d0d509c` (SCPT 2.0.0-alpha.15).
+The illustrative policy is informed by SCPT's own canonical architecture
+and non-negotiable rules (domain independent of frameworks; renderer
+without direct Node/SQLite; inward application dependencies). It declares
+the existing projects and ai contexts. It is not a new owner-approved
+architecture decision for SCPT.
+
+Use a disposable clone and the TypeScript version pinned by SCPT's
+lockfile (5.9.3), installed externally, and run:
+
+```sh
+export DEVDOCTOR_TYPESCRIPT_MODULE=/trusted/node_modules/typescript/lib/typescript.js
+python scripts/pilots/scpt_architecture.py --project /path/to/scpt-copy \
+  --devdoctor /path/to/devdoctor --output /path/to/new-evidence-directory
+```
+
+The script uses a trusted digest of the included
+`scripts/pilots/scpt_architecture_policy.yaml`.
+It analyzes 333 source files, including 151 in the two contexts.
+Four pre-existing static signals are retained: two test files importing
+the in-memory repository (likely deliberate test wiring), and two
+type-only application coupling signals (OpenProjectUseCase imports
+LockManager from main/persistence, and MoteurRenduPort imports the
+Remotion composition type). Neither is proof of a runtime failure.
+Review these dependencies with the SCPT owner rather than modifying the
+project during a DevDoctor test.
+
+Four synthetic files introduce five violations: dynamic domain-to-infra
+import, multiline application-to-infra import, direct Node fs and SQLite
+imports in renderer, and unauthorized ai-to-projects context dependency.
+All five block, the corrected probes yield zero new findings, and
+invalid TypeScript syntax independently blocks. The probes are deleted.
+No tracked SCPT source changed; no SCPT code, installer, render, or full
+project typecheck executed. The synthetic compiler fixture is separate
+from the real SCPT static pilot.
