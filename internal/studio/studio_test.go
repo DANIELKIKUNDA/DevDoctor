@@ -87,6 +87,13 @@ func TestProposalIsRealPolicyAndNoWrite(t *testing.T) {
 	if rep.Violations != 2 {
 		t.Fatalf("expected two blocked findings: %+v", rep)
 	}
+	if e = os.WriteFile(probe, []byte("from urllib import request\nimport aiohttp\nfrom urllib.parse import urlparse\n"), 0600); e != nil {
+		t.Fatal(e)
+	}
+	rep, e = architecture.Check(context.Background(), root, pol)
+	if e != nil || rep.Violations != 2 {
+		t.Fatalf("expected two HTTP imports (but not URL parsing) blocked: %+v %v", rep, e)
+	}
 	if e = os.WriteFile(filepath.Join(root, "src/infra/read_model.py"), []byte("query = 'DELETE FROM students'\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
@@ -219,5 +226,18 @@ func TestServeLifecycle(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("server did not stop")
+	}
+}
+
+func TestStudioProposesHTTPGuardWithAST(t *testing.T) {
+	_, s, p := fixture(t)
+	p.TypeScriptAST = true
+	preview, e := s.Propose(p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	policy, e := config.ParseArchitecturePolicy([]byte(preview.YAML))
+	if e != nil || !policy.TypeScriptAST || !policy.Rules["domain"].DenyTypeScriptHTTP || !contains(policy.Rules["application"].DenyImports, "undici") {
+		t.Fatalf("missing proposed HTTP guard: %+v %v", policy, e)
 	}
 }

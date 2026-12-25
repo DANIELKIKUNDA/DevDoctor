@@ -78,6 +78,19 @@ waivers: {}
   additional Semgrep or project-specific AST check. Genuine SQL belongs in a
   configured adapter; the policy does not prohibit memory for tests or caches.
 
+- `deny_typescript_http: true` on a group requires `typescript_ast: true`.
+  It detects direct calls to the unshadowed global `fetch` and constructions
+  of `XMLHttpRequest`, including literal properties on globalThis/window/self/global.
+  The provider binds each selected source in memory with no modules, libraries,
+  project configuration or program execution; local declarations and port methods
+  named fetch are not treated as global calls. The fingerprint hashes call text;
+  the report never copies the URL or arguments. The check does not trace aliases,
+  dynamic property names, externally declared globals or cross-file data flow.
+  Use `deny_imports` for HTTP libraries and drivers; Python examples include
+  `httpx`, `requests`, `aiohttp`, `urllib.request`, `urllib3`, `http.client`.
+  URL parsing via `urllib.parse` remains allowed. The rule is opt-in and older
+  approved policies remain unchanged. Authorized network adapters may use HTTP.
+
 Always run the check as a required CI command before accepting a change.
 For real persistence, configure independent integration tests against an
 isolated database using a generic DevDoctor check. A passing unit test using

@@ -1,0 +1,38 @@
+version: 1
+require_coverage: true
+typescript_ast: true
+context_scope: ["src/contexts/**"]
+bounded_contexts:
+  projects:
+    paths: ["src/contexts/projects/**"]
+  ai:
+    paths: ["src/contexts/ai/**"]
+groups:
+  domain:
+    paths: ["src/contexts/projects/domain/**"]
+  application:
+    paths: ["src/contexts/projects/application/**", "src/contexts/ai/application/**"]
+  infrastructure:
+    paths: ["src/contexts/projects/infrastructure/**"]
+  main:
+    paths: ["src/main/**"]
+  renderer:
+    paths: ["src/renderer/src/**"]
+  preload:
+    paths: ["src/preload/**"]
+  rendering:
+    paths: ["src/remotion/**"]
+  shared:
+    paths: ["src/shared/**"]
+rules:
+  domain:
+    deny: ["application", "infrastructure", "main", "renderer", "preload", "rendering"]
+    deny_typescript_http: true
+    deny_imports: ["axios", "node-fetch", "undici", "ky", "got", "http", "https", "electron", "react", "react-dom", "remotion", "@remotion", "better-sqlite3", "drizzle-orm", "ffmpeg-static", "execa", "node:", "fs", "path", "child_process"]
+  application:
+    deny: ["infrastructure", "main", "renderer", "preload", "rendering"]
+    deny_typescript_http: true
+    deny_imports: ["axios", "node-fetch", "undici", "ky", "got", "http", "https", "electron", "react", "remotion", "@remotion", "better-sqlite3", "drizzle-orm", "ffmpeg-static", "execa", "node:", "fs", "path", "child_process"]
+  renderer:
+    deny: ["main", "infrastructure", "preload"]
+    deny_imports: ["electron", "better-sqlite3", "drizzle-orm", "ffmpeg-static", "execa", "node:", "fs", "path", "child_process"]

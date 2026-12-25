@@ -48,6 +48,8 @@ func printFrenchReview(w io.Writer, b architecture.RepairBrief) {
 
 func frenchFinding(code string) (string, string) {
 	switch code {
+	case "ARCH_HTTP_FORBIDDEN":
+		return "Appel HTTP direct dans une couche interdite.", "Déplacer l’appel dans un adaptateur réseau derrière un port ; conserver les autorisations, les erreurs et les délais."
 	case "ARCH_SQL_FORBIDDEN":
 		return "Requête SQL dans une couche interdite.", "Déplacer le SQL dans un adaptateur de persistance derrière un port ; conserver les paramètres, les transactions et l'isolation des clients."
 	case "ARCH_IMPORT_FORBIDDEN", "ARCH_DEPENDENCY_FORBIDDEN":

@@ -45,7 +45,7 @@ func findingIdentity(f Finding) (identity, bool) {
 		if f.Import == "" {
 			return identity{}, false
 		}
-	case "ARCH_SQL_FORBIDDEN", "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN":
+	case "ARCH_SQL_FORBIDDEN", "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN", "ARCH_HTTP_FORBIDDEN":
 		if !sha256Hash.MatchString(f.Fingerprint) {
 			return identity{}, false
 		}

@@ -51,6 +51,8 @@ func correction(code string) string {
 	switch code {
 	case "ARCH_DEPENDENCY_FORBIDDEN", "ARCH_IMPORT_FORBIDDEN":
 		return "Depend on an allowed port or domain abstraction; put technical implementation and wiring in the authorized outer layer."
+	case "ARCH_HTTP_FORBIDDEN":
+		return "Move direct HTTP calls into an authorized network adapter behind a port; preserve authorization, errors and timeouts."
 	case "ARCH_SQL_FORBIDDEN":
 		return "Move SQL to a persistence adapter behind a port; preserve parameters, transaction and tenant scope."
 	case "ARCH_AMBIGUOUS_GROUP", "ARCH_AMBIGUOUS_TARGET":

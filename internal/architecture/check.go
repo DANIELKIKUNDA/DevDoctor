@@ -44,9 +44,14 @@ type Report struct {
 }
 
 func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Report, error) {
+	for _, rule := range p.Rules {
+		if rule.DenyTypeScriptHTTP && !p.TypeScriptAST {
+			return Report{}, fmt.Errorf("deny_typescript_http requires typescript_ast: true")
+		}
+	}
 	module := readModule(root)
 	r := Report{Coverage: map[string]int{}}
-	var files, pythonFiles, tsFiles []string
+	var files, pythonFiles, tsFiles, httpFiles []string
 	readOnly := map[string][]string{}
 	readOnlyCoverage := map[string]int{}
 	contextOwners := map[string]string{}
@@ -120,6 +125,9 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			pythonFiles = append(pythonFiles, rel)
 		} else if ext != ".go" && p.TypeScriptAST {
 			tsFiles = append(tsFiles, rel)
+			if p.Rules[groupFor(rel, p.Groups)].DenyTypeScriptHTTP {
+				httpFiles = append(httpFiles, rel)
+			}
 		}
 		return nil
 	})
@@ -139,7 +147,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 	if err != nil {
 		return r, err
 	}
-	tsImports, err := scanTypeScript(ctx, root, tsFiles)
+	tsImports, err := scanTypeScript(ctx, root, tsFiles, httpFiles)
 	if err != nil {
 		return r, err
 	}
@@ -174,9 +182,15 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		} else {
 			var depErr error
-			deps, depErr = sourceDependencies(root, path, rel, module, ext, p.ImportAliases, p.TypeScriptAST, tsImports[rel])
+			deps, depErr = sourceDependencies(root, path, rel, module, ext, p.ImportAliases, p.TypeScriptAST, tsImports[rel].Imports)
 			if depErr != nil {
 				return r, depErr
+			}
+		}
+		if p.Rules[from].DenyTypeScriptHTTP {
+			for _, call := range tsImports[rel].HTTP {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_HTTP_FORBIDDEN", Severity: "error", File: rel, Line: call.Line, From: from, Import: call.API, Fingerprint: call.Fingerprint, Message: "direct global HTTP API forbidden in this layer; use an adapter behind a port"})
 			}
 		}
 		r.CheckedFiles++

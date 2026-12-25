@@ -22,7 +22,14 @@ type jsImport struct {
 }
 type jsResult struct {
 	Imports []jsImport `json:"imports"`
+	HTTP    []jsHTTP   `json:"http"`
 	Error   string     `json:"error"`
+}
+
+type jsHTTP struct {
+	API         string `json:"api"`
+	Line        int    `json:"line"`
+	Fingerprint string `json:"fingerprint"`
 }
 
 func trustedTypeScriptProvider(root string) (string, error) {
@@ -52,7 +59,7 @@ func trustedTypeScriptProvider(root string) (string, error) {
 	return provider, nil
 }
 
-func scanTypeScript(ctx context.Context, root string, files []string) (map[string][]jsImport, error) {
+func scanTypeScript(ctx context.Context, root string, files []string, httpFiles []string) (map[string]jsResult, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
@@ -81,7 +88,10 @@ func scanTypeScript(ctx context.Context, root string, files []string) (map[strin
 		}
 		sources[rel] = data
 	}
-	payload, err := json.Marshal(sources)
+	payload, err := json.Marshal(struct {
+		Sources   map[string][]byte `json:"sources"`
+		HTTPFiles []string          `json:"http_files"`
+	}{sources, httpFiles})
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +117,7 @@ func scanTypeScript(ctx context.Context, root string, files []string) (map[strin
 	if err = json.Unmarshal(out, &parsed); err != nil {
 		return nil, fmt.Errorf("invalid TypeScript parser response")
 	}
-	res := make(map[string][]jsImport, len(files))
+	res := make(map[string]jsResult, len(files))
 	for _, file := range files {
 		r, ok := parsed[file]
 		if !ok {
@@ -116,7 +126,7 @@ func scanTypeScript(ctx context.Context, root string, files []string) (map[strin
 		if r.Error != "" {
 			return nil, fmt.Errorf("%s: %s", file, r.Error)
 		}
-		res[file] = r.Imports
+		res[file] = r
 	}
 	return res, nil
 }

@@ -298,8 +298,20 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 			deny = append(deny, "interfaces")
 		}
 		fmt.Fprintf(&b, "  %s:\n    deny: %s\n", g, yamlList(deny))
+		imports := []string{}
 		if pyCount > 0 {
-			b.WriteString("    deny_imports: [\"sqlalchemy\", \"psycopg\", \"psycopg2\", \"fastapi\", \"requests\", \"httpx\"]\n    deny_python_sql: true\n")
+			imports = append(imports, "sqlalchemy", "psycopg", "psycopg2", "fastapi", "requests", "httpx", "aiohttp", "urllib.request", "urllib3", "http.client")
+			b.WriteString("    deny_python_sql: true\n")
+		}
+		if p.TypeScriptAST {
+			imports = append(imports, "axios", "node-fetch", "undici", "ky", "got", "node:http", "node:https")
+			if pyCount == 0 {
+				imports = append(imports, "http", "https")
+			}
+			b.WriteString("    deny_typescript_http: true\n")
+		}
+		if len(imports) > 0 {
+			fmt.Fprintf(&b, "    deny_imports: %s\n", yamlList(imports))
 		}
 	}
 	yaml := b.String()

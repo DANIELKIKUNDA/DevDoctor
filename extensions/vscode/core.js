@@ -137,6 +137,7 @@ function runReview(p, token, spawnProcess=spawn, timeoutMs=180000) {
 }
 
 const guidance = Object.freeze({
+    ARCH_HTTP_FORBIDDEN:['Appel HTTP direct dans une couche interdite.','Déplacer l’appel dans un adaptateur réseau derrière un port ; conserver les autorisations, les erreurs et les délais.'],
     ARCH_SQL_FORBIDDEN:['Requête SQL dans une couche interdite.','Déplacer le SQL dans un adaptateur derrière un port, en conservant les transactions et l’isolation des clients.'],
     ARCH_IMPORT_FORBIDDEN:['Dépendance technique interdite.','Utiliser un port ou une abstraction autorisée ; déplacer l’implémentation technique dans la couche prévue.'],
     ARCH_DEPENDENCY_FORBIDDEN:['Dépendance interdite entre couches.','Respecter la direction des dépendances et placer l’implémentation dans la couche autorisée.'],

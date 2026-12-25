@@ -50,3 +50,14 @@ func TestReadOnlyPythonPatterns(t *testing.T) {
 		t.Fatalf("%+v %v", p, err)
 	}
 }
+
+func TestTypeScriptHTTPPolicyRequiresAST(t *testing.T) {
+	data := "version: 1\ngroups:\n  domain:\n    paths: [\"src/domain/**\"]\nrules:\n  domain:\n    deny_typescript_http: true\n"
+	if _, err := ParseArchitecturePolicy([]byte(data)); err == nil {
+		t.Fatal("HTTP rule without AST accepted")
+	}
+	p, err := ParseArchitecturePolicy([]byte(data + "typescript_ast: true\n"))
+	if err != nil || !p.Rules["domain"].DenyTypeScriptHTTP {
+		t.Fatalf("%+v %v", p, err)
+	}
+}

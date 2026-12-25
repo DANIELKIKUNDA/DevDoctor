@@ -37,8 +37,12 @@ aucune exécution de commande issue du projet.
 
 La politique interdit les dépendances Domain → Application/Infrastructure/
 Interfaces et Application → Infrastructure/Interfaces ; pour Python, les
-imports techniques SQLAlchemy, psycopg, psycopg2, FastAPI, requests et httpx,
-ainsi que les littéraux SQL connus dans ces deux couches. Les règles ne
+imports techniques SQLAlchemy, psycopg, psycopg2, FastAPI, les clients HTTP
+requests, httpx, aiohttp, urllib.request, urllib3, http.client, ainsi que les
+littéraux SQL connus dans ces deux couches. Lorsque l'AST TypeScript est
+sélectionné, le Studio propose aussi les imports de clients HTTP courants
+et la règle `deny_typescript_http` pour fetch et XMLHttpRequest globaux.
+Les règles ne
 capturent pas toutes les bibliothèques, les accès dynamiques ou les règles
 métier. Les tests de comportement et de persistance restent indispensables.
 

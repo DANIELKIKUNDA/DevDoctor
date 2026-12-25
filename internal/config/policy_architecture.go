@@ -24,10 +24,11 @@ type ArchitecturePolicy struct {
 }
 type ArchitectureGroup struct{ Paths []string }
 type ArchitectureRule struct {
-	Allow         []string
-	Deny          []string
-	DenyImports   []string
-	DenyPythonSQL bool
+	Allow              []string
+	Deny               []string
+	DenyImports        []string
+	DenyPythonSQL      bool
+	DenyTypeScriptHTTP bool
 }
 type ArchitectureWaiver struct {
 	From    string
@@ -181,7 +182,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 			if e != nil {
 				return p, e
 			}
-			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql"); e != nil {
+			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql", "deny_typescript_http"); e != nil {
 				return p, e
 			}
 			var r ArchitectureRule
@@ -212,6 +213,15 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 				r.DenyPythonSQL, e = expectBool(z, path+".deny_python_sql")
 				if e != nil {
 					return p, e
+				}
+			}
+			if z := mm["deny_typescript_http"]; z != nil {
+				r.DenyTypeScriptHTTP, e = expectBool(z, path+".deny_typescript_http")
+				if e != nil {
+					return p, e
+				}
+				if r.DenyTypeScriptHTTP && !p.TypeScriptAST {
+					return p, fmt.Errorf("%s.deny_typescript_http requires typescript_ast: true", path)
 				}
 			}
 			seenTargets := map[string]string{}
