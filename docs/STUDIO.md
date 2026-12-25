@@ -70,3 +70,16 @@ la prévisualisation valide, l'empreinte exacte du YAML téléchargé,
 le refus d'un CQRS incomplet puis son export valide, et l'invalidation du
 téléchargement si la sélection change. Il génère une capture facultative.
 Le test a réussi sous Chromium headless 134, sans erreur JavaScript.
+
+### Pilote d'inventaire EduSync Web
+
+Sur une copie Git isolée d'EduSync main au commit
+`cf47fa76636367d8d513d4fb29b21650b51e7ef5` (25 décembre 2026),
+l'interface a inventorié 1 490 fichiers sources, proposé 100 dossiers sur 196,
+et produit une politique syntaxiquement valide : 492 sources couvertes,
+998 non classées. Ce dernier nombre n'indique pas des violations ; notamment
+les sources frontend, les scripts et les éléments hors des couches proposées
+restent à examiner. La génération a pris environ 350 ms après navigation
+sur le navigateur de test ; ce n'est pas une mesure de l'analyse complète ni
+une mesure sur le PC de Daniel. Le dépôt est resté propre. La proposition
+n'a pas été approuvée ni déployée.

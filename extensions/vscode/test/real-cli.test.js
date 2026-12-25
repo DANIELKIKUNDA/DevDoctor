@@ -1,0 +1,32 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const cp=require('node:child_process');
+const core=require('../core');
+
+test('actual DevDoctor: clean, two violations, clean; no automatic fixes', {skip:!process.env.DEVDOCTOR_TEST_BINARY},async t=>{
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dd-vscode-real-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+    const root=path.join(dir,'project'),policy=path.join(dir,'approved.yaml');
+    for(const p of ['domain','application','infra'])await fs.mkdir(path.join(root,'src',p),{recursive:true});
+    await fs.writeFile(path.join(root,'src/domain/model.py'),'class Student: pass\n');
+    await fs.writeFile(path.join(root,'src/application/service.py'),'def enroll(): pass\n');
+    await fs.writeFile(path.join(root,'src/infra/db.py'),'class Repo: pass\n');
+    const git=(...args)=>cp.execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
+    git('init','-q');git('add','.');git('-c','user.name=Test','-c','user.email=test@example.invalid','-c','commit.gpgsign=false','commit','-qm','baseline');
+    const base=git('rev-parse','HEAD');
+    await fs.writeFile(policy,'version: 1\nrequire_coverage: true\npython_roots: ["src"]\ngroups:\n  domain:\n    paths: ["src/domain/**"]\n  application:\n    paths: ["src/application/**"]\n  infrastructure:\n    paths: ["src/infra/**"]\nrules:\n  application:\n    deny: ["infrastructure"]\n    deny_imports: ["sqlalchemy"]\n    deny_python_sql: true\n');
+    const binary=await fs.realpath(process.env.DEVDOCTOR_TEST_BINARY);
+    const p=await core.validateProfile(root,{binary,binarySha256:await core.fileDigest(binary,100*1024*1024),policy,policySha256:await core.fileDigest(policy,1024*1024),base});
+    assert.equal((await core.runReview(p)).status,'pass');
+    const probe=path.join(root,'src/application/probe.py');
+    const bytes='import sqlalchemy\nquery = "SELECT id FROM students"\n';await fs.writeFile(probe,bytes);
+    const result=await core.runReview(p);
+    assert.equal(result.status,'failed');assert.equal(result.added,2);
+    assert.deepEqual(new Set(result.actions.map(a=>a.code)),new Set(['ARCH_SQL_FORBIDDEN','ARCH_IMPORT_FORBIDDEN']));
+    for(const a of result.actions)assert.equal(await core.safeLocation(p.project,a.file),await fs.realpath(probe));
+    assert.equal(await fs.readFile(probe,'utf8'),bytes);
+    await fs.unlink(probe);assert.equal((await core.runReview(p)).status,'pass');assert.equal(git('status','--short'),'');
+});

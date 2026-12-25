@@ -42,6 +42,10 @@ fi
 printf '%s\n' '== DevDoctor Premium: build =='
 CGO_ENABLED=0 go build -trimpath -o "$BIN" ./cmd/devdoctor
 
+printf '%s\n' '== DevDoctor Premium: optional VS Code extension acceptance =='
+# Node is a test prerequisite here, not a dependency of the DevDoctor binary.
+DEVDOCTOR_TEST_BINARY="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")" node --test extensions/vscode/test/*.test.js
+
 printf '%s\n' '== DevDoctor Premium: self contracts =='
 "$BIN" --format agent-json config validate
 "$BIN" --format agent-json preflight

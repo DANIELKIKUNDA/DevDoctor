@@ -116,3 +116,12 @@ Ouvrez l'adresse locale affichée. Choisissez un modèle, revoyez les dossiers
 et téléchargez la proposition YAML. Aucun fichier du projet n'est modifié.
 Le responsable doit approuver la politique et la référence Git séparément.
 Voir [STUDIO.md](STUDIO.md).
+
+## 6. Extension VS Code (facultative)
+
+Installez le VSIX privé depuis le menu Extensions de VS Code, puis lancez
+« DevDoctor : Configurer les références approuvées » dans la palette
+Ctrl+Maj+P. Une fois les références vérifiées, « DevDoctor : Vérifier
+l'architecture » affiche les nouvelles violations dans Problèmes.
+L'extension ne remplace ni le terminal ni le contrôle de livraison.
+Voir [EXTENSION_VSCODE.md](EXTENSION_VSCODE.md).
