@@ -1,0 +1,134 @@
+# Unified delivery gate (lot 10)
+
+Use one deterministic command to decide whether the current candidate has
+passed its **configured** independent checks:
+
+```sh
+devdoctor --project /path/to/disposable-checkout --format agent-json \
+  gate /trusted/gate.json APPROVED_MANIFEST_SHA256
+```
+
+The trusted manifest is outside the audited checkout. Obtain its SHA-256
+and approved base commit from a reviewed source outside the candidate
+branch. Do not regenerate pins or change check commands to make an AI
+change pass. Keep the DevDoctor binary, runner, external tools, manifest,
+policy, input files, and required CI invocation protected by the owner.
+The command deliberately does not load the candidate's DevDoctor config
+or reuse old check results.
+
+Example manifest (replace placeholders with actual approvals and executable
+paths; put referenced trusted files in the same trusted directory):
+
+```json
+{
+  "version": 1,
+  "base_commit": "FULL_APPROVED_COMMIT_SHA",
+  "architecture_policy": "architecture.yaml",
+  "architecture_sha256": "APPROVED_POLICY_SHA256",
+  "trusted_inputs": [
+    {"path": "gitleaks.toml", "sha256": "APPROVED_CONFIG_SHA256"},
+    {"path": "gitleaks.ignore", "sha256": "APPROVED_IGNORE_SHA256"}
+  ],
+  "checks": [
+    {
+      "id": "secrets",
+      "category": "security",
+      "adapter": "gitleaks",
+      "argv": ["/trusted/bin/gitleaks", "dir", "--config", "/trusted/gitleaks.toml", "--gitleaks-ignore-path", "/trusted/gitleaks.ignore", "--ignore-gitleaks-allow", "--redact=100", "--report-format", "json", "--report-path", "-", "."],
+      "timeout_seconds": 90
+    },
+    {
+      "id": "unit",
+      "category": "quality",
+      "adapter": "generic",
+      "argv": ["python", "-m", "unittest", "discover", "-s", "tests"],
+      "timeout_seconds": 120
+    }
+  ],
+  "persistence": {
+    "version": 1,
+    "schema": "public",
+    "table": "probe_students",
+    "key_column": "id",
+    "value_column": "name",
+    "setup": ["python", "application.py", "setup"],
+    "write": ["python", "application.py", "write"],
+    "read": ["python", "application.py", "read"],
+    "timeout_seconds": 45
+  }
+}
+```
+
+At least one security and one quality check is mandatory. A persistence
+contract (including the optional `read_only` setting) is required for
+PostgreSQL projects; for a project where the PostgreSQL contract does not
+apply, explicitly replace it with `"persistence_not_applicable": "reason"`.
+This is reported as NOT_APPLICABLE, not as a passed database check.
+For SQLite projects such as SCPT, specify the reason and require a real
+SQLite integration test as a quality check. SQLite is not certified by the
+PostgreSQL contract.
+
+Checks run in order: pinned architecture delta; native partial dependency
+inventory and credential-like file-name guard; required external security
+checks; required quality checks; disposable PostgreSQL contract; final
+architecture check. A failed or unavailable earlier required stage blocks
+the following expensive stages. No required failed, timed-out, unknown
+or skipped check is considered successful. The final architecture check
+also catches classified source generated in ignored locations by a check.
+
+Known scanner adapters are Gitleaks, Semgrep and Trivy; they must produce
+their supported JSON arrays on stdout. The gate blocks detected scanner
+findings even if the process returned zero. Malformed, oversized or
+incomplete scanner JSON blocks validation. Generic trusted checks use
+their documented exit-code contract; TypeScript, ESLint, Vitest, Jest,
+Playwright and test adapters also contribute normalized diagnostic codes
+and locations. Set scanner scope, rules, allowlists and severity policy
+explicitly from an approved external source, and pin referenced trusted
+files using `trusted_inputs`. No scanner is downloaded automatically; an
+unavailable executable fails closed. The supply-chain inventory is partial
+and is not a vulnerability scanner.
+
+Every check uses direct argv, a trusted executable outside the candidate,
+an explicit timeout, temporary private artifacts and a narrow environment.
+The compact result reports stage states, diagnostic codes and locations,
+the architecture repair brief, and persistence phases without echoing
+raw logs or secret values. Raw command artifacts are deleted after use;
+use individual DevDoctor tools for detailed troubleshooting in a secure
+workspace. External executables and application test commands remain
+trusted code; this is not a process sandbox or a guarantee that arbitrary
+candidate-controlled tests, scanner configuration or ignored output cannot
+falsify evidence. Keep the approved checks and inputs protected.
+
+The gate hashes HEAD, index and tracked/nonignored file bytes before
+execution, rechecks them and the approved input pins after stages, and
+reruns the architecture policy at the end. A changed source, index or
+trusted input blocks delivery. This detects persistent modifications,
+not adversarial changes that are made and restored between checks.
+Use a stable disposable checkout with no real credentials/data. The
+snapshot is limited to 512 MiB and does not hash ignored build output.
+
+Exit 0: all applicable configured required stages passed; 10: a violation
+or failed check; 14: required evidence unavailable or blocked; 3: invalid
+manifest or pin. This is a commit-candidate check, not a certification of
+production behavior or an automatic merge/deploy.
+
+## Real acceptance fixture
+
+With Go, Python, Git, PostgreSQL server/client tools, and a trusted
+Gitleaks executable installed externally, build DevDoctor and run:
+
+```sh
+python scripts/validate-unified-gate.py --devdoctor /path/to/devdoctor \
+  --gitleaks /trusted/bin/gitleaks --output /path/to/new-evidence-directory
+```
+
+Local execution used Gitleaks 8.24.3 and PostgreSQL 17.12. One command
+passed all applicable stages. Four controlled negative scenarios separately
+blocked architecture, synthetic secret detection, a failing Python unit
+test and an in-memory-only writer. The actual Gitleaks test intentionally
+configured exit code 0 on findings; machine JSON still blocked the gate.
+An altered manifest pin was rejected before checks. Unit tests separately
+cover missing check tools, referenced pin mutation, index/worktree mutation,
+and newly generated ignored architecture source. All data is fictitious
+and all PostgreSQL clusters are disposed. See
+`scripts/pilots/unified_gate_metrics.json`.

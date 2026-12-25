@@ -39,6 +39,7 @@ Commands:
   resume <run-id>   Resume only checks whose previous evidence is not reusable
   diagnose <id>     Show a normalized diagnostic and raw-artifact reference
   check             Analyze Git changes and configured architecture policies
+  gate               Run a pinned unified architecture, security, quality and persistence gate
   architecture delta Compare architecture debt against a pinned Git commit and policy
   architecture repair Generate a compact correction brief from a fresh pinned delta
   inspect           Inventory the repository; 'inspect database' inspects PostgreSQL
