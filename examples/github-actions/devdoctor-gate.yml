@@ -1,0 +1,50 @@
+# TEMPLATE: do not enable unchanged. Have the owner review and pin this
+# workflow outside candidate control; use an isolated ephemeral runner.
+# Provide an independently approved tool bundle, manifest and digest.
+name: DevDoctor delivery gate
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  devdoctor-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Pin actions to reviewed full commit SHAs before enabling.
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+      # Example: a PUBLIC owner-controlled bundle repository with approved
+      # Linux binary, scanners, policy, manifest and dependencies; exact
+      # immutable revision, NOT the branch under review. For private material,
+      # provision it from a protected runner instead; never expose secrets
+      # to candidate tests.
+      - uses: actions/checkout@v4
+        with:
+          repository: OWNER/TRUSTED-GATE
+          ref: REPLACE_WITH_REVIEWED_FULL_COMMIT_SHA
+          path: trusted
+          persist-credentials: false
+      - name: Verify binary and run required gate
+        env:
+          EXPECTED_BINARY_SHA256: REPLACE_WITH_APPROVED_BINARY_SHA256
+          EXPECTED_MANIFEST_SHA256: REPLACE_WITH_APPROVED_MANIFEST_SHA256
+        shell: bash
+        run: |
+          set -euo pipefail
+          trusted="$GITHUB_WORKSPACE/trusted"
+          candidate="$GITHUB_WORKSPACE/candidate"
+          [[ "$EXPECTED_BINARY_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]
+          [[ "$EXPECTED_MANIFEST_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]
+          printf '%s  %s\n' "$EXPECTED_BINARY_SHA256" "$trusted/bin/devdoctor" | sha256sum -c -
+          chmod +x "$trusted/bin/devdoctor"
+          # Install/provision the manifest's exact external tools first,
+          # including AST providers when enabled, in the trusted directory.
+          "$trusted/bin/devdoctor" --project "$candidate" --format agent-json gate \
+            "$trusted/gate.json" "$EXPECTED_MANIFEST_SHA256"

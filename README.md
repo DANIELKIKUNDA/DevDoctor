@@ -53,3 +53,11 @@ Released end-user binaries do not require Go to be installed unless the controll
 All ten V1 implementation phases are represented in the current development tree. Linux local validation is performed before delivery. Native Windows/Linux CI and the final real-project acceptance run remain release gates; DevDoctor does not claim those external proofs until they have actually run.
 
 See `docs/QUICKSTART.md`, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION_V1.md`, `docs/ADAPTERS.md`, `docs/CERTIFICATION.md`, `docs/REPORT_AGENT_SCHEMA_V1.md`, and `docs/TROUBLESHOOTING.md`.
+
+## Windows candidate and adoption
+
+See the [French Windows quick start](docs/DEMARRAGE_WINDOWS.md), [GitHub
+integration template](docs/INTEGRATION_GITHUB.md), and [independent delivery
+gate](docs/UNIFIED_GATE.md). Use local impact-aware feedback during development
+and fresh required checks at delivery. ContextForge is optional, not an
+installation dependency.
