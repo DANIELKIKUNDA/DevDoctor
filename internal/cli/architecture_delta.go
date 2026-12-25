@@ -39,7 +39,17 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	}
 	report, err := architecture.PinnedDelta(ctx, opts.Project, opts.Base, data, args[2])
 	if err != nil {
-		return r.fail(opts, apperr.Wrap(apperr.CodeConfigInvalid, "cli.architecture.delta", "architecture delta could not be verified", err))
+		d := architecture.DeltaDiagnostic(err)
+		failure := apperr.Wrap(apperr.CodeConfigInvalid, "cli.architecture.delta", "architecture delta could not be verified", err)
+		apperr.WithDetail(failure, "stage", d.Stage)
+		apperr.WithDetail(failure, "diagnostic_code", d.Code)
+		reason := d.Code + " (" + d.Stage + "): " + d.Reason
+		if d.File != "" {
+			apperr.WithDetail(failure, "file", d.File)
+			reason += " File: " + d.File
+		}
+		apperr.WithDetail(failure, "reason", reason)
+		return r.fail(opts, failure)
 	}
 	status := "pass"
 	code := ExitOK

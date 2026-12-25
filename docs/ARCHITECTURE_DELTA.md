@@ -397,3 +397,15 @@ invalid TypeScript syntax independently blocks. The probes are deleted.
 No tracked SCPT source changed; no SCPT code, installer, render, or full
 project typecheck executed. The synthetic compiler fixture is separate
 from the real SCPT static pilot.
+
+### Diagnosing a rejected scan
+
+The CLI retains a nonzero configuration exit when verification cannot complete.
+It now includes a fixed diagnostic code and stage (input, Git, baseline
+archive/integrity, baseline analysis, worktree or current analysis) and, where
+safe, the relevant project-relative file. Human output prints the reason;
+agent JSON includes structured details. Raw subprocess output, SQL text,
+credentials and absolute paths remain excluded. On Windows the analyzer
+prefers the working `python` command to a potentially broken `python3`
+application alias, probes the interpreter in isolated mode and fails closed
+if Python cannot analyze the actual source.

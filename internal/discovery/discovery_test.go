@@ -155,3 +155,26 @@ func TestScanDoesNotFollowPackageSymlinkOutsideProject(t *testing.T) {
 		t.Fatalf("external symlink must not be discovered: %+v", r)
 	}
 }
+
+func TestScanPythonBackendWithoutExecutingProject(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "backend/pyproject.toml", "[project]\nname = 'example'\n[tool.pytest.ini_options]\ntestpaths = ['tests']\n")
+	write(t, root, "backend/requirements.lock", "pytest==8.0.0\n")
+	write(t, root, "backend/tests/test_example.py", "raise RuntimeError('must not execute during discovery')\n")
+	write(t, root, ".venv/evil/pytest.ini", "[pytest]\n")
+	r, err := Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, x := range r.Technologies {
+		names[x.Name] = true
+	}
+	if !names["python"] || !names["pytest"] || len(r.PackageRoots) != 1 || len(r.Suggested) != 1 {
+		t.Fatalf("wrong discovery: %+v", r)
+	}
+	c := r.Suggested[0]
+	if c.ID != "backend-pytest" || c.WorkingDir != "backend" || strings.Join(c.Args, " ") != "-m pytest" {
+		t.Fatalf("wrong pytest command: %+v", c)
+	}
+}

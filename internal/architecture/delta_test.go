@@ -137,3 +137,16 @@ func TestPinnedDeltaRejectsSymlinkedCurrentDirectory(t *testing.T) {
 		t.Fatalf("expected symlink rejection: %v", err)
 	}
 }
+
+func TestDeltaDiagnosticDoesNotExposeRawCause(t *testing.T) {
+	err := deltaStage("baseline_analysis", "ARCH_BASE_ANALYSIS_FAILED", "Source analysis failed.", fmt.Errorf("raw password=DO_NOT_EXPOSE"))
+	d := DeltaDiagnostic(err)
+	if strings.Contains(fmt.Sprintf("%+v", d), "DO_NOT_EXPOSE") || d.Stage != "baseline_analysis" || d.Code != "ARCH_BASE_ANALYSIS_FAILED" {
+		t.Fatalf("unsafe or missing diagnostic: %+v", d)
+	}
+	err = deltaStage("baseline_analysis", "fallback", "fallback reason", diagnostic("ARCH_PYTHON_SYNTAX", "Invalid syntax.", "src/bad.py", fmt.Errorf("private raw output")))
+	d = DeltaDiagnostic(err)
+	if d.Stage != "baseline_analysis" || d.Code != "ARCH_PYTHON_SYNTAX" || d.File != "src/bad.py" {
+		t.Fatalf("lost diagnostic: %+v", d)
+	}
+}

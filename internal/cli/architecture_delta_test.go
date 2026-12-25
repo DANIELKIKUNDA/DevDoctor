@@ -91,8 +91,34 @@ rules:
 	if code != ExitConfiguration {
 		t.Fatalf("modified policy exit=%d", code)
 	}
-	_, _, code = runCLI(t, repairArgs)
-	if code != ExitConfiguration {
-		t.Fatalf("modified repair policy exit=%d", code)
+	out, _, code = runCLI(t, repairArgs)
+	if code != ExitConfiguration || !strings.Contains(out, "ARCH_POLICY_DIGEST_MISMATCH") || !strings.Contains(out, "diagnostic_code") {
+		t.Fatalf("modified repair policy exit=%d output=%s", code, out)
+	}
+	if err = os.WriteFile(policyPath, policy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Remove(filepath.Join(root, "src/domain/model.ts")); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command("git", "add", "-A")
+	cmd.Dir = root
+	if b, err = cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v %s", err, b)
+	}
+	cmd = exec.Command("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline-with-empty-group")
+	cmd.Dir = root
+	if b, err = cmd.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v %s", err, b)
+	}
+	cmd = exec.Command("git", "rev-parse", "HEAD")
+	cmd.Dir = root
+	if b, err = cmd.Output(); err != nil {
+		t.Fatal(err)
+	}
+	repairArgs[3] = strings.TrimSpace(string(b))
+	out, _, code = runCLI(t, repairArgs)
+	if code != ExitConfiguration || !strings.Contains(out, "ARCH_EMPTY_COVERAGE") || !strings.Contains(out, "baseline_analysis") {
+		t.Fatalf("baseline structure: %d %s", code, out)
 	}
 }

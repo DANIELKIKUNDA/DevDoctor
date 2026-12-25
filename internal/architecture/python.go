@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -41,12 +42,9 @@ func scanPython(ctx context.Context, root string, paths []string, readOnly map[s
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	interpreter, err := exec.LookPath("python3")
+	interpreter, err := pythonInterpreter(ctx)
 	if err != nil {
-		interpreter, err = exec.LookPath("python")
-	}
-	if err != nil {
-		return nil, fmt.Errorf("Python analysis requires a trusted Python 3 interpreter on PATH")
+		return nil, err
 	}
 	sources := map[string][]byte{}
 	var total int64
@@ -62,7 +60,7 @@ func scanPython(ctx context.Context, root string, paths []string, readOnly map[s
 		}
 		total += info.Size()
 		if total > maxSourceBytes {
-			return nil, fmt.Errorf("Python source batch exceeds 64 MiB; narrow the configured scope")
+			return nil, diagnostic("ARCH_PYTHON_SOURCE_LIMIT", "The classified Python source batch exceeds 64 MiB.", "", fmt.Errorf("Python source batch exceeds 64 MiB; narrow the configured scope"))
 		}
 		b, e := os.ReadFile(path)
 		if e != nil {
@@ -90,22 +88,47 @@ func scanPython(ctx context.Context, root string, paths []string, readOnly map[s
 	cmd.Dir = root
 	output, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("Python AST analysis failed: %w", err)
+		return nil, diagnostic("ARCH_PYTHON_EXEC_FAILED", "The Python AST provider failed or timed out; verify a trusted Python 3 installation.", "", fmt.Errorf("Python AST analysis failed: %w", err))
 	}
 	var result map[string]pythonResult
 	if err = json.Unmarshal(output, &result); err != nil {
-		return nil, fmt.Errorf("invalid Python analysis response: %w", err)
+		return nil, diagnostic("ARCH_PYTHON_RESPONSE_INVALID", "The Python AST provider returned an invalid response.", "", fmt.Errorf("invalid Python analysis response: %w", err))
 	}
 	for _, rel := range paths {
 		item, ok := result[rel]
 		if !ok {
-			return nil, fmt.Errorf("Python analysis omitted %s", rel)
+			return nil, diagnostic("ARCH_PYTHON_SOURCE_OMITTED", "The Python AST provider omitted a classified source file.", rel, fmt.Errorf("Python analysis omitted %s", rel))
 		}
 		if item.Error != "" {
-			return nil, fmt.Errorf("Python syntax analysis failed for %s: %s", rel, item.Error)
+			return nil, diagnostic("ARCH_PYTHON_SYNTAX", "Python syntax analysis failed; inspect this file with the installed Python version.", rel, fmt.Errorf("Python syntax analysis failed for %s: %s", rel, item.Error))
 		}
 	}
 	return result, nil
+}
+
+// A Windows python3 alias may exist even when the usable installation is
+// python.exe. Probe the interpreter with fixed isolated code, never candidate
+// source. Select a working provider before analysis; do not fall back through
+// a different interpreter after an actual source-analysis failure.
+func pythonInterpreter(ctx context.Context) (string, error) {
+	names := []string{"python3", "python"}
+	if runtime.GOOS == "windows" {
+		names = []string{"python", "python3"}
+	}
+	for _, name := range names {
+		p, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		sub, cancel := context.WithTimeout(ctx, 5*time.Second)
+		cmd := exec.CommandContext(sub, p, "-I", "-S", "-c", "import sys, ast; print('devdoctor-python3' if sys.version_info.major == 3 else 'unsupported')")
+		out, err := cmd.Output()
+		cancel()
+		if err == nil && strings.TrimSpace(string(out)) == "devdoctor-python3" {
+			return p, nil
+		}
+	}
+	return "", diagnostic("ARCH_PYTHON_PROVIDER_UNAVAILABLE", "No usable Python 3 interpreter was found on PATH; verify python --version and python3 --version.", "", fmt.Errorf("Python analysis requires a trusted working Python 3 interpreter on PATH"))
 }
 
 func pythonDependencies(root, rel string, roots []string, result pythonResult) []sourceDependency {

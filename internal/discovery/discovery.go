@@ -3,9 +3,11 @@ package discovery
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -69,7 +71,7 @@ func Scan(root string) (Report, error) {
 		}
 		if d.IsDir() {
 			base := strings.ToLower(d.Name())
-			if base == ".git" || base == ".devdoctor-state" || base == "node_modules" || base == "vendor" || base == "dist" || base == "build" || base == "coverage" || base == ".next" || base == ".cache" {
+			if base == ".git" || base == ".devdoctor-state" || base == "node_modules" || base == "vendor" || base == "dist" || base == "build" || base == "coverage" || base == ".next" || base == ".cache" || base == ".venv" || base == "venv" || base == "__pycache__" || base == ".pytest_cache" {
 				return filepath.SkipDir
 			}
 			// Discovery deliberately stays bounded in very deep generated trees.
@@ -82,7 +84,7 @@ func Scan(root string) (Report, error) {
 		low := strings.ToLower(rel)
 		name := strings.ToLower(filepath.Base(rel))
 		dir := filepath.ToSlash(filepath.Dir(rel))
-		if name == "package.json" || name == "go.mod" || name == "pyproject.toml" || name == "cargo.toml" {
+		if name == "package.json" || name == "go.mod" || name == "pyproject.toml" || name == "requirements.txt" || name == "requirements.lock" || name == "pytest.ini" || name == "cargo.toml" {
 			packageRoots = append(packageRoots, normalizeDir(dir))
 		}
 		if name == "dockerfile" || strings.HasPrefix(name, "dockerfile.") || strings.Contains(name, "compose") && (strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
@@ -144,6 +146,36 @@ func Scan(root string) (Report, error) {
 				r.Suggested = append(r.Suggested, scriptCheck(pr, manager, "lint", "eslint", "lint script detected", 20))
 			}
 		}
+	}
+
+	pythonFiles := findNames(idx.files, "pyproject.toml", "requirements.txt", "requirements.lock", "pytest.ini")
+	addTech("python", pythonFiles...)
+	var pytestEvidence []string
+	pythonRoots := map[string]bool{}
+	for _, evidence := range pythonFiles {
+		pythonRoots[normalizeDir(filepath.ToSlash(filepath.Dir(evidence)))] = true
+	}
+	for root := range pythonRoots {
+		ini := joinRel(root, "pytest.ini")
+		project := joinRel(root, "pyproject.toml")
+		evidence := ""
+		if idx.has(ini) {
+			evidence = ini
+		} else if idx.has(project) && hasPytestSection(filepath.Join(abs, filepath.FromSlash(project))) {
+			evidence = project
+		}
+		if evidence != "" {
+			pytestEvidence = append(pytestEvidence, evidence)
+			executable := "python3"
+			if runtime.GOOS == "windows" {
+				executable = "python"
+			}
+			r.Suggested = append(r.Suggested, SuggestedCheck{ID: scopedID(root, "pytest"), Adapter: "generic", Executable: executable, Args: []string{"-m", "pytest"}, WorkingDir: root, Reason: "pytest configuration detected; review test environment before execution", Priority: 25})
+		}
+	}
+	addTech("pytest", pytestEvidence...)
+	if len(pytestEvidence) > 0 {
+		r.Warnings = append(r.Warnings, "Python test suggestions require reviewed dependencies and an isolated test environment; discovery does not execute tests or install packages.")
 	}
 
 	tsconfigs := findSuffix(idx.files, "tsconfig.json")
@@ -321,6 +353,28 @@ func uniqueSorted(in []string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// Recognize explicit pytest configuration without importing project code or
+// interpreting arbitrary TOML values. Limit discovery reads to 1 MiB.
+func hasPytestSection(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	const max = 1 << 20
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil || len(data) > max {
+		return false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.TrimSpace(strings.SplitN(line, "#", 2)[0]) == "[tool.pytest.ini_options]" {
+			return true
+		}
+	}
+	return false
+}
+
 func packageScripts(path string) map[string]string {
 	b, err := os.ReadFile(path)
 	if err != nil {

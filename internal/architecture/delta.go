@@ -101,94 +101,94 @@ func Compare(base, current Report) DeltaReport {
 func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expected string) (DeltaReport, error) {
 	var d DeltaReport
 	if !fullHash.MatchString(base) {
-		return d, fmt.Errorf("base must be a full lowercase Git commit hash")
+		return d, deltaStage("input", "ARCH_BASE_INVALID", "Provide a full lowercase Git commit hash.", nil)
 	}
 	sum := sha256.Sum256(policyData)
 	digest := hex.EncodeToString(sum[:])
 	if !sha256Hash.MatchString(expected) || expected != digest {
-		return d, fmt.Errorf("architecture policy SHA-256 mismatch")
+		return d, deltaStage("input", "ARCH_POLICY_DIGEST_MISMATCH", "The policy SHA-256 does not match the approved digest.", nil)
 	}
 	policy, err := config.ParseArchitecturePolicy(policyData)
 	if err != nil {
-		return d, err
+		return d, deltaStage("policy", "ARCH_POLICY_INVALID", "The approved architecture policy is invalid.", err)
 	}
 	if !policy.RequireCoverage {
-		return d, fmt.Errorf("delta requires require_coverage: true")
+		return d, deltaStage("policy", "ARCH_POLICY_COVERAGE_REQUIRED", "Delta requires require_coverage: true.", nil)
 	}
 	abs, err := filepath.Abs(root)
 	if err != nil {
-		return d, err
+		return d, deltaStage("project", "ARCH_PROJECT_PATH", "Project path is invalid.", err)
 	}
 	root, err = filepath.EvalSymlinks(abs)
 	if err != nil {
-		return d, err
+		return d, deltaStage("project", "ARCH_PROJECT_UNAVAILABLE", "Project path is unavailable.", err)
 	}
 	// Reject a candidate-controlled provider before scanning the temporary
 	// baseline tree, whose path alone cannot reveal candidate ownership.
 	if policy.TypeScriptAST {
 		if _, err := trustedTypeScriptProvider(root); err != nil {
-			return d, err
+			return d, deltaStage("provider", "ARCH_TYPESCRIPT_PROVIDER", "Configure a trusted TypeScript provider outside the project.", err)
 		}
 	}
 	top, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return d, err
+		return d, deltaStage("git", "ARCH_GIT_ROOT_UNAVAILABLE", "Git could not resolve the worktree root.", err)
 	}
 	top, err = filepath.EvalSymlinks(strings.TrimSpace(top))
 	if err != nil {
-		return d, err
+		return d, deltaStage("git", "ARCH_GIT_ROOT_UNAVAILABLE", "Git worktree root is unavailable.", err)
 	}
 	rootInfo, rootErr := os.Stat(root)
 	topInfo, topErr := os.Stat(top)
 	if rootErr != nil || topErr != nil || !os.SameFile(rootInfo, topInfo) {
-		return d, fmt.Errorf("project must be the Git worktree root")
+		return d, deltaStage("git", "ARCH_PROJECT_NOT_GIT_ROOT", "The project must be the Git worktree root.", nil)
 	}
 	head, err := gitOutput(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
-		return d, err
+		return d, deltaStage("git", "ARCH_HEAD_UNAVAILABLE", "Git HEAD is unavailable.", err)
 	}
 	head = strings.TrimSpace(head)
 	kind, err := gitOutput(ctx, root, "cat-file", "-t", base)
 	if err != nil || strings.TrimSpace(kind) != "commit" {
-		return d, fmt.Errorf("approved base commit is unavailable")
+		return d, deltaStage("git", "ARCH_BASE_UNAVAILABLE", "The approved base commit is unavailable in this repository.", nil)
 	}
 	if _, err = gitOutput(ctx, root, "merge-base", "--is-ancestor", base, head); err != nil {
-		return d, fmt.Errorf("approved base must be an ancestor of HEAD (fetch history if shallow)")
+		return d, deltaStage("git", "ARCH_BASE_NOT_ANCESTOR", "The approved base must be an ancestor of HEAD; fetch history if shallow.", nil)
 	}
 	tmp, err := os.MkdirTemp("", "devdoctor-architecture-base-")
 	if err != nil {
-		return d, err
+		return d, deltaStage("baseline_archive", "ARCH_TEMP_UNAVAILABLE", "Cannot create temporary baseline directory.", err)
 	}
 	defer os.RemoveAll(tmp)
 	if err = materializeTree(ctx, root, base, tmp); err != nil {
-		return d, err
+		return d, deltaStage("baseline_archive", "ARCH_BASE_ARCHIVE_FAILED", "Could not materialize the Git baseline; inspect archive support, disk space and path limits.", err)
 	}
 	if err = verifyTree(ctx, root, base, tmp); err != nil {
-		return d, err
+		return d, deltaStage("baseline_integrity", "ARCH_BASE_INTEGRITY_FAILED", "The baseline archive could not be verified against Git source objects.", err)
 	}
 	// The baseline is scanned with the exact same policy as the checkout.
 	prior, err := Check(ctx, tmp, policy)
 	if err != nil {
-		return d, fmt.Errorf("base analysis: %w", err)
+		return d, deltaStage("baseline_analysis", "ARCH_BASE_ANALYSIS_FAILED", "Baseline source analysis could not complete; check the language providers and configured roots.", fmt.Errorf("base analysis: %w", err))
 	}
 	// Unverifiable baseline coverage or structural errors must not be accepted as debt.
 	for _, f := range prior.Findings {
 		if f.Severity == "error" {
 			if _, ok := findingIdentity(f); !ok {
-				return d, fmt.Errorf("base has non-inheritable finding %s (%s)", f.Code, f.File)
+				return d, deltaStage("baseline_analysis", "ARCH_BASE_STRUCTURE", "The baseline contains non-inheritable structural findings.", baselineFinding(f))
 			}
 		}
 	}
 	if err = verifyWorktree(root); err != nil {
-		return d, err
+		return d, deltaStage("worktree", "ARCH_WORKTREE_FAILED", "The current worktree contains an unsupported or unreadable entry.", err)
 	}
 	now, err := Check(ctx, root, policy)
 	if err != nil {
-		return d, fmt.Errorf("current analysis: %w", err)
+		return d, deltaStage("current_analysis", "ARCH_CURRENT_ANALYSIS_FAILED", "Current source analysis failed; check the language providers and configured roots.", fmt.Errorf("current analysis: %w", err))
 	}
 	endHead, err := gitOutput(ctx, root, "rev-parse", "HEAD")
 	if err != nil || strings.TrimSpace(endHead) != head {
-		return d, fmt.Errorf("HEAD changed during scan")
+		return d, deltaStage("git", "ARCH_HEAD_CHANGED", "HEAD changed during scan or became unavailable.", nil)
 	}
 	d = Compare(prior, now)
 	d.CurrentTree = "working-tree"
@@ -252,7 +252,7 @@ func materializeTree(ctx context.Context, root, base, dst string) error {
 		}
 		name := strings.TrimSuffix(h.Name, "/")
 		if !safeTreePath(name) {
-			return fmt.Errorf("unsafe base tree path")
+			return diagnostic("ARCH_BASE_PATH_UNSAFE", "The baseline archive contains an unsafe or unsupported path.", "", fmt.Errorf("unsafe base tree path"))
 		}
 		target := filepath.Join(dst, filepath.FromSlash(name))
 		switch h.Typeflag {
@@ -263,7 +263,7 @@ func materializeTree(ctx context.Context, root, base, dst string) error {
 		case tar.TypeReg, tar.TypeRegA:
 			total += h.Size
 			if h.Size < 0 || total > max {
-				return fmt.Errorf("base archive exceeds 512 MiB")
+				return diagnostic("ARCH_BASE_ARCHIVE_LIMIT", "The baseline archive exceeds the 512 MiB limit.", "", fmt.Errorf("base archive exceeds 512 MiB"))
 			}
 			if e = os.MkdirAll(filepath.Dir(target), 0700); e != nil {
 				return e
@@ -281,7 +281,7 @@ func materializeTree(ctx context.Context, root, base, dst string) error {
 				return closeErr
 			}
 		default:
-			return fmt.Errorf("unsupported base tree entry %s", name)
+			return diagnostic("ARCH_BASE_ENTRY_UNSUPPORTED", "The baseline contains an unsupported entry such as a symbolic link.", name, fmt.Errorf("unsupported base tree entry %s", name))
 		}
 	}
 	// Drain tar padding and ensure Git did not fail.
@@ -310,7 +310,7 @@ func verifyTree(ctx context.Context, root, base, dst string) error {
 			return fmt.Errorf("invalid Git tree entry")
 		}
 		if fields[0] == "160000" {
-			return fmt.Errorf("submodules are not supported by architecture delta: %s", name)
+			return diagnostic("ARCH_BASE_SUBMODULE", "Submodules are not supported by architecture delta.", name, fmt.Errorf("submodules are not supported by architecture delta: %s", name))
 		}
 		// Every source and Go module file may affect static resolution.
 		if !supportedSourceExtension(strings.ToLower(filepath.Ext(name))) && filepath.Base(name) != "go.mod" {
@@ -321,7 +321,7 @@ func verifyTree(ctx context.Context, root, base, dst string) error {
 		}
 		f, e := os.Open(filepath.Join(dst, filepath.FromSlash(name)))
 		if e != nil {
-			return fmt.Errorf("base archive omitted %s", name)
+			return diagnostic("ARCH_BASE_SOURCE_OMITTED", "A Git source file is absent from the baseline archive; check export attributes.", name, fmt.Errorf("base archive omitted %s", name))
 		}
 		info, e := f.Stat()
 		if e != nil {
@@ -344,7 +344,7 @@ func verifyTree(ctx context.Context, root, base, dst string) error {
 			return e
 		}
 		if hex.EncodeToString(h.Sum(nil)) != fields[2] {
-			return fmt.Errorf("base archive rewrote %s", name)
+			return diagnostic("ARCH_BASE_SOURCE_REWRITTEN", "A source file in the baseline archive differs from its Git blob.", name, fmt.Errorf("base archive rewrote %s", name))
 		}
 	}
 	return nil
