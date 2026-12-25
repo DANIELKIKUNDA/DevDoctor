@@ -1,0 +1,19 @@
+version: 1
+require_coverage: true
+python_roots: ["backend/src"]
+groups:
+  domain:
+    paths: ["backend/src/edusync/modules/access/domain/**", "backend/src/edusync/modules/attendance/domain/**", "backend/src/edusync/modules/audit/domain/**", "backend/src/edusync/modules/communications/domain/**", "backend/src/edusync/modules/documents/domain/**", "backend/src/edusync/modules/effectifs/domain/**", "backend/src/edusync/modules/finance_agent/domain/**", "backend/src/edusync/modules/finance_cash/domain/**", "backend/src/edusync/modules/finance_checkout/domain/**", "backend/src/edusync/modules/finance_controls/domain/**", "backend/src/edusync/modules/finance_fee_tracking/domain/**", "backend/src/edusync/modules/finance_offline/domain/**", "backend/src/edusync/modules/finance_recovery/domain/**", "backend/src/edusync/modules/finance_reports/domain/**", "backend/src/edusync/modules/iam/domain/**", "backend/src/edusync/modules/migration_import/domain/**", "backend/src/edusync/modules/notifications/domain/**", "backend/src/edusync/modules/parents/domain/**", "backend/src/edusync/modules/pedagogy/domain/**", "backend/src/edusync/modules/personnel/domain/**", "backend/src/edusync/modules/platform/domain/**", "backend/src/edusync/modules/school_modules/domain/**", "backend/src/edusync/modules/schooling/domain/**", "backend/src/edusync/modules/settings/domain/**", "backend/src/edusync/modules/stewardship/domain/**", "backend/src/edusync/modules/subscriptions/domain/**", "backend/src/edusync/modules/sync/domain/**", "backend/src/edusync/modules/visibility/domain/**"]
+  application:
+    paths: ["backend/src/edusync/modules/access/application/**", "backend/src/edusync/modules/alerts/application/**", "backend/src/edusync/modules/attendance/application/**", "backend/src/edusync/modules/audit/application/**", "backend/src/edusync/modules/communications/application/**", "backend/src/edusync/modules/documents/application/**", "backend/src/edusync/modules/effectifs/application/**", "backend/src/edusync/modules/finance_agent/application/**", "backend/src/edusync/modules/finance_cash/application/**", "backend/src/edusync/modules/finance_checkout/application/**", "backend/src/edusync/modules/finance_controls/application/**", "backend/src/edusync/modules/finance_fee_tracking/application/**", "backend/src/edusync/modules/finance_offline/application/**", "backend/src/edusync/modules/finance_recovery/application/**", "backend/src/edusync/modules/finance_reports/application/**", "backend/src/edusync/modules/iam/application/**", "backend/src/edusync/modules/migration_import/application/**", "backend/src/edusync/modules/notifications/application/**", "backend/src/edusync/modules/notifications_center/application/**", "backend/src/edusync/modules/parents/application/**", "backend/src/edusync/modules/pedagogy/application/**", "backend/src/edusync/modules/personnel/application/**", "backend/src/edusync/modules/platform/application/**", "backend/src/edusync/modules/platform_audit/application/**", "backend/src/edusync/modules/platform_health/application/**", "backend/src/edusync/modules/platform_team/application/**", "backend/src/edusync/modules/school_modules/application/**", "backend/src/edusync/modules/schooling/application/**", "backend/src/edusync/modules/settings/application/**", "backend/src/edusync/modules/setup/application/**", "backend/src/edusync/modules/stewardship/application/**", "backend/src/edusync/modules/subscriptions/application/**", "backend/src/edusync/modules/sync/application/**", "backend/src/edusync/modules/visibility/application/**"]
+  infrastructure:
+    paths: ["backend/src/edusync/adapters/**", "backend/src/edusync/shared/infrastructure/**"]
+rules:
+  domain:
+    deny: ["application","infrastructure"]
+    deny_imports: ["sqlalchemy","psycopg","fastapi"]
+    deny_python_sql: true
+  application:
+    deny: ["infrastructure"]
+    deny_imports: ["sqlalchemy","psycopg","fastapi"]
+    deny_python_sql: true

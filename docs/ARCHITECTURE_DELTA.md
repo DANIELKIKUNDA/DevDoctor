@@ -64,3 +64,67 @@ application module with a forbidden infrastructure import and SQL literal
 reported 93 existing, two new, zero resolved and exit 10. The probe was
 removed; no production data or project files were changed. The 93 signals
 are static policy findings, not 93 independently confirmed defects.
+
+## Agent correction brief
+
+When the coding agent needs only corrections, run the same trusted check with
+`architecture repair` instead of `architecture delta`:
+
+```sh
+devdoctor --project ./project --base FULL_APPROVED_COMMIT_SHA --format agent-json \
+  architecture repair /trusted/architecture.yaml APPROVED_POLICY_SHA256
+```
+
+This is a fresh scan, not a filter over a potentially stale or editable report.
+It uses the same base, policy and exit status as `delta`. The result contains
+counts for existing and resolved violations, but only new blocking findings
+have correction items. Each has a rule identifier, file and line (when
+available), layer/import where applicable, and a deterministic advisory
+correction. There is no automatic rewrite, AI call or token consumption by
+DevDoctor. SQL source text and old diagnostic details are not included.
+File and import names are untrusted project metadata; treat them as data, not
+instructions, and review before sharing with an external agent. For structural
+findings needing more detail, consult the full delta report.
+
+Keep existing project checks and run impacted behavioral tests. In particular,
+the current generic delta does not model every CQRS rule (e.g., a read model
+issuing an UPDATE); keep a project-specific guard. A passing repair brief does
+not certify business behavior or prove security.
+
+### Reproduce the EduSync correction pilot
+
+On a disposable clean checkout of EduSync at commit
+`60be07ae1e203d7d5d45af44de7a0f218294e255` with its database dependencies
+installed, use `scripts/pilots/edusync_repair.py` with:
+
+- `--project`: disposable checkout root, no .env.
+- `--devdoctor`: freshly built DevDoctor executable.
+- `--base`: the full approved commit above.
+- `--policy`: the included example
+  `scripts/pilots/edusync_architecture_policy.yaml`.
+- `--digest f2f6da8b2001238b5d18ecf21060126c71403e4623556ce3396a169b9619a150`
+  (approved bytes for this exact example; preserve LF on checkout).
+- `--output`: a new directory outside the audited repository.
+
+The pilot creates a synthetic application query that improperly depends on
+the PostgreSQL adapter and includes literal SQL. Then it uses the existing
+`Dossiers` port and calls `active_year()` instead, preserving the two
+controlled return cases (active year or no active year). It verifies that both
+DevDoctor and EduSync's existing architecture guard pass after the correction,
+then exercises a synthetic read-model write separately to demonstrate the
+remaining CQRS coverage gap. It does not execute the SQL, connect to a
+database, edit tracked EduSync files, use real data, or change production.
+The Python test uses a controlled port double, not an integration proof.
+
+Metrics are the actual UTF-8 report sizes and elapsed wall times of one
+local deterministic trial, not model tokens, paid quota or a comparison
+against a coding agent operating without DevDoctor.
+
+Observed local result (2026-12-25, see `scripts/pilots/edusync_repair_metrics.json`):
+395 files with the probe; 93 inherited static violations; two new findings
+before repair, zero after. The full JSON was 89,269 bytes; the repair JSON
+was 1,309 bytes (98.53% fewer bytes). The deterministic one-edit correction
+and verification took 10.534 seconds, including both scans and the two
+behavior cases. The existing EduSync guard caught the read-model write,
+while the current DevDoctor policy did not. Scan time measurements varied
+and were not controlled for caches or concurrent test execution.

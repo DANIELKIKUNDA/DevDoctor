@@ -71,11 +71,28 @@ rules:
 	if err = json.Unmarshal([]byte(out), &rep); err != nil || len(rep.Result.New) != 1 {
 		t.Fatalf("%s %v", out, err)
 	}
+	repairArgs := append([]string(nil), args...)
+	repairArgs[len(repairArgs)-3] = "repair"
+	out, stderr, code = runCLI(t, repairArgs)
+	if code != ExitCheckFailed || !strings.Contains(out, "architecture.repair") || !strings.Contains(out, "src/domain/probe.ts") || strings.Contains(out, "src/application/service.ts") {
+		t.Fatalf("repair: %d %s %s", code, out, stderr)
+	}
+	if err = os.Remove(filepath.Join(root, "src/domain/probe.ts")); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, code = runCLI(t, repairArgs)
+	if code != ExitOK || !strings.Contains(out, `"actions":[]`) {
+		t.Fatalf("clean repair: %d %s %s", code, out, stderr)
+	}
 	if err = os.WriteFile(policyPath, append(policy, '\n'), 0600); err != nil {
 		t.Fatal(err)
 	}
 	_, _, code = runCLI(t, args)
 	if code != ExitConfiguration {
 		t.Fatalf("modified policy exit=%d", code)
+	}
+	_, _, code = runCLI(t, repairArgs)
+	if code != ExitConfiguration {
+		t.Fatalf("modified repair policy exit=%d", code)
 	}
 }
