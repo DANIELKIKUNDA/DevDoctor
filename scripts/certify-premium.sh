@@ -6,6 +6,15 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 
+# GitHub checks a pull request out at its synthetic merge commit with detached
+# HEAD. Give only that verified CI snapshot a local branch so the release gate
+# still rejects detached HEAD in ordinary project use. Nothing is pushed.
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] &&
+   ! git symbolic-ref -q HEAD >/dev/null; then
+  test -n "${GITHUB_SHA:-}" && test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+  git switch -c "devdoctor-ci-pr-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:-1}"
+fi
+
 BIN_DIR="${DEVDOCTOR_CERT_BIN_DIR:-bin}"
 BIN="$BIN_DIR/devdoctor-premium-cert"
 mkdir -p "$BIN_DIR"

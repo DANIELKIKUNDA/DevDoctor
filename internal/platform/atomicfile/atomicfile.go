@@ -4,6 +4,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 )
 
 // Write persists data through a same-directory temporary file, fsyncs it, then
@@ -23,6 +25,12 @@ func Write(path string, data []byte, perm fs.FileMode) error {
 		_ = tmp.Close()
 		return err
 	}
+	if perm&0077 == 0 {
+		if err := privatefile.Restrict(name); err != nil {
+			_ = tmp.Close()
+			return err
+		}
+	}
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return err
@@ -36,6 +44,9 @@ func Write(path string, data []byte, perm fs.FileMode) error {
 	}
 	if err := Replace(name, path); err != nil {
 		return err
+	}
+	if perm&0077 == 0 {
+		return privatefile.Verify(path)
 	}
 	return os.Chmod(path, perm)
 }

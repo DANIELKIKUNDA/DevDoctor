@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/domain"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 )
 
 type ProcessExecutor struct{}
@@ -100,21 +101,21 @@ func (p *ProcessExecutor) Execute(parent context.Context, spec Spec) domain.Chec
 	stdoutPath := filepath.Join(spec.ArtifactDir, "stdout.log")
 	stderrPath := filepath.Join(spec.ArtifactDir, "stderr.log")
 	eventsPath := filepath.Join(spec.ArtifactDir, "events.ndjson")
-	stdoutFile, err := os.OpenFile(stdoutPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	stdoutFile, err := privatefile.Open(stdoutPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY)
 	if err != nil {
 		result.ErrorCode = "RUNNER_STDOUT_OPEN"
 		result.ErrorMessage = err.Error()
 		return finish()
 	}
 	defer stdoutFile.Close()
-	stderrFile, err := os.OpenFile(stderrPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	stderrFile, err := privatefile.Open(stderrPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY)
 	if err != nil {
 		result.ErrorCode = "RUNNER_STDERR_OPEN"
 		result.ErrorMessage = err.Error()
 		return finish()
 	}
 	defer stderrFile.Close()
-	eventsFile, err := os.OpenFile(eventsPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	eventsFile, err := privatefile.Open(eventsPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY)
 	if err != nil {
 		result.ErrorCode = "RUNNER_EVENTS_OPEN"
 		result.ErrorMessage = err.Error()

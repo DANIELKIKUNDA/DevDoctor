@@ -34,7 +34,11 @@ func shellSpec(t *testing.T, script string) Spec {
 	return s
 }
 func TestProcessSuccessAndSeparatedStreams(t *testing.T) {
-	s := shellSpec(t, "echo alpha; echo beta 1>&2")
+	script := "echo alpha; echo beta 1>&2"
+	if runtime.GOOS == "windows" {
+		script = "echo alpha & echo beta 1>&2"
+	}
+	s := shellSpec(t, script)
 	r := New().Execute(context.Background(), s)
 	if r.Status != domain.CheckPass {
 		t.Fatalf("%+v", r)
@@ -104,7 +108,11 @@ func TestCancellation(t *testing.T) {
 	}
 }
 func TestEventJournalExists(t *testing.T) {
-	s := shellSpec(t, "echo one; echo two 1>&2")
+	script := "echo one; echo two 1>&2"
+	if runtime.GOOS == "windows" {
+		script = "echo one & echo two 1>&2"
+	}
+	s := shellSpec(t, script)
 	r := New().Execute(context.Background(), s)
 	b, err := os.ReadFile(r.EventsPath)
 	if err != nil {
