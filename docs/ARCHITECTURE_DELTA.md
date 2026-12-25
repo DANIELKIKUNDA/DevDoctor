@@ -234,3 +234,80 @@ Observed: 394 baseline files, three read models, 93 inherited static
 signals; with the fourth (synthetic) model DevDoctor found two new ORM
 violations, while EduSync's existing guard passed. Corrected SELECT
 reported zero new violations. See `scripts/pilots/edusync_orm_metrics.json`.
+
+## DDD bounded context contracts (lot 8)
+
+Technical layers and business ownership are separate dimensions. Declare
+the scope and directional context contracts independently of `groups`:
+
+```yaml
+version: 1
+require_coverage: true
+python_roots: ["src"]
+context_scope: ["src/modules/**"]
+bounded_contexts:
+  orders:
+    paths: ["src/modules/orders/**"]
+    allow: ["billing"]
+  billing:
+    paths: ["src/modules/billing/**"]
+    public_paths: ["src/modules/billing/contract.py"]
+```
+
+A file in scope must have exactly one owner. Context-only source files
+(e.g. ports not classified in a technical group) are analyzed as well.
+Every context, scope pattern and declared public pattern must have
+analyzed source coverage. Relative slash-separated patterns support exact
+paths, single-segment globs, and a trailing literal directory `/**`. A
+context can access its own files; a cross-context import is permitted only
+when the source's `allow` explicitly names the target and the target file
+matches its `public_paths`. Edges are directional, default-deny, and cannot
+be waived by a technical-layer exemption. Imports outside the declared
+context scope are not subject to this rule (e.g. shared services or the
+composition root); technical-layer rules still apply.
+
+`ARCH_CONTEXT_EDGE_FORBIDDEN` identifies an unapproved peer dependency;
+`ARCH_CONTEXT_PRIVATE_IMPORT` identifies bypassing the public contract of
+an approved peer. Both are occurrence-sensitive findings in the pinned
+delta and targeted repair brief. Structural coverage/ownership failures
+are never inherited. The full report includes `context_coverage` and
+`context_checked_files`; the repair brief includes the file count and
+only new actionable findings.
+
+The check uses the existing static import analysis for Python, JavaScript/
+TypeScript and Go. TypeScript relative/explicit alias imports additionally
+resolve common source files and index modules for context public-path
+matching. For Go, declare public **package directories** using `/**`,
+not a single source file, because the import targets a package. This is
+not a full language resolver or proof of all DDD invariants. Dynamic imports,
+unconfigured aliases, reexports through libraries outside scope, and
+non-import communication are not comprehensively verified; keep compiler,
+runtime and project-specific contract tests as required gates.
+
+### EduSync provisional boundary pilot
+
+`scripts/pilots/edusync_context_policy.yaml` is an **illustrative strict
+policy**, not an approved business context map for EduSync. It overlays
+the previous layer/CQRS policy with ownership of 34 directories/entry
+contexts; the only example peer allowance is finance_cash -> schooling
+through one designated port. The real product owner must review intended
+context contracts before enforcing this policy. Its pre-existing signals
+are candidates for review, not confirmed defects.
+
+On a disposable clean checkout at `60be07ae1e203d7d5d45af44de7a0f218294e255`:
+
+```sh
+python scripts/pilots/edusync_context.py --project /path/to/edusync-copy \
+  --devdoctor /path/to/devdoctor --output /path/to/new-evidence-directory
+```
+
+The script pins the included policy bytes, scans 551 total source files,
+412 with declared context ownership, and reports 312 inherited signals
+under the provisional policy. An injected finance_cash module importing
+private schooling internals and an unauthorized personnel peer yields
+exactly two new findings and exit 10. Replacing the probe with an import
+of the approved schooling port yields zero new violations and exit 0.
+Adding an unclassified context is independently blocked. The probes are
+removed, no existing project source or database is modified, and no
+project modules or queries are executed. Reproducible measured output:
+`scripts/pilots/edusync_context_metrics.json`.

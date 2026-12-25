@@ -33,6 +33,8 @@ type Finding struct {
 }
 type Report struct {
 	Findings             []Finding      `json:"findings"`
+	ContextCheckedFiles  int            `json:"context_checked_files,omitempty"`
+	ContextCoverage      map[string]int `json:"context_coverage,omitempty"`
 	ReadOnlyCheckedFiles int            `json:"read_only_checked_files,omitempty"`
 	CheckedFiles         int            `json:"checked_files"`
 	Coverage             map[string]int `json:"coverage"`
@@ -47,6 +49,12 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 	var files, pythonFiles []string
 	readOnly := map[string][]string{}
 	readOnlyCoverage := map[string]int{}
+	contextOwners := map[string]string{}
+	contextPublicCoverage := map[string]map[string]int{}
+	scopeCoverage := map[string]int{}
+	if len(p.BoundedContexts) > 0 {
+		r.ContextCoverage = map[string]int{}
+	}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -65,6 +73,23 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		fromGroups := groupsFor(rel, p.Groups)
+		contexts := contextsFor(rel, p.BoundedContexts)
+		inScope := matchAny(rel, p.ContextScope)
+		if inScope || len(contexts) > 0 {
+			if !inScope || len(contexts) != 1 {
+				code := "ARCH_CONTEXT_UNCLASSIFIED"
+				if len(contexts) > 1 {
+					code = "ARCH_CONTEXT_AMBIGUOUS"
+				}
+				if !inScope {
+					code = "ARCH_CONTEXT_OUTSIDE_SCOPE"
+				}
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: code, Severity: "error", File: rel, From: strings.Join(contexts, ","), Message: "each context source must be inside the declared scope and have exactly one owner"})
+				return nil
+			}
+			contextOwners[rel] = contexts[0]
+		}
 		if ext == ".py" {
 			for _, pattern := range p.ReadOnlyPythonPaths {
 				if match, _ := pathmatch.Match(pattern, rel); match {
@@ -77,7 +102,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_UNCLASSIFIED", Severity: "error", File: rel, Message: "read-only Python source must belong to one architecture group"})
 			return nil
 		}
-		if len(fromGroups) == 0 {
+		if len(fromGroups) == 0 && contextOwners[rel] == "" {
 			return nil
 		}
 		if len(fromGroups) > 1 {
@@ -113,7 +138,8 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		return r, err
 	}
 	for _, rel := range files {
-		from := groupsFor(rel, p.Groups)[0]
+		from := groupFor(rel, p.Groups)
+		contextID := contextOwners[rel]
 		path := filepath.Join(root, filepath.FromSlash(rel))
 		ext := strings.ToLower(filepath.Ext(rel))
 		var deps []sourceDependency
@@ -142,14 +168,40 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		} else {
 			var depErr error
-			deps, depErr = sourceDependencies(path, rel, module, ext, p.ImportAliases)
+			deps, depErr = sourceDependencies(root, path, rel, module, ext, p.ImportAliases)
 			if depErr != nil {
 				return r, depErr
 			}
 		}
 		r.CheckedFiles++
-		r.Coverage[from]++
+		if from != "" {
+			r.Coverage[from]++
+		}
+		if contextID != "" {
+			r.ContextCheckedFiles++
+			r.ContextCoverage[contextID]++
+			for _, pattern := range p.ContextScope {
+				if boundaryMatch(rel, pattern) {
+					scopeCoverage[pattern]++
+				}
+			}
+			if contextPublicCoverage[contextID] == nil {
+				contextPublicCoverage[contextID] = map[string]int{}
+			}
+			for _, pattern := range p.BoundedContexts[contextID].PublicPaths {
+				if boundaryMatch(rel, pattern) {
+					contextPublicCoverage[contextID][pattern]++
+				}
+			}
+		}
 		for _, dep := range deps {
+			if finding := contextDependency(contextID, rel, dep, p); finding != nil {
+				r.Violations++
+				r.Findings = append(r.Findings, *finding)
+			}
+			if from == "" {
+				continue
+			}
 			for _, prefix := range p.Rules[from].DenyImports {
 				if dep.Import == prefix || strings.HasPrefix(dep.Import, prefix+".") || strings.HasPrefix(dep.Import, prefix+"/") {
 					r.Violations++
@@ -203,6 +255,29 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_EMPTY_COVERAGE", Severity: "error", File: pattern, Message: "read-only Python path matched no analyzed files"})
 		}
 	}
+	ids := make([]string, 0, len(p.BoundedContexts))
+	for id := range p.BoundedContexts {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, pattern := range p.ContextScope {
+		if scopeCoverage[pattern] == 0 {
+			r.Violations++
+			r.Findings = append(r.Findings, Finding{Code: "ARCH_CONTEXT_EMPTY_COVERAGE", Severity: "error", File: pattern, Message: "context scope analyzed no files"})
+		}
+	}
+	for _, id := range ids {
+		if r.ContextCoverage[id] == 0 {
+			r.Violations++
+			r.Findings = append(r.Findings, Finding{Code: "ARCH_CONTEXT_EMPTY_COVERAGE", Severity: "error", From: id, Message: "bounded context analyzed no files"})
+		}
+		for _, pattern := range p.BoundedContexts[id].PublicPaths {
+			if contextPublicCoverage[id][pattern] == 0 {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_CONTEXT_PUBLIC_EMPTY", Severity: "error", File: pattern, From: id, Message: "declared public interface has no owned analyzed source"})
+			}
+		}
+	}
 	r.Cycles = detectGoCycles(ctx, root)
 	for _, c := range r.Cycles {
 		r.Violations++
@@ -212,9 +287,10 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 }
 
 type sourceDependency struct {
-	Import    string
-	TargetRel string
-	Line      int
+	Import        string
+	TargetRel     string
+	ContextTarget string
+	Line          int
 }
 
 var (
@@ -231,7 +307,7 @@ func supportedSourceExtension(ext string) bool {
 	}
 }
 
-func sourceDependencies(path, rel, module, ext string, aliases map[string]string) ([]sourceDependency, error) {
+func sourceDependencies(root, path, rel, module, ext string, aliases map[string]string) ([]sourceDependency, error) {
 	if ext == ".go" {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
@@ -260,6 +336,7 @@ func sourceDependencies(path, rel, module, ext string, aliases map[string]string
 	var out []sourceDependency
 	add := func(spec string, line int) {
 		target := ""
+		contextTarget := ""
 		if strings.HasPrefix(spec, ".") {
 			target = filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(rel)), filepath.FromSlash(spec))))
 		} else {
@@ -277,6 +354,7 @@ func sourceDependencies(path, rel, module, ext string, aliases map[string]string
 			if strings.HasPrefix(target, "../") || target == ".." || filepath.IsAbs(target) {
 				target = ""
 			} else {
+				contextTarget = jsContextTarget(root, target)
 				target += "/placeholder.ts"
 			}
 		}
@@ -285,7 +363,7 @@ func sourceDependencies(path, rel, module, ext string, aliases map[string]string
 			return
 		}
 		seen[key] = true
-		out = append(out, sourceDependency{Import: spec, TargetRel: target, Line: line})
+		out = append(out, sourceDependency{Import: spec, TargetRel: target, ContextTarget: contextTarget, Line: line})
 	}
 	text := string(b)
 	for _, re := range []*regexp.Regexp{jsImportFrom, jsRequire} {
@@ -296,6 +374,22 @@ func sourceDependencies(path, rel, module, ext string, aliases map[string]string
 		}
 	}
 	return out, nil
+}
+
+func jsContextTarget(root, candidate string) string {
+	paths := []string{candidate}
+	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
+		paths = append(paths, candidate+ext, candidate+"/index"+ext)
+	}
+	if strings.HasSuffix(candidate, ".js") {
+		paths = append(paths, strings.TrimSuffix(candidate, ".js")+".ts", strings.TrimSuffix(candidate, ".js")+".tsx")
+	}
+	for _, rel := range paths {
+		if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && st.Mode().IsRegular() {
+			return rel
+		}
+	}
+	return candidate + "/placeholder.ts"
 }
 
 func readModule(root string) string {

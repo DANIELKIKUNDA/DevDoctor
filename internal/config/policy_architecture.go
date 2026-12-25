@@ -14,6 +14,8 @@ type ArchitecturePolicy struct {
 	RequireCoverage     bool
 	PythonRoots         []string
 	ReadOnlyPythonPaths []string
+	ContextScope        []string
+	BoundedContexts     map[string]BoundedContext
 	ImportAliases       map[string]string
 	Groups              map[string]ArchitectureGroup
 	Rules               map[string]ArchitectureRule
@@ -51,7 +53,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts"); err != nil {
 		return ArchitecturePolicy{}, err
 	}
 	p := ArchitecturePolicy{Groups: map[string]ArchitectureGroup{}, Rules: map[string]ArchitectureRule{}, Waivers: map[string]ArchitectureWaiver{}}
@@ -261,7 +263,10 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 			p.Waivers[id] = w
 		}
 	}
-	if p.RequireCoverage && len(p.Groups) == 0 {
+	if err = parseBoundedContexts(m, &p); err != nil {
+		return p, err
+	}
+	if p.RequireCoverage && len(p.Groups) == 0 && len(p.BoundedContexts) == 0 {
 		return p, fmt.Errorf("require_coverage needs at least one configured group")
 	}
 	for from, r := range p.Rules {

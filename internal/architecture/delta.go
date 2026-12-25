@@ -41,7 +41,7 @@ type identity struct{ code, file, from, to, spec, message, fingerprint string }
 
 func findingIdentity(f Finding) (identity, bool) {
 	switch f.Code {
-	case "ARCH_DEPENDENCY_FORBIDDEN", "ARCH_IMPORT_FORBIDDEN":
+	case "ARCH_DEPENDENCY_FORBIDDEN", "ARCH_IMPORT_FORBIDDEN", "ARCH_CONTEXT_EDGE_FORBIDDEN", "ARCH_CONTEXT_PRIVATE_IMPORT":
 		if f.Import == "" {
 			return identity{}, false
 		}
