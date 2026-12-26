@@ -61,6 +61,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 	if len(p.BoundedContexts) > 0 {
 		r.ContextCoverage = map[string]int{}
 	}
+	finishInventory := stopTiming(ctx, "inventory")
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -172,6 +173,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		}
 		return nil
 	})
+	finishInventory()
 	if err != nil {
 		return r, err
 	}
@@ -184,14 +186,20 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		}
 	}
+	finishPython := stopTiming(ctx, "python")
 	py, err := scanPython(ctx, root, pythonFiles, readOnly)
+	finishPython()
 	if err != nil {
 		return r, err
 	}
+	finishTS := stopTiming(ctx, "typescript")
 	tsImports, err := scanTypeScript(ctx, root, tsFiles, httpFiles)
+	finishTS()
 	if err != nil {
 		return r, err
 	}
+	finishRules := stopTiming(ctx, "resolution_and_rules")
+	defer finishRules()
 	for _, rel := range files {
 		from := classify.groupFor(rel)
 		contextID := contextOwners[rel]
@@ -609,6 +617,7 @@ func detectGoCycles(ctx context.Context, root string) []string {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	countTiming(ctx, "go_list_attempts")
 	cmd := exec.CommandContext(cctx, "go", "list", "./...")
 	cmd.Dir = root
 	b, e := cmd.CombinedOutput()

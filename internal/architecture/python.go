@@ -83,6 +83,7 @@ func scanPython(ctx context.Context, root string, paths []string, readOnly map[s
 	}
 	deadline, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+	countTiming(ctx, "python_ast_attempts")
 	cmd := exec.CommandContext(deadline, interpreter, "-I", "-S", "-c", pythonAST)
 	cmd.Stdin = bytes.NewReader(payload)
 	cmd.Dir = root
@@ -121,6 +122,7 @@ func pythonInterpreter(ctx context.Context) (string, error) {
 			continue
 		}
 		sub, cancel := context.WithTimeout(ctx, 5*time.Second)
+		countTiming(ctx, "python_probe_attempts")
 		cmd := exec.CommandContext(sub, p, "-I", "-S", "-c", "import sys, ast; print('devdoctor-python3' if sys.version_info.major == 3 else 'unsupported')")
 		out, err := cmd.Output()
 		cancel()

@@ -141,21 +141,26 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 			return d, deltaStage("provider", "ARCH_TYPESCRIPT_PROVIDER", "Configure a trusted TypeScript provider outside the project.", err)
 		}
 	}
+	finishReference := stopTiming(ctx, "git_reference")
 	head, err := validateReference(ctx, root, base)
+	finishReference()
 	if err != nil {
 		return d, err
 	}
+	finishPreparation := stopTiming(ctx, "baseline_preparation")
 	tmp, err := os.MkdirTemp("", "devdoctor-architecture-base-")
 	if err != nil {
+		finishPreparation()
 		return d, deltaStage("baseline_archive", "ARCH_TEMP_UNAVAILABLE", "Cannot create temporary baseline directory.", err)
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { finishCleanup := stopTiming(ctx, "cleanup"); _ = os.RemoveAll(tmp); finishCleanup() }()
 	verified, err := materializeVerifiedBaseline(ctx, root, base, tmp)
+	finishPreparation()
 	if err != nil {
 		return d, deltaStage("baseline_integrity", "ARCH_BASE_INTEGRITY_FAILED", "The approved Git baseline could not be materialized and verified against its source objects.", err)
 	}
 	// The baseline is scanned with the exact same policy as the checkout.
-	prior, err := Check(ctx, tmp, policy)
+	prior, err := Check(timingScope(ctx, "baseline"), tmp, policy)
 	if err != nil {
 		return d, deltaStage("baseline_analysis", "ARCH_BASE_ANALYSIS_FAILED", "Baseline source analysis could not complete; check the language providers and configured roots.", fmt.Errorf("base analysis: %w", err))
 	}
@@ -167,17 +172,24 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 			}
 		}
 	}
-	if err = verifyWorktree(root); err != nil {
+	finishWorktree := stopTiming(ctx, "worktree_validation")
+	err = verifyWorktree(root)
+	finishWorktree()
+	if err != nil {
 		return d, deltaStage("worktree", "ARCH_WORKTREE_FAILED", "The current worktree contains an unsupported or unreadable entry.", err)
 	}
-	now, err := Check(ctx, root, policy)
+	now, err := Check(timingScope(ctx, "current"), root, policy)
 	if err != nil {
 		return d, deltaStage("current_analysis", "ARCH_CURRENT_ANALYSIS_FAILED", "Current source analysis failed; check the language providers and configured roots.", fmt.Errorf("current analysis: %w", err))
 	}
+	finishEndGit := stopTiming(ctx, "git_end_head")
 	endHead, err := gitOutput(ctx, root, "rev-parse", "HEAD")
+	finishEndGit()
 	if err != nil || strings.TrimSpace(endHead) != head {
 		return d, deltaStage("git", "ARCH_HEAD_CHANGED", "HEAD changed during scan or became unavailable.", nil)
 	}
+	finishCompare := stopTiming(ctx, "comparison")
+	defer finishCompare()
 	d = Compare(prior, now)
 	d.CurrentTree = "working-tree"
 	d.Base, d.Head, d.PolicySHA256 = base, head, digest
@@ -330,6 +342,7 @@ func validateReference(ctx context.Context, root, base string) (string, error) {
 }
 
 func gitCommand(ctx context.Context, root string, args ...string) *exec.Cmd {
+	countTiming(ctx, "git_commands_prepared")
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = root
 	// Do not let replace refs or repository-selection environment redirect the base.
@@ -510,6 +523,7 @@ func materializeProjectedTree(ctx context.Context, root, dst string, entries []b
 			if err := os.Mkdir(target, 0700); err != nil {
 				return nil, err
 			}
+			countTiming(ctx, "baseline_directories_created")
 			continue
 		}
 		if SourceLanguage(entry.name) != "" || filepath.Base(entry.name) == "go.mod" || filepath.Base(entry.name) == "go.sum" {
@@ -523,6 +537,7 @@ func materializeProjectedTree(ctx context.Context, root, dst string, entries []b
 		if err != nil {
 			return nil, err
 		}
+		countTiming(ctx, "baseline_files_created")
 		if err = f.Close(); err != nil {
 			return nil, err
 		}
@@ -558,6 +573,8 @@ func materializeProjectedTree(ctx context.Context, root, dst string, entries []b
 		if e != nil {
 			return nil, e
 		}
+		countTiming(ctx, "baseline_files_created")
+		countTiming(ctx, "baseline_source_files_created")
 		digest, e := readVerifiedBlob(reader, f, entry)
 		closeErr := f.Close()
 		if e != nil {
@@ -669,6 +686,7 @@ func materializeTree(ctx context.Context, root, base, dst string) error {
 			if e != nil {
 				return e
 			}
+			countTiming(ctx, "baseline_files_created")
 			_, copyErr := io.CopyN(f, tr, h.Size)
 			closeErr := f.Close()
 			if copyErr != nil {

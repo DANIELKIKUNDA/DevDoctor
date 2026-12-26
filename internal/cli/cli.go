@@ -47,6 +47,7 @@ type globalOptions struct {
 	ProjectExplicit bool
 	Profile         string
 	Base            string
+	Timings         bool
 	Scope           string
 	Format          string
 	ReportKind      string
@@ -75,6 +76,9 @@ func (r *Runner) Run(args []string) int {
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli", "a command is required; use --help for usage"))
 	}
 
+	if opts.Timings && commandArgs[0] != "architecture" {
+		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli", "--timings is available for architecture delta, repair or review"))
+	}
 	switch commandArgs[0] {
 	case "help":
 		printRootHelp(r.deps.Stdout)
@@ -961,6 +965,10 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 		if arg == "--" {
 			remaining = append(remaining, args[i+1:]...)
 			break
+		}
+		if arg == "--timings" {
+			opts.Timings = true
+			continue
 		}
 		if arg == "--help" || arg == "-h" {
 			opts.Help = true

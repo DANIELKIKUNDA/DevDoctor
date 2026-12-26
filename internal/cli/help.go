@@ -57,6 +57,7 @@ Commands:
 Global options:
   --project <path>          Project root (default: current directory)
   --profile <name>          Execution profile override
+  --timings                Emit architecture phase durations as JSON on stderr
   --format <format>         human | agent-json (json is accepted as an alias)
   --base <git-ref>          Baseline for change analysis
   --scope <patterns>        Comma-separated path patterns for declared scope

@@ -15,6 +15,9 @@ import (
 
 func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	if len(args) > 0 && args[0] == "self-test" {
+		if opts.Timings {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.architecture.self-test", "--timings only applies to pinned architecture comparisons"))
+		}
 		if opts.Help {
 			fmt.Fprintln(r.deps.Stdout, "devdoctor architecture self-test : fixtures temporaires intégrées, aucun projet modifié")
 			return ExitOK
@@ -94,7 +97,7 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	}
 	if opts.Help {
 		fmt.Fprintln(r.deps.Stdout, "Usage: devdoctor --project PATH --base FULL_COMMIT_SHA [--format agent-json] architecture {delta|repair|review} TRUSTED_POLICY_YAML POLICY_SHA256")
-		fmt.Fprintln(r.deps.Stdout, "Compare full scans using the pinned policy; repair emits only new actionable findings.")
+		fmt.Fprintln(r.deps.Stdout, "Compare full scans using the pinned policy; repair emits only new actionable findings. Use --timings for a separate JSON timing report on stderr.")
 		return ExitOK
 	}
 	if len(args) != 3 || (args[0] != "delta" && args[0] != "repair") || opts.Base == "" || opts.Scope != "" || opts.Profile != "" {
@@ -116,6 +119,14 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	ctx := r.deps.Context
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if opts.Timings {
+		var timings *architecture.ScanTimings
+		ctx, timings = architecture.WithScanTimings(ctx)
+		defer func() {
+			timings.Finish()
+			_ = json.NewEncoder(r.deps.Stderr).Encode(timings)
+		}()
 	}
 	report, err := architecture.PinnedDelta(ctx, opts.Project, opts.Base, data, args[2])
 	if err != nil {

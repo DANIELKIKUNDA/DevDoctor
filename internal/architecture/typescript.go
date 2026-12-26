@@ -97,6 +97,7 @@ func scanTypeScript(ctx context.Context, root string, files []string, httpFiles 
 	}
 	sub, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+	countTiming(ctx, "typescript_ast_attempts")
 	cmd := exec.CommandContext(sub, node, "-e", typescriptAST, provider)
 	cmd.Dir = filepath.Dir(provider)
 	// In particular, never inherit NODE_OPTIONS/NODE_PATH, which could preload project code.
