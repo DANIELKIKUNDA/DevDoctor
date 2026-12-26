@@ -1,3 +1,4 @@
+const {waitText,waitEnabled,waitClass}=require('./studio-browser-wait.cjs');
 const assert=require('node:assert/strict');
 const {chromium}=require(process.env.DEVDOCTOR_PLAYWRIGHT_MODULE||'playwright-core');
 (async()=>{
@@ -13,15 +14,15 @@ const {chromium}=require(process.env.DEVDOCTOR_PLAYWRIGHT_MODULE||'playwright-co
   await page.locator('#legacy-digest').fill('0'.repeat(64));
   await page.locator('#legacy-confirm').check();
   await page.locator('#legacy-open').click();
-  await page.waitForFunction(()=>document.getElementById('legacy-feedback').textContent.includes('ne correspondent pas'));
+  await waitText(page,'legacy-feedback','ne correspondent pas');
   await page.locator('#legacy-digest').fill(digest);
   assert.equal(await page.locator('#legacy-confirm').isChecked(),false);
   await page.locator('#legacy-confirm').check();
   await page.locator('#legacy-open').click();
-  await page.waitForFunction(()=>document.getElementById('legacy-feedback').textContent.includes('annulée'));
+  await waitText(page,'legacy-feedback','annulée');
   await page.locator('#legacy-open').click();
   await page.locator('#home-panel').waitFor({state:'visible'});
-  await page.waitForFunction(()=>!document.getElementById('review-run').disabled);
+  await waitEnabled(page,'review-run');
   assert.equal(await page.locator('#review-base').textContent(),commit);
   const command=await page.locator('#agent-command-text').inputValue();
   assert.match(command,/edusync-approbation\.json/);

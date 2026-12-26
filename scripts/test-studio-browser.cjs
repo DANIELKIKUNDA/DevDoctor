@@ -1,3 +1,4 @@
+const {waitText,waitEnabled,waitClass}=require('./studio-browser-wait.cjs');
 const {chromium}=require(process.env.DEVDOCTOR_PLAYWRIGHT_MODULE || 'playwright-core');
 const {spawn,execFileSync}=require('child_process');
 const fs=require('fs/promises');const os=require('os');const path=require('path');const crypto=require('crypto');const assert=require('assert/strict');
@@ -28,12 +29,12 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   const browserContext=await browser.newContext({viewport:{width:1280,height:900},acceptDownloads:true});
   const page=await browserContext.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.goto(url);await page.locator('#sources').waitFor();await page.waitForFunction(()=>document.getElementById('sources').textContent==='4');
+  await page.goto(url);await page.locator('#sources').waitFor();await waitText(page,'sources','4',true);
   assert.equal(await page.locator('#selected').textContent(),'4');
   assert.equal(await page.locator('#home-panel').isVisible(),true);
   assert.equal(await page.locator('#architecture-panel').isVisible(),false);
-  await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Aucune nouvelle'));
-  await page.waitForFunction(()=>!document.getElementById('review-run').disabled);
+  await page.locator('#review-run').click();await waitText(page,'review-message','Aucune nouvelle');
+  await waitEnabled(page,'review-run');
   assert.match(await page.locator('#review-message').textContent(),/Couverture partielle/);
   assert.match(await page.locator('#review-coverage-summary').textContent(),/2 \/ 4 sources reconnues/);
   assert.match(await page.locator('#review-coverage-details').textContent(),/src\/application\/enroll.py/);
@@ -41,18 +42,18 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
 
   const probe=path.join(root,'src/domain/probe.py');
   await fs.writeFile(probe,'from infra import read_model\n');
-  await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Livraison bloquée'));
+  await page.locator('#review-run').click();await waitText(page,'review-message','Livraison bloquée');
   assert.equal(await page.locator('#review-new').textContent(),'1');
   assert.match(await page.locator('#review-actions').textContent(),/Dépendance interdite/);
   assert.match(await page.locator('#review-actions').textContent(),/src\/domain\/probe.py/);
   if(process.env.DEVDOCTOR_REVIEW_SCREENSHOT){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:process.env.DEVDOCTOR_REVIEW_SCREENSHOT,fullPage:true});}
   await fs.unlink(probe);await page.locator('#review-run').click();
-  await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Aucune nouvelle'));
+  await waitText(page,'review-message','Aucune nouvelle');
   await fs.writeFile(policy,policyData+'\n');
-  await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('empreinte'));
+  await page.locator('#review-run').click();await waitText(page,'review-message','empreinte');
   assert.equal(await page.locator('#review-new').textContent(),'—');
   await fs.writeFile(policy,policyData);
-  await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Aucune nouvelle'));
+  await page.locator('#review-run').click();await waitText(page,'review-message','Aucune nouvelle');
   assert.equal(await page.locator('#review-history li').count(),5);
   const before=await page.locator('.sidebar').boundingBox();
   const scroll=await page.locator('main').evaluate(el=>{el.scrollTop=el.scrollHeight;return {top:el.scrollTop,window:window.scrollY};});
@@ -61,7 +62,7 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.deepEqual(await page.locator('.sidebar').boundingBox(),before,'desktop sidebar stays fixed');
   await page.locator('main').evaluate(el=>el.scrollTop=0);
   await page.locator('#self-test-run').click();
-  await page.waitForFunction(()=>document.getElementById('self-test-feedback').textContent.includes('12/12'));
+  await waitText(page,'self-test-feedback','12/12');
   assert.equal(await page.locator('#self-test-results li').count(),12);
   await page.locator('main').evaluate(el=>el.scrollTop=0);
 
@@ -84,7 +85,7 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   const downloaded=await fs.readFile(await dl.path());
   assert.equal(crypto.createHash('sha256').update(downloaded).digest('hex'),await page.locator('#digest').textContent());
   await page.locator('#architecture-steps button[data-step="0"]').click();await page.locator('input[value=cqrs]').check();await page.locator('#architecture-steps button[data-step="3"]').click();
-  await page.locator('#preview').click();await page.waitForFunction(()=>document.getElementById('feedback').className==='error');
+  await page.locator('#preview').click();await waitClass(page,'feedback','error');
   await page.locator('#architecture-steps button[data-step="2"]').click();await page.getByLabel('src/infra/read_model.py',{exact:true}).check();await page.locator('#architecture-steps button[data-step="3"]').click();
   await page.locator('#preview').click();await page.locator('#result').waitFor({state:'visible'});
   assert.match(await page.locator('#yaml').textContent(),/read_only_python_paths: \["src\/infra\/read_model.py"\]/);
@@ -124,12 +125,12 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   await page.locator('#project-choice').waitFor({state:'visible'});
   assert.equal(await page.locator('#project-choice option').count(),2);
   const old=await page.context().newPage();await old.goto(url);
-  await old.waitForFunction(()=>document.getElementById('sources').textContent==='4');
+  await waitText(old,'sources','4',true);
   await page.locator('#project-choice').selectOption({index:1});
   await page.locator('#project-open').click();
-  await page.waitForFunction(()=>document.getElementById('sources').textContent==='1');
+  await waitText(page,'sources','1',true);
   assert.equal(await page.locator('#project').textContent(),path.basename(second));
-  await page.waitForFunction(()=>document.getElementById('review-approval').textContent==='Non configuré');
+  await waitText(page,'review-approval','Non configuré',true);
   assert.equal(await page.locator('#review-run').isDisabled(),true);
   assert.equal(await page.locator('#review-history').textContent(),'Aucun contrôle réalisé.');
   assert.match(await page.locator('#architecture-state').textContent(),/À configurer/);
@@ -142,7 +143,7 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.doesNotMatch(await old.locator('#yaml').textContent(),/other\/domain/);
   await old.close();
   await page.locator('#project-choice').selectOption({index:0});await page.locator('#project-open').click();
-  await page.waitForFunction(()=>document.getElementById('sources').textContent==='4');
+  await waitText(page,'sources','4',true);
   assert.equal(await page.locator('#project').textContent(),path.basename(root));
   assert.match(await page.locator('#quality-state').textContent(),/À configurer/);
   assert.deepEqual(errors,[]);
