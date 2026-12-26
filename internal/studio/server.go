@@ -20,6 +20,10 @@ var assets embed.FS
 
 // Serve binds only an ephemeral IPv4 loopback port. No writes or code execution.
 func Serve(ctx context.Context, s Snapshot, output io.Writer) error {
+	return serveStudio(ctx, func(host, prefix string) http.Handler { return handler(s, host, prefix) }, output)
+}
+
+func serveStudio(ctx context.Context, makeHandler func(string, string) http.Handler, output io.Writer) error {
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		return e
@@ -31,7 +35,7 @@ func Serve(ctx context.Context, s Snapshot, output io.Writer) error {
 	}
 	prefix := "/" + hex.EncodeToString(secret[:]) + "/"
 	host := ln.Addr().String()
-	srv := &http.Server{Handler: handler(s, host, prefix), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	srv := &http.Server{Handler: makeHandler(host, prefix), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fmt.Fprintf(output, "DevDoctor Studio — ouvrir dans votre navigateur : http://%s%s\nArrêt : Ctrl+C. Aucun fichier du projet ne sera modifié.\n", host, prefix)
 	done := make(chan struct{})
 	defer close(done)
@@ -49,13 +53,20 @@ func Serve(ctx context.Context, s Snapshot, output io.Writer) error {
 	return e
 }
 
+func validStudioPost(r *http.Request, host string) bool {
+	return r.Method == "POST" && r.Header.Get("Origin") == "http://"+host && r.Header.Get("Content-Type") == "application/json"
+}
+func setStudioHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+}
+
 func handler(s Snapshot, host, prefix string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+		setStudioHeaders(w)
 		if r.Host != host || !strings.HasPrefix(r.URL.Path, prefix) {
 			http.NotFound(w, r)
 			return
@@ -66,7 +77,7 @@ func handler(s Snapshot, host, prefix string) http.Handler {
 			return
 		}
 		if path == "preview" || path == "quality-preview" {
-			if r.Method != "POST" || r.Header.Get("Origin") != "http://"+host || r.Header.Get("Content-Type") != "application/json" {
+			if !validStudioPost(r, host) {
 				http.Error(w, "Forbidden", 403)
 				return
 			}
@@ -104,6 +115,11 @@ func handler(s Snapshot, host, prefix string) http.Handler {
 		}
 		if r.Method != "GET" {
 			http.Error(w, "Méthode non autorisée", 405)
+			return
+		}
+		if path == "projects" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode([]projectLink{{Name: s.Project, URL: prefix, Current: true}})
 			return
 		}
 		if path == "inventory" {

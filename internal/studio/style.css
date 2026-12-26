@@ -25,3 +25,6 @@ main[data-view=architecture] .hero .stats strong,main[data-view=quality] .hero .
 main[data-view=architecture] .workflow-head,main[data-view=quality] .workflow-head{margin-top:12px}
 
 @media(max-width:560px){.toolbar input[type=search]{flex:0 0 100%}.table-scroll th:nth-child(2),.table-scroll td:nth-child(2){white-space:nowrap;font-size:11px;padding:9px 4px}.table-scroll th,.table-scroll td{padding:8px 6px}.table-scroll td select{min-width:105px;max-width:126px}.table-scroll th:first-child,.table-scroll td:first-child{width:100%}}
+
+.project-switcher{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:8px;min-width:0}.project-switcher label{font-size:12px;color:var(--muted);font-weight:700}.project-switcher select{width:100%;min-width:0}.project-switcher button{font-size:12px;padding:8px 10px}.project-switcher p{font-size:11px;margin:1px 0}
+@media(max-width:880px){.project-switcher{grid-template-columns:minmax(0,1fr) auto;gap:6px;margin-bottom:12px}.project-switcher label,.project-switcher p{grid-column:1/-1}.project-switcher p{max-width:100%}}

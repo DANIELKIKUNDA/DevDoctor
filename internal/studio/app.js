@@ -122,8 +122,26 @@ $('preview').onclick=preview;
 $('search').oninput=render;$('all').onchange=render;$('clear').onclick=()=>{assignments.clear();invalid();render();};
 $('file-search').oninput=renderReads;$('ts').onchange=invalid;
 for(const input of document.querySelectorAll('input[name=preset]'))input.onchange=()=>{$('cqrs').hidden=preset()!=='cqrs';invalid();};
+async function loadProjects(){
+ try{
+  const response=await fetch('projects');if(!response.ok)throw Error('Liste des projets indisponible');
+  const projects=await response.json(),select=$('project-choice');
+  select.replaceChildren();let currentURL='';
+  for(const project of projects){
+   // Session token and numeric project ID only; never a filesystem path.
+   if(!/^\/[a-f0-9]{48}\/(?:project\/[1-9][0-9]*\/)?$/.test(project.url))continue;
+   const opt=node('option',project.name);opt.value=project.url;opt.selected=project.current;select.append(opt);
+   if(project.current)currentURL=project.url;
+  }
+  if(!currentURL)throw Error('Projet courant introuvable');
+  select.disabled=select.options.length<2;
+  select.onchange=()=>{$('project-open').disabled=select.value===currentURL;};
+  $('project-open').onclick=()=>{if(select.value!==currentURL && [...select.options].some(x=>x.value===select.value))location.assign(select.value);};
+ }catch(e){$('project-choice').replaceChildren(node('option',e.message));$('project-choice').disabled=true;}
+}
+loadProjects();
 (async()=>{try{
- const r=await fetch('inventory');if(!r.ok)throw Error('Inventaire indisponible');inventory=await r.json();
+ const r=await fetch('inventory');if(!r.ok)throw Error(await r.text()||'Inventaire indisponible');inventory=await r.json();
  $('project').textContent=inventory.project;$('sources').textContent=inventory.sources;
  $('notice').textContent+=' '+inventory.excluded_directories+' dossier(s) techniques ou masqués exclus de l’inventaire.';
  for(const d of inventory.directories){if(d.suggested && ![...assignments.keys()].some(parent=>d.path.startsWith(parent+'/')))assignments.set(d.path,d.suggested);}

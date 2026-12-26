@@ -40,3 +40,20 @@ incomplet, état de proposition et invalidation, viewport 390 px sans
 débordement horizontal, aucune écriture projet ni exécution de script
 détectée. Captures desktop et mobile contrôlées visuellement. Pas de test
 sur le PC de Daniel à ce stade.
+
+## Lot 2 — catalogue de projets
+
+Catalogue de 1 à 12 dossiers explicitement choisis au démarrage, sans scan
+automatique des autres. Une route par projet, un instantané à la fois,
+vérification de l'identité du dossier dès le démarrage, refus des chemins
+inconnus et des origines étrangères avant l'inventaire. Pas de chemin arbitraire
+depuis le navigateur. Les propositions ne traversent pas les projets et les
+onglets restent attachés à leur route. Navigation responsive.
+
+Deux projets fictifs parcourus dans Chromium : retour au premier projet,
+nouvelle proposition dans un onglet ancien pendant que l'autre affiche le
+second, empreinte de l'export et séparation des sources confirmées. Aucun
+script du projet exécuté, aucune écriture. Tests ciblés : catalogue lazy,
+routes invalides, origine interdite, proposition d'un autre projet, concurrence,
+doublon, dossier déplacé/remplacé avant ou après le premier inventaire. Le
+contrôle de l'architecture depuis l'UI et l'historique restent à réaliser.

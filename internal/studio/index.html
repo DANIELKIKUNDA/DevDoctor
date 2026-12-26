@@ -6,6 +6,12 @@
 <div class="shell">
 <aside class="sidebar" aria-label="Navigation principale">
 <div class="side-caption">ESPACE DE TRAVAIL</div>
+<section class="project-switcher" aria-labelledby="project-caption">
+<label for="project-choice" id="project-caption">Vos projets autorisés</label>
+<select id="project-choice" disabled><option>Chargement…</option></select>
+<button class="secondary" id="project-open" type="button" disabled>Ouvrir ce projet</button>
+<p>Changer de projet réinitialise les propositions non exportées. Les projets sont choisis au démarrage.</p>
+</section>
 <nav class="navigation" aria-label="Sections">
 <button id="tab-home" type="button" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span> Vue d'ensemble</button>
 <button id="tab-architecture" type="button" aria-pressed="false" disabled><span class="nav-icon" aria-hidden="true">◇</span> Architecture</button>

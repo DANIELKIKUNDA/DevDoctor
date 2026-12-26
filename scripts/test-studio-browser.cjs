@@ -9,12 +9,16 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
  }
  await fs.writeFile(path.join(root,'package.json'),JSON.stringify({scripts:{test:'echo SECRET_TEST_BODY > executed',typecheck:'echo SECRET_TYPE_BODY'}}));
  await fs.writeFile(path.join(root,'pyproject.toml'),'[tool.pytest.ini_options]\n');
- const child=spawn(path.resolve(process.argv[2]),['--project',root,'studio'],{stdio:['ignore','pipe','pipe']});
+ const second=await fs.mkdtemp(path.join(os.tmpdir(),'devdoctor-second-project-'));
+ await fs.mkdir(path.join(second,'other','domain'),{recursive:true});
+ await fs.writeFile(path.join(second,'other','domain','item.py'),'class Item: pass\n');
+ const child=spawn(path.resolve(process.argv[2]),['--project',root,'studio',second],{stdio:['ignore','pipe','pipe']});
  let browser;
  try{
   const url=await new Promise((resolve,reject)=>{let s='';const timer=setTimeout(()=>reject(Error('server timed out')),5000);child.stdout.on('data',b=>{s+=b;const m=s.match(/http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]+\//);if(m){clearTimeout(timer);resolve(m[0]);}});child.on('error',reject);child.on('exit',c=>reject(Error('server exit '+c)));});
   browser=await chromium.launch({headless:true,...(process.env.DEVDOCTOR_CHROMIUM_PATH?{executablePath:process.env.DEVDOCTOR_CHROMIUM_PATH}:{})});
-  const page=await browser.newPage({viewport:{width:1280,height:900},acceptDownloads:true});
+  const browserContext=await browser.newContext({viewport:{width:1280,height:900},acceptDownloads:true});
+  const page=await browserContext.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url);await page.locator('#sources').waitFor();await page.waitForFunction(()=>document.getElementById('sources').textContent==='4');
   assert.equal(await page.locator('#selected').textContent(),'4');
@@ -73,9 +77,31 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   await page.locator('#architecture-steps button[data-step="1"]').click();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.DEVDOCTOR_MOBILE_SCREENSHOT)await page.screenshot({path:process.env.DEVDOCTOR_MOBILE_SCREENSHOT,fullPage:true});
+  await page.locator('#tab-home').click();
+  await page.locator('#project-choice').waitFor({state:'visible'});
+  assert.equal(await page.locator('#project-choice option').count(),2);
+  const old=await page.context().newPage();await old.goto(url);
+  await old.waitForFunction(()=>document.getElementById('sources').textContent==='4');
+  await page.locator('#project-choice').selectOption({index:1});
+  await page.locator('#project-open').click();
+  await page.waitForFunction(()=>document.getElementById('sources').textContent==='1');
+  assert.equal(await page.locator('#project').textContent(),path.basename(second));
+  assert.match(await page.locator('#architecture-state').textContent(),/À configurer/);
+  assert.match(await page.locator('#quality-state').textContent(),/À configurer/);
+  assert.equal(await old.locator('#sources').textContent(),'4');
+  await old.locator('#home-architecture').click();
+  await old.locator('#architecture-steps button[data-step="3"]').click();
+  await old.locator('#preview').click();await old.locator('#result').waitFor({state:'visible'});
+  assert.match(await old.locator('#yaml').textContent(),/src\/domain/);
+  assert.doesNotMatch(await old.locator('#yaml').textContent(),/other\/domain/);
+  await old.close();
+  await page.locator('#project-choice').selectOption({index:0});await page.locator('#project-open').click();
+  await page.waitForFunction(()=>document.getElementById('sources').textContent==='4');
+  assert.equal(await page.locator('#project').textContent(),path.basename(root));
+  assert.match(await page.locator('#quality-state').textContent(),/À configurer/);
   assert.deepEqual(errors,[]);
   await assert.rejects(fs.access(path.join(root,'executed')));
   await assert.rejects(fs.access(path.join(root,'.devdoctor')));
-  console.log('BROWSER PASS: detection, 4 mapped, preview, exact checksum download, CQRS refusal/selection, stale download invalidation; quality selection, checksum, resource limit, no execution/writes; no JS errors.');
- }finally{if(browser)await browser.close();child.kill('SIGINT');await fs.rm(root,{recursive:true,force:true});}
+  console.log('BROWSER PASS: detection, 4 mapped, preview, exact checksum download, CQRS refusal/selection, stale download invalidation; quality selection, checksum, resource limit, no execution/writes; two explicit projects and old-tab isolated proposal; no JS errors.');
+ }finally{if(browser)await browser.close();child.kill('SIGINT');await fs.rm(root,{recursive:true,force:true});await fs.rm(second,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

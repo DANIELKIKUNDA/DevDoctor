@@ -8,6 +8,23 @@ l'interface en ligne de commande, qui reste la voie des agents et de la CI.
 & $dd --project "C:\projets\copie-test" studio
 ```
 
+Pour travailler sur plusieurs projets sans relancer le Studio :
+
+```powershell
+& $dd --project "C:\projets\edusync-web" studio "C:\projets\SCPT" "C:\projets\atelier"
+```
+
+Les chemins supplémentaires sont sélectionnés explicitement au démarrage (12
+projets maximum). Le menu latéral permet d'ouvrir l'un d'eux. Le changement
+ouvre une page propre : les propositions non exportées ne sont pas transférées.
+Chaque projet a sa propre route ; un autre onglet ne peut pas faire interpréter
+une proposition dans le mauvais projet. L'inventaire est fait à la demande et
+un seul instantané est conservé. Les chemins absolus ne sont pas transmis au
+navigateur. Un dossier remplacé ou déplacé est refusé ; aucune API d'ajout
+arbitraire de chemins ni exécution de scripts du projet. Redémarrer le Studio
+pour modifier la liste. Ces mesures ne constituent pas un sandbox contre un
+processus local malveillant.
+
 Ouvrir dans le navigateur l'adresse locale affichée, puis arrêter le serveur
 avec Ctrl+C. Le serveur utilise un port IPv4 loopback aléatoire, un chemin de
 session aléatoire, des vérifications de Host et Origin, des limites de requête
