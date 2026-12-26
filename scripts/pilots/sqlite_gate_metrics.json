@@ -1,0 +1,240 @@
+{
+  "gitleaks": "8.24.3",
+  "trivy_real": false,
+  "cases": [
+    {
+      "case": "pass",
+      "exit_code": 0,
+      "stage": "business-proof",
+      "status": "PASS"
+    },
+    {
+      "case": "business-regression",
+      "exit_code": 10,
+      "stage": "business-proof",
+      "status": "FAIL"
+    },
+    {
+      "case": "migration-regression",
+      "exit_code": 10,
+      "stage": "migration-proof",
+      "status": "FAIL"
+    },
+    {
+      "case": "secret",
+      "exit_code": 10,
+      "stage": "secrets",
+      "status": "FAIL"
+    },
+    {
+      "case": "dependency-omission",
+      "exit_code": 10,
+      "stage": "dependencies",
+      "status": "FAIL"
+    },
+    {
+      "case": "altered-acceptance",
+      "exit_code": 3,
+      "stage": null,
+      "status": null
+    },
+    {
+      "case": "restored",
+      "exit_code": 0,
+      "stage": "business-proof",
+      "status": "PASS"
+    },
+    {
+      "case": "sqlite-persisted",
+      "exit_code": 0,
+      "stage": "persistence",
+      "status": "PASS"
+    },
+    {
+      "case": "sqlite-memory-only",
+      "exit_code": 10,
+      "stage": "persistence",
+      "status": "FAIL"
+    },
+    {
+      "case": "sqlite-reader-false-success",
+      "exit_code": 10,
+      "stage": "persistence",
+      "status": "FAIL"
+    },
+    {
+      "case": "sqlite-reader-deletes",
+      "exit_code": 10,
+      "stage": "persistence",
+      "status": "FAIL"
+    },
+    {
+      "case": "sqlite-duplicate",
+      "exit_code": 10,
+      "stage": "persistence",
+      "status": "FAIL"
+    },
+    {
+      "case": "sqlite-restored",
+      "exit_code": 0,
+      "stage": "persistence",
+      "status": "PASS"
+    }
+  ],
+  "sqlite_version": "3.55.0",
+  "go_tests": 324,
+  "extension_tests": 8,
+  "gitleaks_archive_sha256": "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c",
+  "sqlite_positive_steps": [
+    {
+      "name": "isolated-database",
+      "status": "PASS"
+    },
+    {
+      "name": "setup",
+      "status": "PASS"
+    },
+    {
+      "name": "baseline-empty",
+      "status": "PASS"
+    },
+    {
+      "name": "application-write",
+      "status": "PASS"
+    },
+    {
+      "name": "independent-db-read",
+      "status": "PASS"
+    },
+    {
+      "name": "fresh-application-read",
+      "status": "PASS"
+    },
+    {
+      "name": "independent-read-after-reopen",
+      "status": "PASS"
+    },
+    {
+      "name": "cleanup",
+      "status": "PASS"
+    }
+  ],
+  "sqlite_negative_steps": {
+    "sqlite-memory-only": [
+      {
+        "name": "isolated-database",
+        "status": "PASS"
+      },
+      {
+        "name": "setup",
+        "status": "PASS"
+      },
+      {
+        "name": "baseline-empty",
+        "status": "PASS"
+      },
+      {
+        "name": "application-write",
+        "status": "PASS"
+      },
+      {
+        "name": "independent-db-read",
+        "status": "FAIL"
+      },
+      {
+        "name": "cleanup",
+        "status": "PASS"
+      }
+    ],
+    "sqlite-reader-false-success": [
+      {
+        "name": "isolated-database",
+        "status": "PASS"
+      },
+      {
+        "name": "setup",
+        "status": "PASS"
+      },
+      {
+        "name": "baseline-empty",
+        "status": "PASS"
+      },
+      {
+        "name": "application-write",
+        "status": "PASS"
+      },
+      {
+        "name": "independent-db-read",
+        "status": "PASS"
+      },
+      {
+        "name": "fresh-application-read",
+        "status": "FAIL"
+      },
+      {
+        "name": "cleanup",
+        "status": "PASS"
+      }
+    ],
+    "sqlite-reader-deletes": [
+      {
+        "name": "isolated-database",
+        "status": "PASS"
+      },
+      {
+        "name": "setup",
+        "status": "PASS"
+      },
+      {
+        "name": "baseline-empty",
+        "status": "PASS"
+      },
+      {
+        "name": "application-write",
+        "status": "PASS"
+      },
+      {
+        "name": "independent-db-read",
+        "status": "PASS"
+      },
+      {
+        "name": "fresh-application-read",
+        "status": "PASS"
+      },
+      {
+        "name": "independent-read-after-reopen",
+        "status": "FAIL"
+      },
+      {
+        "name": "cleanup",
+        "status": "PASS"
+      }
+    ],
+    "sqlite-duplicate": [
+      {
+        "name": "isolated-database",
+        "status": "PASS"
+      },
+      {
+        "name": "setup",
+        "status": "PASS"
+      },
+      {
+        "name": "baseline-empty",
+        "status": "PASS"
+      },
+      {
+        "name": "application-write",
+        "status": "PASS"
+      },
+      {
+        "name": "independent-db-read",
+        "status": "FAIL"
+      },
+      {
+        "name": "cleanup",
+        "status": "PASS"
+      }
+    ]
+  }
+}

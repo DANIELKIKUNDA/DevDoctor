@@ -25,6 +25,8 @@ The Premium branch adds zero-config discovery, incremental impact-aware smart ru
 
 See `docs/PREMIUM_AUTOMATION.md`, `docs/PREMIUM_TESTING.md`, and `docs/STANDARD_ENVIRONMENTS.md`.
 
+Use `devdoctor db persistence contract.json` for a real isolated PostgreSQL persistence acceptance. See [the persistence contract](docs/PERSISTENCE.md).
+
 ## Trust model
 
 DevDoctor is deterministic-first, evidence-first, change-centric, local-first and safe by default. It does not modify audited source code in V1 and needs no paid LLM API. A PASS is not automatically a certification; blocking claims require fresh evidence.
@@ -51,3 +53,22 @@ Released end-user binaries do not require Go to be installed unless the controll
 All ten V1 implementation phases are represented in the current development tree. Linux local validation is performed before delivery. Native Windows/Linux CI and the final real-project acceptance run remain release gates; DevDoctor does not claim those external proofs until they have actually run.
 
 See `docs/QUICKSTART.md`, `docs/ARCHITECTURE.md`, `docs/CONFIGURATION_V1.md`, `docs/ADAPTERS.md`, `docs/CERTIFICATION.md`, `docs/REPORT_AGENT_SCHEMA_V1.md`, and `docs/TROUBLESHOOTING.md`.
+
+## Windows candidate and adoption
+
+See the [French Windows quick start](docs/DEMARRAGE_WINDOWS.md), [GitHub
+integration template](docs/INTEGRATION_GITHUB.md), and [independent delivery
+gate](docs/UNIFIED_GATE.md). Use local impact-aware feedback during development
+and fresh required checks at delivery. ContextForge is optional, not an
+installation dependency.
+
+### Configuration and editor integration
+
+`devdoctor --project /path/to/copy studio` opens the optional local browser
+assistant for architecture policies and quality/test configuration. It
+proposes and validates YAML without running project checks or writing project
+files. See [Studio (French)](docs/STUDIO.md).
+The optional [VS Code extension](docs/EXTENSION_VSCODE.md) displays
+architecture findings using an explicitly approved local binary, policy and
+Git reference. DevDoctor remains independent of the editor and coding agent.
+For a bounded, practical agent workflow, see [Flux agent](docs/FLUX_AGENT.md).

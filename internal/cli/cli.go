@@ -37,19 +37,21 @@ import (
 type Dependencies struct {
 	Context context.Context
 	FS      ports.FileSystem
+	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
 }
 
 type globalOptions struct {
-	Project    string
-	Profile    string
-	Base       string
-	Scope      string
-	Format     string
-	ReportKind string
-	Verbose    bool
-	Help       bool
+	Project         string
+	ProjectExplicit bool
+	Profile         string
+	Base            string
+	Scope           string
+	Format          string
+	ReportKind      string
+	Verbose         bool
+	Help            bool
 }
 
 type Runner struct {
@@ -168,6 +170,16 @@ func (r *Runner) Run(args []string) int {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.preflight", "preflight does not accept positional arguments"))
 		}
 		return r.runPreflight(opts)
+	case "gate":
+		return r.runGate(opts, commandArgs[1:])
+	case "studio-setup":
+		return r.runStudioSetup(opts, commandArgs[1:])
+	case "studio-open":
+		return r.runStudioOpen(opts, commandArgs[1:])
+	case "studio":
+		return r.runStudio(opts, commandArgs[1:])
+	case "architecture":
+		return r.runArchitectureDelta(opts, commandArgs[1:])
 	case "check":
 		if opts.Help {
 			printCheckHelp(r.deps.Stdout)
@@ -674,7 +686,11 @@ func (r *Runner) runChangeCheck(opts globalOptions) int {
 	if strings.TrimSpace(resolved.PolicyPaths.Architecture) != "" {
 		fmt.Fprintf(r.deps.Stdout, "Architecture: checked=%d violations=%d waived=%d\n", archReport.CheckedFiles, archReport.Violations, archReport.Waived)
 		for _, f := range archReport.Findings {
-			fmt.Fprintf(r.deps.Stdout, "[%s] %s %s %s\n", f.Severity, f.Code, f.File, f.Message)
+			location := f.File
+			if f.Line > 0 {
+				location = fmt.Sprintf("%s:%d", f.File, f.Line)
+			}
+			fmt.Fprintf(r.deps.Stdout, "[%s] %s %s %s\n", f.Severity, f.Code, location, f.Message)
 		}
 	}
 	if blocking {
@@ -906,6 +922,10 @@ func (r *Runner) fail(opts globalOptions, err error) int {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(payload)
 		return code
 	}
+	if opts.Format == "human-fr" {
+		printFrenchReviewError(r.deps.Stderr, err)
+		return code
+	}
 	fmt.Fprintf(r.deps.Stderr, "Error [%s]: %s\n", apperr.CodeOf(err), safeErrorMessage(err))
 	if appError, ok := apperr.As(err); ok {
 		if reason := appError.Details["reason"]; reason != "" {
@@ -949,6 +969,7 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 			continue
 		}
 		if strings.HasPrefix(arg, "--project=") {
+			opts.ProjectExplicit = true
 			opts.Project = strings.TrimPrefix(arg, "--project=")
 			continue
 		}
@@ -957,6 +978,7 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 				return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--project requires a path")
 			}
 			i++
+			opts.ProjectExplicit = true
 			opts.Project = args[i]
 			continue
 		}

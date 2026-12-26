@@ -6,6 +6,15 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$ROOT"
 
+# GitHub checks a pull request out at its synthetic merge commit with detached
+# HEAD. Give only that verified CI snapshot a local branch so the release gate
+# still rejects detached HEAD in ordinary project use. Nothing is pushed.
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] &&
+   ! git symbolic-ref -q HEAD >/dev/null; then
+  test -n "${GITHUB_SHA:-}" && test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+  git switch -c "devdoctor-ci-pr-${GITHUB_RUN_ID:?}-${GITHUB_RUN_ATTEMPT:-1}"
+fi
+
 BIN_DIR="${DEVDOCTOR_CERT_BIN_DIR:-bin}"
 BIN="$BIN_DIR/devdoctor-premium-cert"
 mkdir -p "$BIN_DIR"
@@ -32,6 +41,10 @@ fi
 
 printf '%s\n' '== DevDoctor Premium: build =='
 CGO_ENABLED=0 go build -trimpath -o "$BIN" ./cmd/devdoctor
+
+printf '%s\n' '== DevDoctor Premium: optional VS Code extension acceptance =='
+# Node is a test prerequisite here, not a dependency of the DevDoctor binary.
+DEVDOCTOR_TEST_BINARY="$(cd "$(dirname "$BIN")" && pwd)/$(basename "$BIN")" node --test extensions/vscode/test/*.test.js
 
 printf '%s\n' '== DevDoctor Premium: self contracts =='
 "$BIN" --format agent-json config validate

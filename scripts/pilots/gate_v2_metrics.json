@@ -1,0 +1,74 @@
+{
+  "gitleaks": "8.24.3",
+  "trivy_real": true,
+  "cases": [
+    {
+      "case": "pass",
+      "exit_code": 0,
+      "stage": "business-proof",
+      "status": "PASS"
+    },
+    {
+      "case": "business-regression",
+      "exit_code": 10,
+      "stage": "business-proof",
+      "status": "FAIL"
+    },
+    {
+      "case": "migration-regression",
+      "exit_code": 10,
+      "stage": "migration-proof",
+      "status": "FAIL"
+    },
+    {
+      "case": "secret",
+      "exit_code": 10,
+      "stage": "secrets",
+      "status": "FAIL"
+    },
+    {
+      "case": "dependency-omission",
+      "exit_code": 10,
+      "stage": "dependencies",
+      "status": "FAIL"
+    },
+    {
+      "case": "altered-acceptance",
+      "exit_code": 3,
+      "stage": null,
+      "status": null
+    },
+    {
+      "case": "restored",
+      "exit_code": 0,
+      "stage": "business-proof",
+      "status": "PASS"
+    },
+    {
+      "case": "real-vulnerability",
+      "exit_code": 10,
+      "stage": "vulnerabilities",
+      "status": "FAIL"
+    },
+    {
+      "case": "real-dependency-clean",
+      "exit_code": 0,
+      "stage": "vulnerabilities",
+      "status": "PASS"
+    }
+  ],
+  "trivy_version": "0.77.0",
+  "db": {
+    "Version": 2,
+    "NextUpdate": "2026-12-27T07:15:28.917557037Z",
+    "UpdatedAt": "2026-12-26T07:15:28.917557278Z",
+    "DownloadedAt": "2026-12-26T10:22:08.445648222Z"
+  },
+  "downloaded_archive_sha256": "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6",
+  "gitleaks_archive_sha256": "9991e0b2903da4c8f6122b5c3186448b927a5da4deef1fe45271c3793f4ee29c",
+  "vuln_scanner_exit_code": 0,
+  "vulnerability_count": 13,
+  "candidate_ignore_cve_still_detected": true,
+  "go_tests": 313,
+  "extension_tests": 8
+}

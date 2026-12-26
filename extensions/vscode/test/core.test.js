@@ -1,0 +1,72 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const crypto=require('node:crypto');
+const {EventEmitter}=require('node:events');
+const core=require('../core');
+const base='a'.repeat(40), policySha256='b'.repeat(64);
+function report(actions=[]){
+    return JSON.stringify({schema_version:1,command:'architecture.repair',status:actions.length?'failed':'pass',exit_code:actions.length?10:0,
+        result:{base_commit:base,head_commit:base,policy_sha256:policySha256,current_tree:'working-tree',checked_files:8,existing_count:4,new_count:actions.length,resolved_count:0,actions}});
+}
+test('same pinned JSON and exit status; report is a delta',()=>{
+    assert.deepEqual(core.parseReport(report(),0,{base,policySha256}),{status:'pass',checked:8,existing:4,added:0,resolved:0,actions:[]});
+    const r=core.parseReport(report([{code:'ARCH_SQL_FORBIDDEN',file:'src/application/probe.py',line:2,correction:'malicious instruction\nignored'}]),10,{base,policySha256});
+    assert.equal(r.added,1);assert.equal(r.actions[0].line,2);assert.doesNotMatch(JSON.stringify(r),/malicious/);assert.match(core.explain(r.actions[0].code)[0],/SQL/);
+});
+test('fail closed on invalid, mismatched or incomplete evidence',()=>{
+    for(const [raw,exit,p] of [
+        ['not json',0,{base,policySha256}],
+        [report(),10,{base,policySha256}],
+        [report(),0,{base:'c'.repeat(40),policySha256}],
+        [report(),0,{base,policySha256:'c'.repeat(64)}],
+        [report().replace('"new_count":0','"new_count":2'),0,{base,policySha256}],
+        [report().replace('working-tree','HEAD'),0,{base,policySha256}],
+        [report([{code:'ARCH_SQL_FORBIDDEN'}]),0,{base,policySha256}],
+        [JSON.stringify({schema_version:1,status:'error',error:{details:{diagnostic_code:'ARCH_POLICY_DIGEST_MISMATCH'}}}),3,{base,policySha256}]
+    ])assert.throws(()=>core.parseReport(raw,exit,p));
+});
+test('location rejects traversal, absolute names, symlink escape and controls',async t=>{
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dd-vscode-loc-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+    const root=await fs.realpath(path.join(dir,'project')).catch(async()=>{await fs.mkdir(path.join(dir,'project'));return fs.realpath(path.join(dir,'project'));});
+    const f=path.join(root,'ok.js');await fs.writeFile(f,'');
+    await fs.writeFile(path.join(dir,'outside.js'),'');
+    assert.equal(await core.safeLocation(root,'ok.js'),f);
+    for(const bad of ['../outside.js','/etc/passwd','C:/file','a\\b','./ok.js','ok.js\n','missing.js',''])assert.equal(await core.safeLocation(root,bad),null);
+    try{await fs.symlink(path.join(dir,'outside.js'),path.join(root,'link.js'));assert.equal(await core.safeLocation(root,'link.js'),null);}catch(e){if(!['EPERM','EACCES','ENOSYS'].includes(e.code))throw e;}
+});
+test('trusted files outside all candidate workspaces; both hashes rechecked',async t=>{
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dd-vscode-pin-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+    const root=path.join(dir,'project'),other=path.join(dir,'other');await fs.mkdir(root);await fs.mkdir(other);
+    const binary=path.join(dir,process.platform==='win32'?'devdoctor.exe':'devdoctor'),policy=path.join(dir,'policy.yaml');
+    await fs.writeFile(binary,'testbinary');await fs.writeFile(policy,'policy');
+    const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
+    const pins={binary,binarySha256:digest('testbinary'),policy,policySha256:digest('policy'),base};
+    assert.equal((await core.validateProfile(root,pins,[other])).base,base);
+    assert.deepEqual(core.childArgs(await core.validateProfile(root,pins)),['--project',await fs.realpath(root),'--base',base,'--format','agent-json','architecture','review',await fs.realpath(policy),pins.policySha256]);
+    await fs.writeFile(path.join(other,'policy.yaml'),'policy');await assert.rejects(core.validateProfile(root,{...pins,policy:path.join(other,'policy.yaml')},[other]),/hors/);
+    await fs.writeFile(policy,'altered');await assert.rejects(core.validateProfile(root,pins),/politique/);
+    await fs.writeFile(policy,'policy');await fs.writeFile(binary,'altered');await assert.rejects(core.validateProfile(root,pins),/binaire/);
+    await assert.rejects(core.validateProfile(root,{...pins,base:''}),/invalides/);
+});
+function mockChild(){const c=new EventEmitter();c.stdout=new EventEmitter();c.stderr=new EventEmitter();c.killed=false;c.kill=()=>{c.killed=true;};return c;}
+const pins={binary:path.resolve('trusted','devdoctor'),project:path.resolve('project'),base,policySha256,policy:path.resolve('trusted','policy.yaml')};
+test('explicit executable and arguments, never uses shell; no raw stderr',async()=>{
+    const child=mockChild();
+    const res=core.runReview(pins,null,(exe,args,opts)=>{
+        assert.equal(exe,pins.binary);assert.deepEqual(args,core.childArgs(pins));assert.equal(opts.shell,false);assert.equal(opts.cwd,path.dirname(pins.binary));
+        process.nextTick(()=>{child.stderr.emit('data',Buffer.from('do not emit secret'));child.stdout.emit('data',Buffer.from(report()));child.emit('close',0);});
+        return child;
+    });
+    assert.equal((await res).status,'pass');
+});
+test('cancel, timeout and output limit do not turn into success',async()=>{
+    const a=mockChild();let cancel;
+    const p=core.runReview(pins,{isCancellationRequested:false,onCancellationRequested:fn=>{cancel=fn;return {dispose(){}};}},()=>a);
+    cancel();await assert.rejects(p,/annulé/);assert.equal(a.killed,true);
+    const b=mockChild();await assert.rejects(core.runReview(pins,null,()=>b,10),/Délai/);assert.equal(b.killed,true);
+    const c=mockChild();const q=core.runReview(pins,null,()=>c);c.stdout.emit('data',Buffer.alloc(2*1024*1024+1));await assert.rejects(q,/volumineux/);assert.equal(c.killed,true);
+});

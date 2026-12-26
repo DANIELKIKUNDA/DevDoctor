@@ -1,0 +1,207 @@
+[
+  {
+    "command": "db.persistence",
+    "exit_code": 0,
+    "result": {
+      "status": "pass",
+      "steps": [
+        {
+          "name": "isolated-database",
+          "status": "PASS"
+        },
+        {
+          "name": "setup",
+          "status": "PASS"
+        },
+        {
+          "name": "permanent-table",
+          "status": "PASS"
+        },
+        {
+          "name": "baseline-empty",
+          "status": "PASS"
+        },
+        {
+          "name": "application-write",
+          "status": "PASS"
+        },
+        {
+          "name": "independent-db-read",
+          "status": "PASS"
+        },
+        {
+          "name": "database-restart",
+          "status": "PASS"
+        },
+        {
+          "name": "independent-read-after-restart",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-privileges",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-independent-read",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-denies-insert",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-denies-update",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-denies-delete",
+          "status": "PASS"
+        },
+        {
+          "name": "fresh-application-read",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-postcondition",
+          "status": "PASS"
+        },
+        {
+          "name": "cleanup",
+          "status": "PASS"
+        }
+      ],
+      "database_version": "17.12 (Debian 17.12-0+deb13u1)",
+      "isolation": "temporary local PostgreSQL; application commands are trusted code"
+    },
+    "schema_version": 2,
+    "status": "pass"
+  },
+  {
+    "command": "db.persistence",
+    "exit_code": 10,
+    "result": {
+      "status": "failed",
+      "steps": [
+        {
+          "name": "isolated-database",
+          "status": "PASS"
+        },
+        {
+          "name": "setup",
+          "status": "PASS"
+        },
+        {
+          "name": "permanent-table",
+          "status": "PASS"
+        },
+        {
+          "name": "baseline-empty",
+          "status": "PASS"
+        },
+        {
+          "name": "application-write",
+          "status": "PASS"
+        },
+        {
+          "name": "independent-db-read",
+          "status": "PASS"
+        },
+        {
+          "name": "database-restart",
+          "status": "PASS"
+        },
+        {
+          "name": "independent-read-after-restart",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-enforcement",
+          "status": "FAIL"
+        },
+        {
+          "name": "cleanup",
+          "status": "PASS"
+        }
+      ],
+      "detail": "reader identity or effective target-table privileges are unsafe",
+      "database_version": "17.12 (Debian 17.12-0+deb13u1)",
+      "isolation": "temporary local PostgreSQL; application commands are trusted code"
+    },
+    "schema_version": 2,
+    "status": "fail"
+  },
+  {
+    "command": "db.persistence",
+    "exit_code": 10,
+    "result": {
+      "status": "failed",
+      "steps": [
+        {
+          "name": "isolated-database",
+          "status": "PASS"
+        },
+        {
+          "name": "setup",
+          "status": "PASS"
+        },
+        {
+          "name": "permanent-table",
+          "status": "PASS"
+        },
+        {
+          "name": "baseline-empty",
+          "status": "PASS"
+        },
+        {
+          "name": "application-write",
+          "status": "PASS"
+        },
+        {
+          "name": "independent-db-read",
+          "status": "PASS"
+        },
+        {
+          "name": "database-restart",
+          "status": "PASS"
+        },
+        {
+          "name": "independent-read-after-restart",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-privileges",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-independent-read",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-denies-insert",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-denies-update",
+          "status": "PASS"
+        },
+        {
+          "name": "read-only-denies-delete",
+          "status": "PASS"
+        },
+        {
+          "name": "fresh-application-read",
+          "status": "FAIL"
+        },
+        {
+          "name": "cleanup",
+          "status": "PASS"
+        }
+      ],
+      "detail": "fresh application process did not return expected probe value",
+      "database_version": "17.12 (Debian 17.12-0+deb13u1)",
+      "isolation": "temporary local PostgreSQL; application commands are trusted code"
+    },
+    "schema_version": 2,
+    "status": "fail"
+  }
+]

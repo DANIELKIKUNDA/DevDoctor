@@ -1,0 +1,12 @@
+{
+  "base": "60be07ae1e203d7d5d45af44de7a0f218294e255",
+  "policy_sha256": "a86c2a3a1bcdae61c08f684fe94b39362cabc3848393b128cac2c8dee7905794",
+  "contexts": 34,
+  "checked_files": 551,
+  "context_files": 412,
+  "existing": 312,
+  "new_before": 2,
+  "new_after": 0,
+  "unclassified_blocked": true,
+  "no_project_code_executed": true
+}

@@ -32,6 +32,43 @@ jobs:
         run: go test -count=1 ./...
       - name: Build
         run: go build -trimpath ./cmd/devdoctor
+      - name: Windows portable package and installer smoke test
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          python -B scripts/test-package-windows.py
+          if ($LASTEXITCODE -ne 0) { throw 'Package regression failed' }
+          $temp = Join-Path $env:RUNNER_TEMP ('devdoctor-package-' + [Guid]::NewGuid().ToString('N'))
+          New-Item -ItemType Directory -Path $temp | Out-Null
+          python -B scripts/package-windows.py devdoctor.exe "$temp\package.zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
+          Expand-Archive "$temp\package.zip" "$temp\unpacked"
+          $bin = "$temp\unpacked\devdoctor.exe"
+          & $bin version
+          if ($LASTEXITCODE -ne 0) { throw 'Portable execution failed' }
+          & "$temp\unpacked\install-windows.ps1" -InstallDir "$temp\installed"
+          $installed = "$temp\installed\devdoctor.exe"
+          if ((Get-FileHash $installed).Hash -ne (Get-FileHash $bin).Hash) { throw 'Invalid installed copy' }
+          & $installed version
+          if ($LASTEXITCODE -ne 0) { throw 'Installed execution failed' }
+          & "$temp\unpacked\install-windows.ps1" -InstallDir "$temp\installed"
+          Add-Content "$temp\unpacked\SHA256SUMS.txt" 'invalid'
+          $refused = $false
+          try { & "$temp\unpacked\install-windows.ps1" -InstallDir "$temp\refused" } catch { $refused = $true }
+          if (-not $refused -or (Test-Path "$temp\refused")) { throw 'Tampering not refused' }
+      - name: Linux portable package smoke test
+        if: matrix.os == 'ubuntu-latest'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -B scripts/test-package-linux.py
+          tmp="$(mktemp -d)"
+          python3 -B scripts/package-linux.py devdoctor "$tmp/package.tar.gz"
+          mkdir "$tmp/unpacked"
+          tar -xzf "$tmp/package.tar.gz" -C "$tmp/unpacked"
+          cd "$tmp/unpacked"
+          sha256sum -c SHA256SUMS.txt
+          ./devdoctor version
       - name: Self config
         run: go run ./cmd/devdoctor --format agent-json config validate
       - name: Self preflight

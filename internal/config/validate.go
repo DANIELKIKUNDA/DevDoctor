@@ -180,6 +180,9 @@ func resolveProfile(cfg Config, requested string) (string, error) {
 
 func validateChecks(checks map[string]CheckConfig) error {
 	for id, check := range checks {
+		if check.AlwaysRun && check.Enabled != nil && !*check.Enabled {
+			return fmt.Errorf("checks.%s always_run cannot be disabled", id)
+		}
 		if !identity.ValidCheckID(id) {
 			return fmt.Errorf("check id %q must match [A-Za-z0-9][A-Za-z0-9._-]{0,63}", id)
 		}
@@ -280,10 +283,10 @@ func slugProjectID(name string) string {
 
 func looksAbsoluteCrossPlatform(value string) bool {
 	value = strings.TrimSpace(value)
-	if filepath.IsAbs(value) || strings.HasPrefix(value, `\\`) || strings.HasPrefix(value, "//") {
+	if filepath.IsAbs(value) || strings.HasPrefix(value, `\`) || strings.HasPrefix(value, "/") {
 		return true
 	}
-	if len(value) >= 3 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z')) && value[1] == ':' && (value[2] == '\\' || value[2] == '/') {
+	if len(value) >= 2 && ((value[0] >= 'A' && value[0] <= 'Z') || (value[0] >= 'a' && value[0] <= 'z')) && value[1] == ':' {
 		return true
 	}
 	return false

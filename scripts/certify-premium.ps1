@@ -41,6 +41,17 @@ try {
     $env:CGO_ENABLED = $oldCgo
 }
 
+Write-Host "== DevDoctor Premium: optional VS Code extension acceptance =="
+$oldTestBinary = $env:DEVDOCTOR_TEST_BINARY
+try {
+    $env:DEVDOCTOR_TEST_BINARY = (Resolve-Path $Bin).Path
+    $ExtensionTests = @(Get-ChildItem -LiteralPath "extensions/vscode/test" -Filter "*.test.js" | ForEach-Object { $_.FullName })
+    if ($ExtensionTests.Count -eq 0) { throw "No extension tests found" }
+    Invoke-Checked node (@("--test") + $ExtensionTests)
+} finally {
+    $env:DEVDOCTOR_TEST_BINARY = $oldTestBinary
+}
+
 Write-Host "== DevDoctor Premium: self contracts =="
 Invoke-Checked $Bin @("--format", "agent-json", "config", "validate")
 Invoke-Checked $Bin @("--format", "agent-json", "preflight")

@@ -1,0 +1,36 @@
+{
+  "name": "devdoctor",
+  "displayName": "DevDoctor — Architecture et qualité",
+  "description": "Contrôle local des nouvelles violations d'architecture, à la demande, avec le binaire DevDoctor approuvé.",
+  "version": "0.2.1",
+  "publisher": "volcano-tech",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Linters", "Other"],
+  "preview": true,
+  "main": "./extension.js",
+  "repository": { "type": "git", "url": "https://github.com/DANIELKIKUNDA/DevDoctor.git" },
+  "activationEvents": ["onCommand:devdoctor.configure", "onCommand:devdoctor.review", "onCommand:devdoctor.clear", "onCommand:devdoctor.forget"],
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": false, "description": "Le lancement du binaire local exige un espace de travail approuvé." },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "commands": [
+      { "command": "devdoctor.configure", "title": "DevDoctor : Configurer les références approuvées" },
+      { "command": "devdoctor.review", "title": "DevDoctor : Vérifier l'architecture" },
+      { "command": "devdoctor.clear", "title": "DevDoctor : Effacer les diagnostics" },
+      { "command": "devdoctor.forget", "title": "DevDoctor : Oublier les références de ce projet" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "devdoctor.configure", "when": "isWorkspaceTrusted" },
+        { "command": "devdoctor.review", "when": "isWorkspaceTrusted" },
+        { "command": "devdoctor.clear" },
+        { "command": "devdoctor.forget", "when": "isWorkspaceTrusted" }
+      ]
+    }
+  },
+  "scripts": { "test": "node --test test/*.test.js" },
+  "files": ["extension.js", "core.js", "README.md", "CHANGELOG.md"]
+}

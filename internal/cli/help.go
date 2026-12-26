@@ -32,12 +32,20 @@ Commands:
   watch             Watch files and trigger smart validation after debounce
   release check     Evaluate local release gates without overstating external proof
   db risk           Statically classify PostgreSQL migration risks without executing SQL
+  db persistence    Verify a configured application write/read using disposable PostgreSQL
   remedy            Show deterministic remediation recipes; never auto-edit project code
   status            Compute DevDoctor maturity level
   update verify     Verify a binary against a SHA-256 release manifest
   resume <run-id>   Resume only checks whose previous evidence is not reusable
   diagnose <id>     Show a normalized diagnostic and raw-artifact reference
   check             Analyze Git changes and configured architecture policies
+  gate               Run a pinned unified architecture, security, quality and persistence gate
+  architecture delta Compare architecture debt against a pinned Git commit and policy
+  architecture repair Generate a compact correction brief from a fresh pinned delta
+  architecture review French human summary or identical agent JSON; uses approved pins
+  studio            Local visual assistant for architecture policy proposals
+  studio-setup      Guided approval of external architecture rules
+  studio-open       Open saved approved project list with SHA-256
   inspect           Inventory the repository; 'inspect database' inspects PostgreSQL
   certify           Evaluate claims against fresh evidence
   report [run-id]   Render the versioned agent JSON or human Markdown report
