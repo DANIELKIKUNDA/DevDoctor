@@ -117,7 +117,7 @@ func PolicyProtectionGaps(p ArchitecturePolicy, unclassified []string) []PolicyP
 	appGroup := false
 	apiMissing := false
 	interfaceGroup := false
-	exportMissing := false
+	missingExportLibraries := []string{}
 	for _, id := range groupIDs(p) {
 		g := p.Groups[id]
 		role := roleForGroup(id, g)
@@ -149,11 +149,15 @@ func PolicyProtectionGaps(p ArchitecturePolicy, unclassified []string) []PolicyP
 			}
 		}
 		if role == "domain" || role == "application" {
+			missing := []string{}
 			for _, lib := range documentImports {
 				if !hasDeniedImport(rule.DenyImports, lib) {
-					exportMissing = true
-					break
+					missing = append(missing, lib)
 				}
+			}
+			if len(missing) > 0 {
+				sort.Strings(missing)
+				missingExportLibraries = append(missingExportLibraries, id+" : "+strings.Join(missing, ", "))
 			}
 		}
 	}
@@ -182,8 +186,8 @@ func PolicyProtectionGaps(p ArchitecturePolicy, unclassified []string) []PolicyP
 	if apiMissing {
 		add("ARCH_POLICY_INTERFACE_SQL_MISSING", "SQL direct dans les interfaces : protection absente.")
 	}
-	if exportMissing {
-		add("ARCH_POLICY_DOCUMENT_EXPORT_MISSING", "Bibliothèques techniques PDF/Excel non toutes interdites dans le domaine ou l’application.")
+	if len(missingExportLibraries) > 0 {
+		add("ARCH_POLICY_DOCUMENT_EXPORT_MISSING", "Bibliothèques techniques PDF/Excel non toutes interdites dans le domaine ou l’application. Protections manquantes : "+strings.Join(missingExportLibraries, " ; ")+".")
 	}
 	if len(p.CoverageScope) == 0 {
 		add("ARCH_POLICY_STRICT_SCOPE_MISSING", "Périmètre strict absent : des sources non classées ne bloquent pas ce contrôle.")

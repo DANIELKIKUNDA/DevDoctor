@@ -60,22 +60,55 @@ func trustedTypeScriptProvider(root string) (string, error) {
 	return provider, nil
 }
 
-func scanTypeScript(ctx context.Context, root string, files []string, httpFiles []string, dynamicImports ...bool) (map[string]jsResult, error) {
+func scanTypeScript(ctx context.Context, tree scanTree, files []string, httpFiles []string, dynamicImports ...bool) (map[string]jsResult, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
-	provider, err := trustedTypeScriptProvider(root)
+	provider, err := trustedTypeScriptProvider(tree.root)
 	if err != nil {
 		return nil, err
 	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		return nil, fmt.Errorf("typescript_ast requires trusted Node.js on PATH")
-	}
 	sources := map[string][]byte{}
+	res := make(map[string]jsResult, len(files))
+	keys := map[string]astReuseKey{}
+	cache := scanReuseFrom(ctx)
+	dynamic := len(dynamicImports) > 0 && dynamicImports[0]
+	finishProvider := stopTiming(ctx, "typescript_provider")
+	var node string
+	if cache != nil && cache.nodeProvider.path != "" {
+		node = cache.nodeProvider.path
+		err = cache.nodeProvider.verify(node)
+		if err == nil {
+			err = cache.jsProvider.verify(provider)
+		}
+	} else {
+		node, err = exec.LookPath("node")
+		if err != nil {
+			err = fmt.Errorf("typescript_ast requires trusted Node.js on PATH")
+		}
+		if err == nil && cache != nil {
+			nodeStamp, nodeErr := stampProvider(node)
+			jsStamp, jsErr := stampProvider(provider)
+			if nodeErr != nil || jsErr != nil {
+				cache = nil
+			} else {
+				cache.nodeProvider = nodeStamp
+				cache.jsProvider = jsStamp
+			}
+		}
+	}
+	finishProvider()
+	if err != nil {
+		return nil, err
+	}
+	finishRead := stopTiming(ctx, "typescript_read_and_hash")
+	marked := map[string]bool{}
+	for _, rel := range httpFiles {
+		marked[rel] = true
+	}
 	var size int64
 	for _, rel := range files {
-		info, err := os.Lstat(filepath.Join(root, filepath.FromSlash(rel)))
+		info, err := tree.stat(rel, true)
 		if err != nil || !info.Mode().IsRegular() {
 			return nil, fmt.Errorf("unreadable TypeScript source %s", rel)
 		}
@@ -83,17 +116,42 @@ func scanTypeScript(ctx context.Context, root string, files []string, httpFiles 
 		if size > 64<<20 {
 			return nil, fmt.Errorf("TypeScript source exceeds 64 MiB; narrow scope")
 		}
-		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel)))
+		data, err := tree.readFile(rel)
 		if err != nil {
 			return nil, err
 		}
+		if int64(len(data)) != info.Size() {
+			return nil, fmt.Errorf("TypeScript source changed while reading: %s", rel)
+		}
+		if cache != nil {
+			key := reuseKey(rel, data, marked[rel], dynamic)
+			keys[rel] = key
+			if old, ok := cache.js[key]; ok {
+				res[rel] = old
+				countTiming(ctx, "typescript_sources_reused")
+				continue
+			}
+		}
 		sources[rel] = data
+		countTiming(ctx, "typescript_sources_parsed")
+	}
+	finishRead()
+	if len(sources) == 0 {
+		return res, nil
+	}
+	finishParse := stopTiming(ctx, "typescript_parse")
+	defer finishParse()
+	var pendingHTTP []string
+	for _, rel := range httpFiles {
+		if _, ok := sources[rel]; ok {
+			pendingHTTP = append(pendingHTTP, rel)
+		}
 	}
 	payload, err := json.Marshal(struct {
 		Sources        map[string][]byte `json:"sources"`
 		HTTPFiles      []string          `json:"http_files"`
 		DynamicImports bool              `json:"dynamic_imports"`
-	}{sources, httpFiles, len(dynamicImports) > 0 && dynamicImports[0]})
+	}{sources, pendingHTTP, dynamic})
 	if err != nil {
 		return nil, err
 	}
@@ -120,8 +178,10 @@ func scanTypeScript(ctx context.Context, root string, files []string, httpFiles 
 	if err = json.Unmarshal(out, &parsed); err != nil {
 		return nil, fmt.Errorf("invalid TypeScript parser response")
 	}
-	res := make(map[string]jsResult, len(files))
 	for _, file := range files {
+		if _, pending := sources[file]; !pending {
+			continue
+		}
 		r, ok := parsed[file]
 		if !ok {
 			return nil, fmt.Errorf("TypeScript analysis omitted %s", file)
@@ -130,6 +190,9 @@ func scanTypeScript(ctx context.Context, root string, files []string, httpFiles 
 			return nil, fmt.Errorf("%s: %s", file, r.Error)
 		}
 		res[file] = r
+		if cache != nil {
+			cache.rememberJS(keys[file], r)
+		}
 	}
 	return res, nil
 }

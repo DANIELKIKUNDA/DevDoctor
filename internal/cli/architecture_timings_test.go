@@ -57,7 +57,7 @@ func TestArchitectureTimingsOptIn(t *testing.T) {
 			t.Errorf("missing phase %s: %+v", k, measurements)
 		}
 	}
-	if measurements.Counts["git_commands_prepared"] < 5 || measurements.Counts["baseline_files_created"] != 1 {
+	if measurements.Counts["git_commands_prepared"] < 5 || measurements.Counts["baseline_files_created"] != 0 || measurements.Counts["baseline_virtual_projection"] != 1 || measurements.Counts["baseline_source_blobs_verified"] != 1 {
 		t.Fatalf("incorrect counters %+v", measurements.Counts)
 	}
 	humanArgs := append([]string(nil), args...)

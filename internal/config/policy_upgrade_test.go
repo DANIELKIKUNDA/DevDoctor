@@ -86,3 +86,39 @@ groups:
 		t.Fatal("missing manual review advice")
 	}
 }
+
+func TestPolicyProtectionGapNamesOnlyMissingExportLibraries(t *testing.T) {
+	policy := []byte(`version: 1
+require_coverage: true
+groups:
+  domain:
+    paths: ["domain/**"]
+  application:
+    paths: ["application/**"]
+rules:
+  domain:
+    deny_imports: ["weasyprint", "fpdf", "openpyxl", "xlsxwriter", "pypdf"]
+  application:
+    deny_imports: ["reportlab", "weasyprint", "fpdf", "openpyxl", "xlsxwriter"]
+`)
+	p, e := ParseArchitecturePolicy(policy)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, gap := range PolicyProtectionGaps(p, nil) {
+		if gap.Code != "ARCH_POLICY_DOCUMENT_EXPORT_MISSING" {
+			continue
+		}
+		const prefix = "Bibliothèques techniques PDF/Excel non toutes interdites dans le domaine ou l’application."
+		if !strings.HasPrefix(gap.Message, prefix) || !strings.Contains(gap.Message, "domain : reportlab") || !strings.Contains(gap.Message, "application : pypdf") {
+			t.Fatalf("missing explicit per-layer library names: %s", gap.Message)
+		}
+		for _, covered := range []string{"weasyprint", "fpdf", "openpyxl", "xlsxwriter"} {
+			if strings.Contains(gap.Message, covered) {
+				t.Fatalf("already forbidden library reported missing: %s", gap.Message)
+			}
+		}
+		return
+	}
+	t.Fatal("missing PDF/Excel advisory")
+}

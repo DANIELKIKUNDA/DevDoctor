@@ -43,12 +43,20 @@ type Report struct {
 }
 
 func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Report, error) {
+	return checkTree(ctx, scanTree{root: root}, p)
+}
+
+func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) (Report, error) {
+	root := tree.root
 	for _, rule := range p.Rules {
 		if rule.DenyTypeScriptHTTP && !p.TypeScriptAST {
 			return Report{}, fmt.Errorf("deny_typescript_http requires typescript_ast: true")
 		}
 	}
-	module := readModule(root)
+	module := ""
+	if tree.projected == nil {
+		module = readModule(root)
+	}
 	r := Report{Coverage: map[string]int{}, Inventory: newInventory()}
 	classify := newGroupClassifier(p.Groups, p.RecursivePatterns)
 	var files, pythonFiles, tsFiles, httpFiles []string
@@ -61,7 +69,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		r.ContextCoverage = map[string]int{}
 	}
 	finishInventory := stopTiming(ctx, "inventory")
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+	err := tree.walk(func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -178,21 +186,20 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 	}
 	if len(pythonFiles) > 0 {
 		for _, sourceRoot := range p.PythonRoots {
-			path := filepath.Join(root, filepath.FromSlash(sourceRoot))
-			info, e := os.Stat(path)
+			info, e := tree.stat(sourceRoot, false)
 			if e != nil || !info.IsDir() {
 				return r, fmt.Errorf("configured Python root does not exist or is not a directory: %s", sourceRoot)
 			}
 		}
 	}
 	finishPython := stopTiming(ctx, "python")
-	py, err := scanPython(ctx, root, pythonFiles, readOnly, p.DynamicImports)
+	py, err := scanPython(ctx, tree, pythonFiles, readOnly, p.DynamicImports)
 	finishPython()
 	if err != nil {
 		return r, err
 	}
 	finishTS := stopTiming(ctx, "typescript")
-	tsImports, err := scanTypeScript(ctx, root, tsFiles, httpFiles, p.DynamicImports)
+	tsImports, err := scanTypeScript(ctx, tree, tsFiles, httpFiles, p.DynamicImports)
 	finishTS()
 	if err != nil {
 		return r, err
@@ -208,10 +215,10 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		if ext == ".py" {
 			result := py[rel]
 			if p.DynamicImports {
-				result.Imports = append(result.Imports, result.DynamicImports...)
+				result.Imports = append(append([]pythonImport(nil), result.Imports...), result.DynamicImports...)
 				addDynamicImportFindings(&r, rel, from, p, result.UnverifiableImports)
 			}
-			deps = pythonDependencies(root, rel, p.PythonRoots, result)
+			deps = pythonDependencies(tree, rel, p.PythonRoots, result)
 			if patterns := readOnly[rel]; len(patterns) > 0 {
 				r.ReadOnlyCheckedFiles++
 				for _, pattern := range patterns {
@@ -234,7 +241,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		} else {
 			var depErr error
-			deps, depErr = sourceDependencies(root, path, rel, module, ext, p.ImportAliases, p.TypeScriptAST, tsImports[rel].Imports)
+			deps, depErr = sourceDependencies(tree, path, rel, module, ext, p.ImportAliases, p.TypeScriptAST, tsImports[rel].Imports)
 			if depErr != nil {
 				return r, depErr
 			}
@@ -374,7 +381,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		}
 	}
 	r.Inventory.finish()
-	if ctx.Value(proposalCoverageScanKey{}) == nil {
+	if tree.projected == nil && ctx.Value(proposalCoverageScanKey{}) == nil {
 		r.Cycles = detectGoCycles(ctx, root)
 	}
 	for _, c := range r.Cycles {
@@ -416,7 +423,7 @@ func supportedSourceExtension(ext string) bool {
 	}
 }
 
-func sourceDependencies(root, path, rel, module, ext string, aliases map[string]string, strictAST bool, imports []jsImport) ([]sourceDependency, error) {
+func sourceDependencies(tree scanTree, path, rel, module, ext string, aliases map[string]string, strictAST bool, imports []jsImport) ([]sourceDependency, error) {
 	if ext == ".go" {
 		fset := token.NewFileSet()
 		file, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly)
@@ -459,7 +466,7 @@ func sourceDependencies(root, path, rel, module, ext string, aliases map[string]
 			if strings.HasPrefix(target, "../") || target == ".." || filepath.IsAbs(target) {
 				target = ""
 			} else {
-				contextTarget = jsContextTarget(root, target)
+				contextTarget = jsContextTargetInTree(tree, target)
 				if strictAST {
 					target = contextTarget
 				} else {
@@ -480,7 +487,7 @@ func sourceDependencies(root, path, rel, module, ext string, aliases map[string]
 		}
 		return out, nil
 	}
-	b, err := os.ReadFile(path)
+	b, err := tree.readFile(rel)
 	if err != nil {
 		return nil, err
 	}
@@ -496,6 +503,9 @@ func sourceDependencies(root, path, rel, module, ext string, aliases map[string]
 }
 
 func jsContextTarget(root, candidate string) string {
+	return jsContextTargetInTree(scanTree{root: root}, candidate)
+}
+func jsContextTargetInTree(tree scanTree, candidate string) string {
 	paths := []string{candidate}
 	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
 		paths = append(paths, candidate+ext)
@@ -507,7 +517,7 @@ func jsContextTarget(root, candidate string) string {
 		paths = append(paths, candidate+"/index"+ext)
 	}
 	for _, rel := range paths {
-		if st, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); err == nil && st.Mode().IsRegular() {
+		if st, err := tree.stat(rel, false); err == nil && st.Mode().IsRegular() {
 			return rel
 		}
 	}

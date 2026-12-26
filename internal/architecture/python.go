@@ -6,7 +6,6 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -40,20 +39,43 @@ type pythonResult struct {
 
 // Read only explicitly classified source. -I -S excludes project modules,
 // PYTHONPATH and site customizations. No project code is imported or executed.
-func scanPython(ctx context.Context, root string, paths []string, readOnly map[string][]string, dynamicImports ...bool) (map[string]pythonResult, error) {
+func scanPython(ctx context.Context, tree scanTree, paths []string, readOnly map[string][]string, dynamicImports ...bool) (map[string]pythonResult, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
-	interpreter, err := pythonInterpreter(ctx)
+	sources := map[string][]byte{}
+	result := map[string]pythonResult{}
+	keys := map[string]astReuseKey{}
+	cache := scanReuseFrom(ctx)
+	dynamic := len(dynamicImports) > 0 && dynamicImports[0]
+	finishProvider := stopTiming(ctx, "python_provider")
+	var interpreter string
+	var err error
+	if cache != nil && cache.pythonProvider.path != "" {
+		interpreter = cache.pythonProvider.path
+		err = cache.pythonProvider.verify(interpreter)
+	} else {
+		interpreter, err = pythonInterpreter(ctx)
+		if err == nil && cache != nil {
+			stamp, e := stampProvider(interpreter)
+			if e != nil {
+				// Some working launchers/aliases do not expose an ordinary
+				// file identity. Preserve the old scan, but never memoize it.
+				cache = nil
+			} else {
+				cache.pythonProvider = stamp
+			}
+		}
+	}
+	finishProvider()
 	if err != nil {
 		return nil, err
 	}
-	sources := map[string][]byte{}
+	finishRead := stopTiming(ctx, "python_read_and_hash")
 	var total int64
 	const maxSourceBytes = 64 << 20
 	for _, rel := range paths {
-		path := filepath.Join(root, filepath.FromSlash(rel))
-		info, e := os.Lstat(path)
+		info, e := tree.stat(rel, true)
 		if e != nil {
 			return nil, e
 		}
@@ -64,15 +86,34 @@ func scanPython(ctx context.Context, root string, paths []string, readOnly map[s
 		if total > maxSourceBytes {
 			return nil, diagnostic("ARCH_PYTHON_SOURCE_LIMIT", "The classified Python source batch exceeds 64 MiB.", "", fmt.Errorf("Python source batch exceeds 64 MiB; narrow the configured scope"))
 		}
-		b, e := os.ReadFile(path)
+		b, e := tree.readFile(rel)
 		if e != nil {
 			return nil, e
 		}
+		if int64(len(b)) != info.Size() {
+			return nil, fmt.Errorf("Python source changed while reading: %s", rel)
+		}
+		if cache != nil {
+			key := reuseKey(rel, b, len(readOnly[rel]) > 0, dynamic)
+			keys[rel] = key
+			if old, ok := cache.python[key]; ok {
+				result[rel] = old
+				countTiming(ctx, "python_sources_reused")
+				continue
+			}
+		}
 		sources[rel] = b
+		countTiming(ctx, "python_sources_parsed")
 	}
+	finishRead()
+	if len(sources) == 0 {
+		return result, nil
+	}
+	finishParse := stopTiming(ctx, "python_parse")
+	defer finishParse()
 	marked := make([]string, 0)
 	for _, rel := range paths {
-		if len(readOnly[rel]) > 0 {
+		if _, pending := sources[rel]; pending && len(readOnly[rel]) > 0 {
 			marked = append(marked, rel)
 		}
 	}
@@ -80,7 +121,7 @@ func scanPython(ctx context.Context, root string, paths []string, readOnly map[s
 		Sources        map[string][]byte `json:"sources"`
 		ReadOnly       []string          `json:"read_only"`
 		DynamicImports bool              `json:"dynamic_imports"`
-	}{sources, marked, len(dynamicImports) > 0 && dynamicImports[0]})
+	}{sources, marked, dynamic})
 	if err != nil {
 		return nil, err
 	}
@@ -89,22 +130,29 @@ func scanPython(ctx context.Context, root string, paths []string, readOnly map[s
 	countTiming(ctx, "python_ast_attempts")
 	cmd := exec.CommandContext(deadline, interpreter, "-I", "-S", "-c", pythonAST)
 	cmd.Stdin = bytes.NewReader(payload)
-	cmd.Dir = root
+	cmd.Dir = filepath.Dir(interpreter)
 	output, err := cmd.Output()
 	if err != nil {
 		return nil, diagnostic("ARCH_PYTHON_EXEC_FAILED", "The Python AST provider failed or timed out; verify a trusted Python 3 installation.", "", fmt.Errorf("Python AST analysis failed: %w", err))
 	}
-	var result map[string]pythonResult
-	if err = json.Unmarshal(output, &result); err != nil {
+	var parsed map[string]pythonResult
+	if err = json.Unmarshal(output, &parsed); err != nil {
 		return nil, diagnostic("ARCH_PYTHON_RESPONSE_INVALID", "The Python AST provider returned an invalid response.", "", fmt.Errorf("invalid Python analysis response: %w", err))
 	}
 	for _, rel := range paths {
-		item, ok := result[rel]
+		if _, pending := sources[rel]; !pending {
+			continue
+		}
+		item, ok := parsed[rel]
 		if !ok {
 			return nil, diagnostic("ARCH_PYTHON_SOURCE_OMITTED", "The Python AST provider omitted a classified source file.", rel, fmt.Errorf("Python analysis omitted %s", rel))
 		}
 		if item.Error != "" {
 			return nil, diagnostic("ARCH_PYTHON_SYNTAX", "Python syntax analysis failed; inspect this file with the installed Python version.", rel, fmt.Errorf("Python syntax analysis failed for %s: %s", rel, item.Error))
+		}
+		result[rel] = item
+		if cache != nil {
+			cache.rememberPython(keys[rel], item)
 		}
 	}
 	return result, nil
@@ -136,7 +184,7 @@ func pythonInterpreter(ctx context.Context) (string, error) {
 	return "", diagnostic("ARCH_PYTHON_PROVIDER_UNAVAILABLE", "No usable Python 3 interpreter was found on PATH; verify python --version and python3 --version.", "", fmt.Errorf("Python analysis requires a trusted working Python 3 interpreter on PATH"))
 }
 
-func pythonDependencies(root, rel string, roots []string, result pythonResult) []sourceDependency {
+func pythonDependencies(tree scanTree, rel string, roots []string, result pythonResult) []sourceDependency {
 	if len(roots) == 0 {
 		roots = []string{".", "src"}
 	}
@@ -154,12 +202,12 @@ func pythonDependencies(root, rel string, roots []string, result pythonResult) [
 				continue
 			}
 			if imp.Name != "" && imp.Name != "*" {
-				if target := pythonTarget(root, filepath.Join(base, imp.Name)); target != "" {
+				if target := pythonTarget(tree, filepath.Join(base, imp.Name)); target != "" {
 					out = append(out, sourceDependency{Import: strings.Repeat(".", imp.Level) + name + "." + imp.Name, TargetRel: target, Line: imp.Line})
 					continue
 				}
 			}
-			if target := pythonTarget(root, base); target != "" {
+			if target := pythonTarget(tree, base); target != "" {
 				out = append(out, sourceDependency{Import: strings.Repeat(".", imp.Level) + name, TargetRel: target, Line: imp.Line})
 			}
 			continue
@@ -175,7 +223,7 @@ func pythonDependencies(root, rel string, roots []string, result pythonResult) [
 				if candidate == "" {
 					continue
 				}
-				target := pythonTarget(root, filepath.Join(filepath.FromSlash(prefix), filepath.FromSlash(strings.ReplaceAll(candidate, ".", "/"))))
+				target := pythonTarget(tree, filepath.Join(filepath.FromSlash(prefix), filepath.FromSlash(strings.ReplaceAll(candidate, ".", "/"))))
 				if target != "" {
 					out = append(out, sourceDependency{Import: spec, TargetRel: target, Line: imp.Line})
 					found = true
@@ -193,17 +241,17 @@ func pythonDependencies(root, rel string, roots []string, result pythonResult) [
 	return out
 }
 
-func pythonTarget(root, relative string) string {
+func pythonTarget(tree scanTree, relative string) string {
 	relative = filepath.Clean(relative)
 	if filepath.IsAbs(relative) || relative == ".." || strings.HasPrefix(filepath.ToSlash(relative), "../") {
 		return ""
 	}
 	for _, candidate := range []string{relative + ".py", filepath.Join(relative, "__init__.py")} {
-		if st, e := os.Stat(filepath.Join(root, candidate)); e == nil && st.Mode().IsRegular() {
+		if st, e := tree.stat(candidate, false); e == nil && st.Mode().IsRegular() {
 			return filepath.ToSlash(candidate)
 		}
 	}
-	if st, e := os.Stat(filepath.Join(root, relative)); e == nil && st.IsDir() {
+	if st, e := tree.stat(relative, false); e == nil && st.IsDir() {
 		return filepath.ToSlash(filepath.Join(relative, "__init__.py"))
 	}
 	return ""

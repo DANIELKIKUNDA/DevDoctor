@@ -56,6 +56,18 @@ type Preview struct {
 	Warnings          []string `json:"warnings"`
 }
 
+// Only the bounded metadata actually returned by the graphical wizard is
+// limited. Arbitrarily many binary assets/non-source entries must not
+// prevent a small source inventory from being displayed.
+type metadataLimitError struct {
+	Kind            string
+	Limit, Observed int
+}
+
+func (e *metadataLimitError) Error() string {
+	return fmt.Sprintf("Limite de l’inventaire graphique : %d %s ; au moins %d rencontrés. Le contrôle d’architecture approuvé et la proposition issue de ses règles restent utilisables ; pour un nouvel inventaire manuel, choisissez un dépôt de taille adaptée.", e.Limit, e.Kind, e.Observed)
+}
+
 func Scan(root string) (Snapshot, error) {
 	abs, err := filepath.Abs(root)
 	if err != nil {
@@ -67,7 +79,6 @@ func Scan(root string) (Snapshot, error) {
 	}
 	s := Snapshot{Project: filepath.Base(abs), Directories: []Directory{}, PythonFiles: []string{}, PythonRoots: []string{}, root: abs}
 	dirs := map[string]*Directory{}
-	entries := 0
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, e error) error {
 		if e != nil {
 			return e
@@ -77,10 +88,6 @@ func Scan(root string) (Snapshot, error) {
 				return fmt.Errorf("project must be a directory")
 			}
 			return nil
-		}
-		entries++
-		if entries > 100000 {
-			return fmt.Errorf("project metadata limit exceeded")
 		}
 		rel, e := filepath.Rel(abs, p)
 		if e != nil {
@@ -101,7 +108,7 @@ func Scan(root string) (Snapshot, error) {
 			return nil
 		}
 		if len(s.files) >= 20000 {
-			return fmt.Errorf("project source metadata limit exceeded")
+			return &metadataLimitError{Kind: "sources reconnues", Limit: 20000, Observed: len(s.files) + 1}
 		}
 		s.files = append(s.files, rel)
 		py := strings.HasSuffix(strings.ToLower(rel), ".py")
@@ -111,7 +118,7 @@ func Scan(root string) (Snapshot, error) {
 		for dir := filepath.ToSlash(filepath.Dir(rel)); dir != "."; dir = filepath.ToSlash(filepath.Dir(dir)) {
 			if dirs[dir] == nil {
 				if len(dirs) >= 3000 {
-					return fmt.Errorf("project directory metadata limit exceeded")
+					return &metadataLimitError{Kind: "dossiers contenant des sources", Limit: 3000, Observed: len(dirs) + 1}
 				}
 				dirs[dir] = &Directory{Path: dir, Suggested: suggestion(filepath.Base(dir))}
 			}

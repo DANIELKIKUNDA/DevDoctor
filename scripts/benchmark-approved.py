@@ -12,8 +12,10 @@ import subprocess
 import sys
 import time
 
-# SHA-256 of the RC2 Windows executable delivered to Daniel on 26 Dec 2026.
+# Verified previous candidate binaries; do not run arbitrary selections.
 RC2_WINDOWS_SHA256 = "7e1cd8be49cffa1a727366ee334052534bdc68ed4bb42c1cf94f13dae18c310d"
+RC3_WINDOWS_SHA256 = "5cae31839a1eb6c550abf698a78fb742f60463a22cfc7a8ed8c72bbf57a13f80"
+PREVIOUS_WINDOWS_SHA256 = {RC2_WINDOWS_SHA256, RC3_WINDOWS_SHA256}
 SHA = re.compile(r"[0-9a-f]{64}")
 
 
@@ -57,10 +59,39 @@ def equal_legacy(before, after, key=""):
         return isinstance(after, dict) and all(
             k in after and equal_legacy(v, after[k], k) for k, v in before.items())
     if isinstance(before, list) and key == "advisories":
-        return isinstance(after, list) and all(item in after for item in before)
+        return isinstance(after, list) and all(
+            any(advisory_equal(item, candidate) for candidate in after) for item in before)
     if isinstance(before, list):
         return isinstance(after, list) and len(before) == len(after) and all(
             equal_legacy(a, b) for a, b in zip(before, after))
+    return before == after
+
+
+def advisory_equal(old, new):
+    if old == new:
+        return True
+    # RC4 intentionally makes this single advisory more precise, without
+    # changing its code or removing any other field.
+    return (isinstance(old, dict) and isinstance(new, dict)
+            and old.get("code") == new.get("code") == "ARCH_POLICY_DOCUMENT_EXPORT_MISSING"
+            and isinstance(old.get("message"), str)
+            and isinstance(new.get("message"), str)
+            and new["message"].startswith(old["message"] + " ")
+            and {k: v for k, v in old.items() if k != "message"}
+            == {k: v for k, v in new.items() if k != "message"})
+
+
+def equal_rc3(before, after, key=""):
+    """Require exact data except an explicitly enriched PDF/Excel advisory."""
+    if isinstance(before, dict):
+        return isinstance(after, dict) and before.keys() == after.keys() and all(
+            equal_rc3(v, after[k], k) for k, v in before.items())
+    if isinstance(before, list):
+        if not isinstance(after, list) or len(before) != len(after):
+            return False
+        if key == "advisories":
+            return all(advisory_equal(a, b) for a, b in zip(before, after))
+        return all(equal_rc3(a, b) for a, b in zip(before, after))
     return before == after
 
 
@@ -94,7 +125,7 @@ def compare_scan(binary, project, manifest, sha, timings=False):
 
 
 def benchmark(before, before_sha, after, after_sha, project, manifest, sha, output,
-              rounds=2):
+              rounds=2, strict_rc3=False):
     before = checked_file(before, before_sha)
     after = checked_file(after, after_sha)
     if before == after or before_sha == after_sha:
@@ -120,7 +151,7 @@ def benchmark(before, before_sha, after, after_sha, project, manifest, sha, outp
                 raise ValueError("Résultat instable ; arrêtez les agents et recommencez.")
             previous[label] = result
             rows[label].append(measurement)
-        if not equal_legacy(previous["ancienne"], previous["nouvelle"]):
+        if not (equal_rc3 if strict_rc3 else equal_legacy)(previous["ancienne"], previous["nouvelle"]):
             raise ValueError("Les anciens résultats ont changé. Équivalence non démontrée.")
     if digest(after) != after_sha:
         raise ValueError("Nouvel exécutable modifié pendant la mesure.")
@@ -167,12 +198,15 @@ def interactive():
             parent=root
         ):
             return 0
-        old = filedialog.askopenfilename(title="Choisir l'ancien devdoctor.exe (RC2)",
+        old = filedialog.askopenfilename(title="Choisir l'ancien devdoctor.exe (RC2 ou RC3)",
                                          initialdir=Path.home() / "Downloads",
                                          filetypes=[("Exécutable DevDoctor", "devdoctor.exe")], parent=root)
         if not old:
             return 0
         before = Path(old).resolve(strict=True)
+        previous_sha = digest(before)
+        if previous_sha not in PREVIOUS_WINDOWS_SHA256:
+            raise ValueError("L’ancien exécutable ne correspond pas à la RC2 ou RC3 remise.")
         after = package / "devdoctor.exe"
         checksum_line = (package / "SHA256SUMS.txt").read_text(encoding="ascii").strip().split()
         if len(checksum_line) != 2 or checksum_line[1] != "devdoctor.exe":
@@ -200,12 +234,12 @@ def interactive():
                                             defaultextension=".json", filetypes=[("Rapport JSON", "*.json")], parent=root)
         if not dest:
             return 0
-        report, path = benchmark(before, RC2_WINDOWS_SHA256, after, checksum_line[0].lower(),
-                                 project, manifest, sha, Path(dest))
+        report, path = benchmark(before, previous_sha, after, checksum_line[0].lower(),
+                                 project, manifest, sha, Path(dest), strict_rc3=previous_sha == RC3_WINDOWS_SHA256)
         medians = report["medianes_secondes"]
         messagebox.showinfo("Mesure terminée", f"Ancienne : {medians['ancienne']:.2f} s\n"
                             f"Nouvelle : {medians['nouvelle']:.2f} s\n"
-                            f"Résultats identiques, {report['fichiers_controles']} fichiers contrôlés.\n"
+                            f"Résultats de contrôle équivalents, {report['fichiers_controles']} fichiers contrôlés.\n"
                             f"Rapport : {path}", parent=root)
         return 0
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:

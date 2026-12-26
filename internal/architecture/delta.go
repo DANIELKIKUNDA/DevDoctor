@@ -148,20 +148,67 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 	if err != nil {
 		return d, err
 	}
+	// AST reuse is scoped to this single comparison. The approved baseline
+	// is verified first; current bytes are always read and independently
+	// resolved against the current tree.
+	ctx = newScanReuse(ctx)
 	finishPreparation := stopTiming(ctx, "baseline_preparation")
-	tmp, err := os.MkdirTemp("", "devdoctor-architecture-base-")
+	entries, err := readTreeEntries(ctx, root, base)
 	if err != nil {
 		finishPreparation()
-		return d, deltaStage("baseline_archive", "ARCH_TEMP_UNAVAILABLE", "Cannot create temporary baseline directory.", err)
-	}
-	defer func() { finishCleanup := stopTiming(ctx, "cleanup"); _ = os.RemoveAll(tmp); finishCleanup() }()
-	verified, err := materializeVerifiedBaseline(ctx, root, base, tmp)
-	finishPreparation()
-	if err != nil {
 		return d, deltaStage("baseline_integrity", "ARCH_BASE_INTEGRITY_FAILED", "The approved Git baseline could not be materialized and verified against its source objects.", err)
 	}
+	var tmp string
+	var verified map[string][]byte
+	baseline := scanTree{root: root}
+	defer func() {
+		finishCleanup := stopTiming(ctx, "cleanup")
+		if tmp != "" {
+			_ = os.RemoveAll(tmp)
+		}
+		finishCleanup()
+	}()
+	prepareDisk := func() error {
+		var e error
+		tmp, e = os.MkdirTemp("", "devdoctor-architecture-base-")
+		if e != nil {
+			return deltaStage("baseline_archive", "ARCH_TEMP_UNAVAILABLE", "Cannot create temporary baseline directory.", e)
+		}
+		verified, e = materializeVerifiedEntries(ctx, root, base, tmp, entries)
+		if e != nil {
+			return deltaStage("baseline_integrity", "ARCH_BASE_INTEGRITY_FAILED", "The approved Git baseline could not be materialized and verified against its source objects.", e)
+		}
+		baseline = scanTree{root: tmp}
+		return nil
+	}
+	if ctx.Value(fullArchitectureScanKey{}) == nil && virtualEligible(entries) {
+		projected, e := loadVirtualBaseline(ctx, root, entries)
+		if e != nil {
+			finishPreparation()
+			return d, deltaStage("baseline_integrity", "ARCH_BASE_INTEGRITY_FAILED", "The approved Git baseline could not be materialized and verified against its source objects.", e)
+		}
+		baseline.projected = projected
+		verified = projected.digests
+		countTiming(ctx, "baseline_virtual_projection")
+	} else if e := prepareDisk(); e != nil {
+		finishPreparation()
+		return d, e
+	}
+	finishPreparation()
 	// The baseline is scanned with the exact same policy as the checkout.
-	prior, err := Check(timingScope(ctx, "baseline"), tmp, policy)
+	prior, err := checkTree(timingScope(ctx, "baseline"), baseline, policy)
+	if baseline.projected != nil && baseline.projected.needsDisk {
+		// An ambiguous lookup requires the filesystem's actual matching
+		// semantics. Discard the virtual report and use the original path.
+		countTiming(ctx, "baseline_virtual_fallback")
+		finishFallback := stopTiming(ctx, "baseline_preparation")
+		e := prepareDisk()
+		finishFallback()
+		if e != nil {
+			return d, e
+		}
+		prior, err = checkTree(timingScope(ctx, "baseline"), baseline, policy)
+	}
 	if err != nil {
 		d.Coverage = aggregateCoverage(policy, prior, Report{}, false, false)
 		failure := deltaStage("baseline_analysis", "ARCH_BASE_ANALYSIS_FAILED", "Baseline source analysis could not complete; check the language providers and configured roots.", fmt.Errorf("base analysis: %w", err))
@@ -230,7 +277,7 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 	// Do not infer a clean worktree from base==HEAD or Git status alone:
 	// ignored/assume-unchanged source files can still be analyzed.
 	if base == head && len(d.New) == 0 && len(d.Resolved) == 0 &&
-		sameInventorySources(ctx, tmp, root, prior.Inventory, now.Inventory, verified) {
+		sameInventorySources(ctx, baseline, root, prior.Inventory, now.Inventory, verified) {
 		d.Advisories = append(d.Advisories, ComparisonAdvisory{Code: "ARCH_SAME_SOURCE", Message: "The reference and HEAD are the same commit and the recognized source files match; no changed source was verified. Choose a different approved reference to evaluate earlier changes."})
 	}
 	if advisory := localMainAdvisory(ctx, root, head); advisory != nil {
@@ -242,7 +289,7 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 // sameInventorySources compares raw recognized source bytes, including
 // ignored and unclassified sources; a partial verification cannot trigger
 // the advisory. Technical pruned directories are not compared.
-func sameInventorySources(ctx context.Context, base, current string, a, b SourceInventory, verified map[string][]byte) bool {
+func sameInventorySources(ctx context.Context, base scanTree, current string, a, b SourceInventory, verified map[string][]byte) bool {
 	collect := func(i SourceInventory) []string {
 		var all []string
 		for _, paths := range [][]string{i.CheckedPaths, i.UnclassifiedPaths, i.UnsupportedPaths, i.ExcludedPaths, i.RejectedPaths} {
@@ -294,11 +341,11 @@ func sameInventorySources(ctx context.Context, base, current string, a, b Source
 		if verified != nil {
 			l, ok = verified[rel]
 			if !ok && (rel == "go.mod" || rel == "go.sum") {
-				_, e := os.Lstat(filepath.Join(base, filepath.FromSlash(rel)))
+				_, e := base.stat(rel, true)
 				ok = os.IsNotExist(e)
 			}
 		} else {
-			l, ok = digest(base, rel)
+			l, ok = digest(base.root, rel)
 		}
 		r, ok2 := digest(current, rel)
 		if !ok || !ok2 || !bytes.Equal(l, r) {
@@ -409,6 +456,11 @@ func materializeVerifiedBaseline(ctx context.Context, root, base, dst string) (m
 	if err != nil {
 		return nil, err
 	}
+	return materializeVerifiedEntries(ctx, root, base, dst, entries)
+}
+
+func materializeVerifiedEntries(ctx context.Context, root, base, dst string, entries []baselineTreeEntry) (map[string][]byte, error) {
+	var err error
 	for _, entry := range entries {
 		if entry.name == "go.mod" {
 			if err = materializeTree(ctx, root, base, dst); err != nil {

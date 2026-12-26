@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"slices"
 	"testing"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 )
 
 func TestLegacyPolicyAdvisoryNonBlocking(t *testing.T) {
@@ -50,5 +53,56 @@ rules:
 		if !found {
 			t.Errorf("missing non-blocking advisory %s", code)
 		}
+	}
+}
+
+// The proposal fallback is intentionally metadata-only, but its path
+// classification must match repair when analyzers are available. Verify
+// excluded/unsupported/tests and structural rejections, not just happy paths.
+func TestUpgradeSourcePathsMatchesRepairInventory(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{
+		"src/domain/model.py":                     "pass\n",
+		"src/domain/model_test.go":                "package domain\n",
+		"src/ports/repo.py":                       "pass\n",
+		"src/docs/excluded.py":                    "pass\n",
+		"src/unsupported.java":                    "class Unsupported {}\n",
+		"src/contexts/one/model.py":               "pass\n",
+		"src/contexts/two/model.py":               "pass\n",
+		"src/unclassified/read_model.py":          "pass\n",
+		"vendor/node_modules/not-in-inventory.py": "pass\n",
+		"binary-assets/data.bin":                  "ignored metadata\n",
+	})
+	policy := []byte(`version: 1
+require_coverage: true
+python_roots: ["src"]
+coverage_scope: ["src/**/*.py"]
+coverage_exclude: ["src/docs/**"]
+read_only_python_paths: ["src/unclassified/read_model.py"]
+context_scope: ["src/contexts/**"]
+bounded_contexts:
+  one:
+    paths: ["src/contexts/one/**"]
+groups:
+  domain:
+    paths: ["src/domain/**"]
+`)
+	p, e := config.ParseArchitecturePolicy(policy)
+	if e != nil {
+		t.Fatal(e)
+	}
+	rep, e := Check(context.Background(), root, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	paths, unclassified, e := upgradeSourcePaths(context.Background(), root, p)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if !slices.Equal(paths, recognizedInventoryPaths(rep.Inventory)) || !slices.Equal(unclassified, rep.Inventory.UnclassifiedPaths) {
+		t.Fatalf("proposal metadata diverges from repair: paths=%v unclassified=%v repair=%+v", paths, unclassified, rep.Inventory)
+	}
+	if len(unclassified) != 1 || unclassified[0] != "src/ports/repo.py" {
+		t.Fatalf("wrong classified metadata: %v", unclassified)
 	}
 }

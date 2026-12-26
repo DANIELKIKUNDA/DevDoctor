@@ -4,7 +4,7 @@ Candidat privé Windows 64 bits (x64), non signé. Aucun abonnement, serveur
 ni clé d'IA nécessaires. Ne désactivez pas les protections Windows ; si
 Windows bloque le candidat, arrêtez-vous et demandez une version signée.
 
-Pour les changements et les limites de cette version : [bilan RC3](RC3_ACCEPTANCE.md).
+Pour les changements et les limites de cette version : [bilan RC4](RC4_ACCEPTANCE.md).
 
 ## Démarrer en deux clics (sans terminal)
 
@@ -47,10 +47,10 @@ d'origine reste aussi utilisable. Voir [STUDIO.md](STUDIO.md).
 
 ### Mesure de rapidité facultative
 
-Pour comparer la RC2 et la RC3 sur votre propre PC sans saisir de commandes,
+Pour comparer la RC3 (ou la RC2) et la RC4 sur votre propre PC sans saisir de commandes,
 gardez l'ancienne version puis double-cliquez sur **Mesurer DevDoctor.cmd**.
 Le robot requiert Python 3 avec tkinter, vous demande l'ancien exécutable
-RC2 exact, l'approbation existante et son SHA-256 conservé, puis un nouveau
+RC3 ou RC2 exact remis par le distributeur, l'approbation existante et son SHA-256 conservé, puis un nouveau
 fichier de rapport en dehors du dépôt. Il lance cinq analyses statiques
 successives, sans modifier le projet ni adopter de nouvelles règles.
 Fermez les agents qui modifient le code pendant la mesure. Les fenêtres
@@ -62,7 +62,7 @@ Dans PowerShell, depuis le dossier où se trouve le ZIP, comparez son SHA-256
 avec celui communiqué séparément par le distributeur :
 
 ```powershell
-Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.3.zip -Algorithm SHA256
+Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.4.zip -Algorithm SHA256
 ```
 
 Adaptez le nom au fichier téléchargé. Extrayez seulement après comparaison,
@@ -116,6 +116,9 @@ exécuté par le Studio, qui peut contrôler l’architecture en lecture seule
 avec des règles approuvées. Aucun fichier du projet n’est modifié. Ne remplacez
 pas une configuration déjà approuvée sans revue. Consultez
 [STUDIO.md](STUDIO.md) pour les étapes d'approbation et la configuration locale.
+Pour comprendre les cinq réglages avancés (imports dynamiques, couverture
+stricte, exclusions et motifs récursifs), utilisez le
+[guide des règles d'architecture](REGLES_ARCHITECTURE.md).
 Après avoir exporté et relu les règles, placez le YAML dans un dossier privé
 extérieur au projet. Arrêtez le Studio (Ctrl+C) et lancez :
 

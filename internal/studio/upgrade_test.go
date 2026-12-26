@@ -213,3 +213,85 @@ func TestPolicyUpgradeBrowser(t *testing.T) {
 	}
 	t.Log(string(out))
 }
+
+func scaleUpgradeFixture(t *testing.T) (*projectCatalog, approval, string) {
+	t.Helper()
+	c, a, store, _ := upgradeFixture(t)
+	root := c.roots[0].root
+	// Four already classified sources and a previously unclassified port.
+	// Add 3,633 classified Python sources and 115 explicitly pruned
+	// directories; the Git metadata directory is the 116th.
+	for i := 0; i < 3633; i++ {
+		if e := os.WriteFile(filepath.Join(root, "src", "domain", fmt.Sprintf("scale_%04d.py", i)), []byte("pass\n"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for i := 0; i < 115; i++ {
+		dir := filepath.Join(root, "assets", fmt.Sprintf("pkg_%03d", i), "node_modules")
+		if e := os.MkdirAll(dir, 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(filepath.Join(dir, "ignored.py"), []byte("not parsed\n"), 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	// The raw-entry failure is reproduced locally on Linux; CI's real
+	// browser run checks the 3,638-source/116-directory size everywhere.
+	if os.Getenv("DEVDOCTOR_LARGE_INVENTORY_TEST") == "1" {
+		for d := 0; d < 101; d++ {
+			dir := filepath.Join(root, "binary-assets", fmt.Sprintf("%03d", d))
+			if e := os.MkdirAll(dir, 0700); e != nil {
+				t.Fatal(e)
+			}
+			for i := 0; i < 1000; i++ {
+				if e := os.WriteFile(filepath.Join(dir, fmt.Sprintf("%04d.bin", i)), nil, 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+		}
+	}
+	return c, a, store
+}
+
+func TestStudioScaleInitialInventory(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_SCALE_ACCEPTANCE") != "1" {
+		t.Skip("opt-in large inventory")
+	}
+	c, _, _ := scaleUpgradeFixture(t)
+	s, e := Scan(c.roots[0].root)
+	if e != nil || s.Sources != 3638 || s.ExcludedDirectories != 116 {
+		t.Fatalf("initial inventory: recognized=%d excluded_dirs=%d error=%v", s.Sources, s.ExcludedDirectories, e)
+	}
+}
+
+func TestPolicyUpgradeBrowserScale(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_GRAPHICAL_BROWSER") != "1" {
+		t.Skip("opt-in real Chromium acceptance")
+	}
+	c, a, store := scaleUpgradeFixture(t)
+	c.graphical = &graphicalOwner{storeBase: store, confirm: func(context.Context, string) (bool, error) { return true, nil }}
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	host := server.Listener.Addr().String()
+	prefix := "/" + strings.Repeat("b", 48) + "/"
+	server.Config.Handler = c.handler(host, prefix)
+	server.Start()
+	defer server.Close()
+	script, e := filepath.Abs("../../scripts/test-studio-upgrade-scale-browser.cjs")
+	if e != nil {
+		t.Fatal(e)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", script, server.URL+prefix, a.Base, a.Digest)
+	out, e := cmd.CombinedOutput()
+	if e != nil {
+		t.Fatalf("scale browser: %v\n%s", e, out)
+	}
+	if c.approved[0] != a {
+		t.Fatal("approval changed by browser")
+	}
+	if got, e := os.ReadFile(a.Policy); e != nil || string(got) != oldUpgradePolicy {
+		t.Fatal("RC1 policy modified")
+	}
+	t.Log(string(out))
+}

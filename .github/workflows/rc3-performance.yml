@@ -1,12 +1,5 @@
 name: RC3 native Windows performance
 on:
-  push:
-    branches: ["feat/**"]
-    paths:
-      - 'internal/architecture/**'
-      - 'internal/cli/**'
-      - 'scripts/benchmark-architecture.py'
-      - '.github/workflows/rc3-performance.yml'
   workflow_dispatch:
 permissions:
   contents: read

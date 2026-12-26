@@ -128,8 +128,13 @@ L'interface utilise les polices système, sans dépendance graphique externe.
    ne peut ni classer silencieusement des dossiers actuellement écartés ni
    créer un chevauchement. La détection ne lit pas le contenu
    des sources ; elle ignore les dossiers techniques et masqués, les liens
-   symboliques et limite l'inventaire à 100 000 entrées, 20 000 sources et
-   3 000 dossiers de sources. Les limites dépassées arrêtent le Studio.
+   symboliques ; l'inventaire graphique est limité à 20 000 sources et
+   3 000 dossiers contenant des sources. Les ressources non sources ne
+   comptent plus dans cette limite. Si elle est dépassée, le Studio indique
+   la limite, le nombre minimal rencontré et l'alternative (contrôle approuvé
+   ou proposition par la commande existante). La proposition elle-même
+   réutilise l'inventaire du contrôle et n'a pas de plafond distinct sur les
+   entrées brutes ; les limites de sécurité propres aux analyseurs restent.
 3. Confirmer les racines d'import Python ; le réglage AST TypeScript est
    facultatif et nécessite Node et TypeScript approuvés. Pour CQRS, sélectionner
    explicitement les fichiers de lecture Python. Les alias TypeScript, les
@@ -360,7 +365,7 @@ d'approbation ne doit jamais être modifié pour faire passer une correction.
 Aucun contrôle de livraison complet n'est implicite.
 
 
-## Lecture des résultats RC2
+## Lecture des résultats d'architecture
 
 Le contrôle montre le nombre de fichiers sources reconnus, analysés, non
 classés, explicitement exclus, non pris en charge ainsi que les fichiers dont
@@ -377,16 +382,19 @@ un périmètre strict explicite (`coverage_scope`) ; les exclusions
 et restent affichées. Le mode historique utilise la recherche de préfixe
 originale ; un motif récursif `**` nécessite `recursive_patterns: true`.
 Les motifs de couverture, nouveaux en RC2, sont récursifs.
+Pour choisir ces réglages et les imports dynamiques, consultez le
+[guide des règles d'architecture avec un YAML complet](REGLES_ARCHITECTURE.md).
 
 Le moteur indique si la référence et les sources reconnues sont identiques
 (et donc aucun nouveau code n'a été comparé), ou si le code est en retard ou
 diverge d'une référence main **locale**, sans connexion réseau. Une copie de
 travail modifiée n'est pas dispensée du contrôle.
 
-**Autotest du moteur** : depuis le tableau de bord, lancez les 12 pièges
-intégrés dans une fixture temporaire ; aucune modification du projet. Ce
-test démontre la capacité de détection de ces cas précis, pas toutes les
-règles métier. Équivalent agent : `devdoctor architecture self-test`.
+**Autotest du moteur** : depuis le tableau de bord, lancez les scénarios
+intégrés (19 dans cette version) sur des sources fictives temporaires ;
+aucune modification du projet. Le test comporte des anomalies à détecter
+et des cas corrects à accepter. Il démontre ces cas précis, pas toutes
+les règles métier. Équivalent agent : `devdoctor architecture self-test`.
 
 **Qualité et tests** : disponibilité des outils externes rapportée via PATH,
 sans exécution ni installation. Les versions, dépendances du projet et

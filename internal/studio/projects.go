@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -105,7 +106,14 @@ func (c *projectCatalog) snapshot(id int) (Snapshot, error) {
 		return c.cached, nil
 	}
 	s, e := Scan(p.root)
-	if e != nil || !p.valid() || s.root != p.root {
+	if e != nil {
+		var limit *metadataLimitError
+		if errors.As(e, &limit) {
+			return Snapshot{}, limit
+		}
+		return Snapshot{}, fmt.Errorf("inventaire du projet indisponible")
+	}
+	if !p.valid() || s.root != p.root {
 		return Snapshot{}, fmt.Errorf("inventaire du projet indisponible")
 	}
 	c.cachedID = id

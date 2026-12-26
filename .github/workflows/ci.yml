@@ -35,8 +35,23 @@ jobs:
         run: go vet ./...
       - name: Tests
         run: go test -count=1 ./...
+      - name: Large-project RC1 approval regression (3638 sources)
+        shell: bash
+        env:
+          DEVDOCTOR_SCALE_ACCEPTANCE: '1'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then export DEVDOCTOR_LARGE_INVENTORY_TEST=1; fi
+          go test ./internal/cli -run '^TestPolicyUpgradeScaleCLI$' -count=1 -v
+          go test ./internal/studio -run '^TestStudioScaleInitialInventory$' -count=1 -v
       - name: Build
         run: go build -trimpath ./cmd/devdoctor
+      - name: Run the packaged French architecture policy example
+        shell: bash
+        run: |
+          case "${RUNNER_OS}" in
+            Windows) python -B scripts/test-documented-policy.py ./devdoctor.exe ;;
+            *) python3 -B scripts/test-documented-policy.py ./devdoctor ;;
+          esac
       - name: Windows portable package and installer smoke test
         if: matrix.os == 'windows-latest'
         shell: pwsh
@@ -141,7 +156,7 @@ jobs:
       - name: RC3 dynamic import regressions with real TypeScript AST
         run: |
           export DEVDOCTOR_TYPESCRIPT_MODULE="$(npm root -g)/typescript/lib/typescript.js"
-          go test ./internal/architecture -run '^TestRC3TypeScriptCalculatedDynamicImports$' -count=1 -v
+          go test ./internal/architecture -run '^(TestRC3TypeScriptCalculatedDynamicImports|TestRC4VirtualTypeScriptParity)$' -count=1 -v
 
 
   studio-browser:

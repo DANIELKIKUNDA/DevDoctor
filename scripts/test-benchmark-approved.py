@@ -19,9 +19,19 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("--before", type=Path, required=True)
     p.add_argument("--after", type=Path, required=True)
+    p.add_argument("--strict-rc3", action="store_true")
     args = p.parse_args()
     fixture = load("fixture", "benchmark-architecture.py")
     helper = load("helper", "benchmark-approved.py")
+    advisory = {"code": "ARCH_POLICY_DOCUMENT_EXPORT_MISSING", "message": "Missing."}
+    old = {"result": {"advisories": [advisory], "existing_count": 3}}
+    enriched = {"result": {"advisories": [{"code": advisory["code"], "message": "Missing. PDF: reportlab."}], "existing_count": 3}}
+    assert helper.equal_rc3(old, enriched)
+    enriched["result"]["existing_count"] = 2
+    assert not helper.equal_rc3(old, enriched)
+    enriched["result"]["existing_count"] = 3
+    enriched["result"]["advisories"].append({"code": "OTHER", "message": "New"})
+    assert not helper.equal_rc3(old, enriched)
     with tempfile.TemporaryDirectory(prefix="dd-approved-benchmark-") as tmp:
         directory = Path(tmp).resolve()
         root, base, policy, sha = fixture.fixture(directory)
@@ -57,7 +67,7 @@ def main():
         else:
             raise AssertionError("unapproved bytes accepted")
         assert not output.exists()
-        report, path = helper.benchmark(*pins, output)
+        report, path = helper.benchmark(*pins, output, strict_rc3=args.strict_rc3)
         assert path == output
         assert report["resultats_anciens_inchanges"] and report["profil_identique"]
         assert report["code_sortie"] == 10 and report["fichiers_controles"] == 792

@@ -126,3 +126,117 @@ rules:
 		t.Fatal("candidate file created")
 	}
 }
+
+// Opt-in large-tree regression reproduces the RC3 raw directory-entry cap
+// without delaying every CI job or making Windows create 100,000 tiny files.
+func TestPolicyUpgradeScaleCLI(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_SCALE_ACCEPTANCE") != "1" {
+		t.Skip("opt-in large proposal fixture")
+	}
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	outer, _ := filepath.EvalSymlinks(t.TempDir())
+	write := func(rel string, data []byte) {
+		t.Helper()
+		f := filepath.Join(root, filepath.FromSlash(rel))
+		if e := os.MkdirAll(filepath.Dir(f), 0700); e != nil {
+			t.Fatal(e)
+		}
+		if e := os.WriteFile(f, data, 0600); e != nil {
+			t.Fatal(e)
+		}
+	}
+	for i := 0; i < 3634; i++ {
+		write(fmt.Sprintf("src/domain/model_%04d.py", i), []byte("pass\n"))
+	}
+	for _, name := range []string{"application/use.py", "infra/db.py", "interfaces/route.py", "ports/repository.py"} {
+		write("src/"+name, []byte("pass\n"))
+	}
+	initGitProject(t, root)
+	cmd := exec.Command("git", "rev-parse", "HEAD")
+	cmd.Dir = root
+	b, e := cmd.Output()
+	if e != nil {
+		t.Fatal(e)
+	}
+	base := strings.TrimSpace(string(b))
+	for i := 0; i < 115; i++ {
+		write(fmt.Sprintf("assets/pkg_%03d/node_modules/ignored.py", i), []byte("not parsed\n"))
+	}
+	if os.Getenv("DEVDOCTOR_LARGE_INVENTORY_TEST") == "1" {
+		for d := 0; d < 101; d++ {
+			dir := filepath.Join(root, "binary-assets", fmt.Sprintf("%03d", d))
+			if e = os.MkdirAll(dir, 0700); e != nil {
+				t.Fatal(e)
+			}
+			for i := 0; i < 1000; i++ {
+				if e = os.WriteFile(filepath.Join(dir, fmt.Sprintf("%04d.bin", i)), nil, 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
+		}
+	}
+	data := []byte(`version: 1
+require_coverage: true
+python_roots: ["src"]
+groups:
+  domain:
+    paths: ["src/domain/**"]
+  application:
+    paths: ["src/application/**"]
+  infrastructure:
+    paths: ["src/infra/**"]
+  interfaces:
+    paths: ["src/interfaces/**"]
+rules:
+  application:
+    deny: ["infrastructure"]
+`)
+	policy := filepath.Join(outer, "rc1.yaml")
+	if e = os.WriteFile(policy, data, 0600); e != nil {
+		t.Fatal(e)
+	}
+	manifest := filepath.Join(outer, "rc1-approval.json")
+	m, _ := json.Marshal([]map[string]string{{"project": root, "base_commit": base, "policy": policy, "policy_sha256": fmt.Sprintf("%x", sha256.Sum256(data))}})
+	if e = os.WriteFile(manifest, m, 0600); e != nil {
+		t.Fatal(e)
+	}
+	digest := fmt.Sprintf("%x", sha256.Sum256(m))
+	out, stderr, code := runCLI(t, []string{"--project", root, "--format", "agent-json", "architecture", "propose-upgrade", manifest, digest, filepath.Join(outer, "new-proposal.yaml")})
+	if code != ExitOK {
+		t.Fatalf("large RC1 proposal failed: %d %s %s", code, out, stderr)
+	}
+	var result struct {
+		Result struct {
+			Before struct {
+				Verified  bool `json:"verified"`
+				Inventory struct {
+					Checked             int `json:"checked_files"`
+					Sources             int `json:"source_files"`
+					ExcludedDirectories int `json:"excluded_directory_count"`
+				} `json:"inventory"`
+			} `json:"before"`
+			After struct {
+				Verified  bool `json:"verified"`
+				Inventory struct {
+					Checked             int `json:"checked_files"`
+					Sources             int `json:"source_files"`
+					ExcludedDirectories int `json:"excluded_directory_count"`
+				} `json:"inventory"`
+			} `json:"after"`
+		} `json:"result"`
+	}
+	if e = json.Unmarshal([]byte(out), &result); e != nil {
+		t.Fatal(e)
+	}
+	before, after := result.Result.Before, result.Result.After
+	if !before.Verified || !after.Verified || before.Inventory.Sources != 3638 || after.Inventory.Sources != 3638 || before.Inventory.Checked != 3637 || after.Inventory.Checked != 3638 || before.Inventory.ExcludedDirectories != 116 || after.Inventory.ExcludedDirectories != 116 {
+		t.Fatalf("proposal coverage mismatch: %+v", result)
+	}
+	t.Logf("large RC1 proposal: recognized=%d before=%d after=%d excluded_dirs=%d", before.Inventory.Sources, before.Inventory.Checked, after.Inventory.Checked, after.Inventory.ExcludedDirectories)
+	if got, e := os.ReadFile(manifest); e != nil || !bytes.Equal(got, m) {
+		t.Fatal("old manifest modified")
+	}
+	if got, e := os.ReadFile(policy); e != nil || !bytes.Equal(got, data) {
+		t.Fatal("old policy modified")
+	}
+}

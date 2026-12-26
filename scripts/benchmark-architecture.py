@@ -3,6 +3,7 @@
 import argparse
 import ctypes
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -23,7 +24,7 @@ def run_git(root, *args):
     ).strip()
 
 
-def fixture(directory):
+def fixture(directory, identical=False, opaque_resources=800):
     root = directory / "projet synthétique école"
     root.mkdir()
     groups = ["domain", "application", "infrastructure", "interfaces"]
@@ -64,7 +65,7 @@ export function total(n: number) {{ return n + constant{i}; }}
 """)
     # Opaque regular resources are deliberately numerous (baseline projection
     # creates empty placeholders). This is not derived from a real project.
-    for i in range(800):
+    for i in range(opaque_resources):
         write(f"assets/group_{i // 40:02}/res_{i:04}.dat", (f"fictitious {i}\n" * 30))
     # Git settings isolated; no hooks or remote. Pin the committed bytes.
     run_git(root, "init", "-b", "main")
@@ -81,6 +82,8 @@ export function total(n: number) {{ return n + constant{i}; }}
     p = root / "src/application/model_002.py"
     with p.open("a", encoding="utf-8", newline="\n") as f:
         f.write("violation = 'SELECT name FROM pupils'\n")
+    if identical:
+        run_git(root, "restore", "--worktree", "--", "src")
     policy = directory / "approved.yaml"
     policy.write_text(
         "version: 1\nrequire_coverage: true\npython_roots: [\"src\"]\n"
@@ -130,7 +133,7 @@ def machine():
     return data
 
 
-def scan(binary, fixture_args, profiled):
+def scan(binary, fixture_args, profiled, identical=False):
     root, base, policy, digest = fixture_args
     args = [str(binary.resolve()), "--project", str(root), "--base", base,
             "--format", "agent-json", "architecture", "repair", str(policy), digest]
@@ -164,10 +167,11 @@ def scan(binary, fixture_args, profiled):
     elapsed = time.perf_counter() - start
     payload = json.loads(stdout)
     result = payload.get("result", {})
-    if p.returncode != 10 or payload.get("status") != "failed" or (
+    expected = (792, 2, 0, 0) if identical else (792, 1, 1, 1)
+    if p.returncode != (0 if identical else 10) or payload.get("status") != ("pass" if identical else "failed") or (
         result.get("checked_files"), result.get("existing_count"),
         result.get("new_count"), result.get("resolved_count")
-    ) != (792, 1, 1, 1):
+    ) != expected:
         raise RuntimeError(f"Unexpected result: {p.returncode} {stdout} {stderr}")
     row = {"wall_seconds": round(elapsed, 4)}
     if peaks:
@@ -181,9 +185,14 @@ def scan(binary, fixture_args, profiled):
     return payload, row
 
 
-def same_legacy_projection(before, after, allow_additive):
-    if not allow_additive:
+def same_legacy_projection(before, after, allow_additive, strict_rc3=False):
+    if not allow_additive and not strict_rc3:
         return before == after
+    spec = importlib.util.spec_from_file_location("approved_benchmark", Path(__file__).with_name("benchmark-approved.py"))
+    helper = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(helper)
+    if strict_rc3:
+        return helper.equal_rc3(before, after)
     # Compare every old scalar/array/object. New advisory entries are additive
     # human guidance, not findings; all old entries must remain unchanged.
     def old_fields_equal(old, new, key=""):
@@ -191,7 +200,7 @@ def same_legacy_projection(before, after, allow_additive):
             return isinstance(new, dict) and all(
                 k in new and old_fields_equal(v, new[k], k) for k, v in old.items())
         if isinstance(old, list) and key == "advisories":
-            return all(item in new for item in old)
+            return isinstance(new, list) and all(any(helper.advisory_equal(item, candidate) for candidate in new) for item in old)
         if isinstance(old, list):
             return isinstance(new, list) and len(old) == len(new) and all(
                 old_fields_equal(a, b) for a, b in zip(old, new))
@@ -206,13 +215,18 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--allow-additive-advisories", action="store_true")
+    parser.add_argument("--allow-document-advisory-refinement", action="store_true")
+    parser.add_argument("--identical", action="store_true")
+    parser.add_argument("--opaque-resources", type=int, default=800)
     args = parser.parse_args()
     if not 2 <= args.rounds <= 10:
         parser.error("rounds must be between 2 and 10")
+    if not 0 <= args.opaque_resources <= 5000:
+        parser.error("opaque resources must be between 0 and 5000")
     if not os.environ.get("DEVDOCTOR_TYPESCRIPT_MODULE"):
         parser.error("trusted TypeScript provider required outside fixture")
     with tempfile.TemporaryDirectory(prefix="dd-rc3-benchmark-") as tmp:
-        inputs = fixture(Path(tmp))
+        inputs = fixture(Path(tmp), args.identical, args.opaque_resources)
         rows = {"before": [], "after": []}
         old = new = None
         # Alternate order to reduce warm OS-cache bias. Timed scan for each
@@ -220,7 +234,7 @@ def main():
         for i in range(args.rounds):
             for label in (["before", "after"] if i % 2 == 0 else ["after", "before"]):
                 binary = args.before if label == "before" else args.after
-                payload, row = scan(binary, inputs, False)
+                payload, row = scan(binary, inputs, False, args.identical)
                 prior = old if label == "before" else new
                 if prior is not None and payload != prior:
                     raise RuntimeError("Repeated scan results changed")
@@ -229,20 +243,21 @@ def main():
                 else:
                     new = payload
                 rows[label].append(row)
-            if not same_legacy_projection(old, new, args.allow_additive_advisories):
+            if not same_legacy_projection(old, new, args.allow_additive_advisories, args.allow_document_advisory_refinement):
                 raise RuntimeError("Comparison changed legacy findings or result")
-        profiled, measured = scan(args.after, inputs, True)
+        profiled, measured = scan(args.after, inputs, True, args.identical)
         if profiled != new:
             raise RuntimeError("Profiling changed the architecture result")
         report = {
-            "fixture": {"python": 632, "typescript": 160, "opaque_resources": 800,
+            "fixture": {"python": 632, "typescript": 160, "opaque_resources": args.opaque_resources, "identical": args.identical,
                         "project_code_executed": False, "network": False},
             "machine": machine(),
             "before_version": subprocess.check_output([str(args.before.resolve()), "version"], text=True).strip(),
             "after_version": subprocess.check_output([str(args.after.resolve()), "version"], text=True).strip(),
             "reference": inputs[1], "policy_sha256": inputs[3],
             "legacy_result_equal": True, "profiled_result_equal": True,
-            "expected_exit_code": 10, "existing": 1, "new": 1, "resolved": 1,
+            "expected_exit_code": 0 if args.identical else 10, "existing": 2 if args.identical else 1,
+            "new": 0 if args.identical else 1, "resolved": 0 if args.identical else 1,
             "rounds": rows,
             "medians_seconds": {key: statistics.median(x["wall_seconds"] for x in data)
                                 for key, data in rows.items()},
