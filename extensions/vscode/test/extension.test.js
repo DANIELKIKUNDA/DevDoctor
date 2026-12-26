@@ -21,6 +21,8 @@ test('extension entry point: configure with consent, run, problems, invalidation
     const base=git('rev-parse','HEAD');
     await fs.writeFile(policy,'version: 1\nrequire_coverage: true\npython_roots: ["src"]\ngroups:\n  domain:\n    paths: ["src/domain/**"]\n  application:\n    paths: ["src/application/**"]\n  infrastructure:\n    paths: ["src/infra/**"]\nrules:\n  application:\n    deny: ["infrastructure"]\n    deny_imports: ["sqlalchemy"]\n    deny_python_sql: true\n');
     const binary=await fs.realpath(process.env.DEVDOCTOR_TEST_BINARY);
+    const manifest=path.join(dir,'approved.json');
+    await fs.writeFile(manifest,JSON.stringify([{project:await fs.realpath(root),base_commit:base,policy:await fs.realpath(policy),policy_sha256:await core.fileDigest(policy,1024*1024)}]));
     const uri=p=>({scheme:'file',fsPath:p,toString:()=>p});
     const folder={name:'projet-test',uri:uri(root)};
     const commands=new Map(),state=new Map(),problems=new Map(),output=[],warn=[],errors=[],events={};
@@ -48,10 +50,10 @@ test('extension entry point: configure with consent, run, problems, invalidation
     try{extension=require('../extension');}finally{Module._load=original;}
     extension.activate({subscriptions:[],globalState:{get:k=>state.get(k),update:async(k,v)=>{if(v===undefined)state.delete(k);else state.set(k,v);}}});
     assert.equal(commands.size,4);assert.equal(progress,0);
-    function pins(){return Promise.all([core.fileDigest(binary,100*1024*1024),core.fileDigest(policy,1024*1024)]);}
-    files=[binary,policy];inputs=[...await pins(),base];consent=false;
+    function pins(){return Promise.all([core.fileDigest(binary,100*1024*1024),core.fileDigest(manifest,1024*1024)]);}
+    files=[binary,manifest];inputs=[...await pins()];consent=false;
     await commands.get('devdoctor.configure')();assert.equal(state.size,0);
-    files=[binary,policy];inputs=[...await pins(),base];consent=true;
+    files=[binary,manifest];inputs=[...await pins()];consent=true;
     await commands.get('devdoctor.configure')();assert.equal(state.size,1);assert.equal(progress,0);
     await commands.get('devdoctor.review')();assert.equal(progress,1);assert.equal(problems.size,0);assert.match(output.join('\n'),/Aucune nouvelle violation/);
     const probe=path.join(root,'src/application/probe.py');await fs.writeFile(probe,'import sqlalchemy\nquery = "SELECT id FROM students"\n');

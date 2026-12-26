@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"unicode"
 
@@ -12,10 +14,16 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/discovery"
 )
 
+type ToolAvailability struct {
+	Name       string   `json:"name"`
+	Available  bool     `json:"available"`
+	RequiredBy []string `json:"required_by,omitempty"`
+}
 type QualityInventory struct {
 	Technologies []string                   `json:"technologies"`
 	Checks       []discovery.SuggestedCheck `json:"checks"`
 	Unavailable  bool                       `json:"unavailable"`
+	Tools        []ToolAvailability         `json:"tools"`
 }
 
 type QualityProposal struct {
@@ -33,7 +41,7 @@ type QualityPreview struct {
 // Expose known check names, fixed argument vectors and project-relative
 // directories, never script bodies or arbitrary package metadata.
 func discoverQuality(root string) QualityInventory {
-	q := QualityInventory{Technologies: []string{}, Checks: []discovery.SuggestedCheck{}}
+	q := QualityInventory{Technologies: []string{}, Checks: []discovery.SuggestedCheck{}, Tools: inspectTools(nil)}
 	report, err := discovery.Scan(root)
 	if err != nil {
 		q.Unavailable = true
@@ -66,7 +74,36 @@ func discoverQuality(root string) QualityInventory {
 		}
 		q.Checks = append(q.Checks, check)
 	}
+	q.Tools = inspectTools(q.Checks)
 	return q
+}
+
+// LookPath only inspects availability; never executes even --version and never
+// searches arbitrary candidate-supplied executable paths. A match is not proof
+// of the tool version, trustworthiness or installed project dependencies.
+func inspectTools(checks []discovery.SuggestedCheck) []ToolAvailability {
+	required := map[string][]string{
+		"git":      {"Contrôle d’architecture"},
+		"gitleaks": nil, "trivy": nil, "docker": nil, "psql": nil,
+		"python": nil, "python3": nil, "py": nil, "node": nil, "npm": nil,
+		"pnpm": nil, "yarn": nil, "go": nil,
+	}
+	for _, c := range checks {
+		if _, known := required[c.Executable]; known {
+			required[c.Executable] = append(required[c.Executable], c.ID)
+		}
+	}
+	names := make([]string, 0, len(required))
+	for name := range required {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	tools := make([]ToolAvailability, 0, len(names))
+	for _, name := range names {
+		_, err := exec.LookPath(name)
+		tools = append(tools, ToolAvailability{Name: name, Available: err == nil, RequiredBy: required[name]})
+	}
+	return tools
 }
 
 func (s Snapshot) ProposeQuality(p QualityProposal) (QualityPreview, error) {

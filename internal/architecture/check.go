@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"os"
 	"os/exec"
-	pathmatch "path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -32,15 +31,16 @@ type Finding struct {
 	Fingerprint string `json:"fingerprint,omitempty"`
 }
 type Report struct {
-	Findings             []Finding      `json:"findings"`
-	ContextCheckedFiles  int            `json:"context_checked_files,omitempty"`
-	ContextCoverage      map[string]int `json:"context_coverage,omitempty"`
-	ReadOnlyCheckedFiles int            `json:"read_only_checked_files,omitempty"`
-	CheckedFiles         int            `json:"checked_files"`
-	Coverage             map[string]int `json:"coverage"`
-	Violations           int            `json:"violations"`
-	Waived               int            `json:"waived"`
-	Cycles               []string       `json:"cycles,omitempty"`
+	Findings             []Finding       `json:"findings"`
+	Inventory            SourceInventory `json:"inventory"`
+	ContextCheckedFiles  int             `json:"context_checked_files,omitempty"`
+	ContextCoverage      map[string]int  `json:"context_coverage,omitempty"`
+	ReadOnlyCheckedFiles int             `json:"read_only_checked_files,omitempty"`
+	CheckedFiles         int             `json:"checked_files"`
+	Coverage             map[string]int  `json:"coverage"`
+	Violations           int             `json:"violations"`
+	Waived               int             `json:"waived"`
+	Cycles               []string        `json:"cycles,omitempty"`
 }
 
 func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Report, error) {
@@ -50,7 +50,8 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		}
 	}
 	module := readModule(root)
-	r := Report{Coverage: map[string]int{}}
+	r := Report{Coverage: map[string]int{}, Inventory: newInventory()}
+	classify := newGroupClassifier(p.Groups, p.RecursivePatterns)
 	var files, pythonFiles, tsFiles, httpFiles []string
 	readOnly := map[string][]string{}
 	readOnlyCoverage := map[string]int{}
@@ -64,22 +65,53 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		if err != nil {
 			return err
 		}
+		rel, relErr := filepath.Rel(root, path)
+		if relErr != nil {
+			return relErr
+		}
+		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			name := d.Name()
-			if name == ".git" || name == "node_modules" || name == ".devdoctor-state" || name == "__pycache__" || name == ".venv" {
+			if rel != "." && technicalDirectory(d.Name()) {
+				r.Inventory.ExcludedDirectories = append(r.Inventory.ExcludedDirectories, rel)
 				return filepath.SkipDir
 			}
 			return nil
 		}
 		ext := strings.ToLower(filepath.Ext(path))
-		if !supportedSourceExtension(ext) || strings.HasSuffix(path, "_test.go") {
+		if SourceLanguage(rel) == "" {
 			return nil
 		}
-		rel, _ := filepath.Rel(root, path)
-		rel = filepath.ToSlash(rel)
-		fromGroups := groupsFor(rel, p.Groups)
-		contexts := contextsFor(rel, p.BoundedContexts)
-		inScope := matchAny(rel, p.ContextScope)
+		supported := supportedSourceExtension(ext)
+		r.Inventory.discover(rel, supported)
+		fromGroups := classify.groupsFor(rel)
+		contexts := contextsFor(rel, p.BoundedContexts, p.RecursivePatterns)
+		inScope := matchContextAny(rel, p.ContextScope, p.RecursivePatterns)
+		coverageScope := matchAny(rel, p.CoverageScope)
+		excluded := matchAny(rel, p.CoverageExclude)
+		// Explicit exclusions may not silence an architecture/context
+		// classification or read-only contract, even under a broad glob.
+		if excluded {
+			if len(fromGroups) > 0 || len(contexts) > 0 || inScope || matchAny(rel, p.ReadOnlyPythonPaths) {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_COVERAGE_EXCLUSION_OVERLAP", Severity: "error", File: rel, Message: "explicit coverage exclusion overlaps an approved rule"})
+				r.Inventory.record(rel, "rejected")
+			} else {
+				r.Inventory.record(rel, "excluded")
+			}
+			return nil
+		}
+		if !supported {
+			r.Inventory.record(rel, "unsupported")
+			if coverageScope {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_COVERAGE_UNSUPPORTED", Severity: "error", File: rel, Message: "no architecture analyzer is available for this source language"})
+			}
+			return nil
+		}
+		if ext == ".go" && strings.HasSuffix(rel, "_test.go") {
+			r.Inventory.record(rel, "excluded")
+			return nil
+		}
 		if inScope || len(contexts) > 0 {
 			if !inScope || len(contexts) != 1 {
 				code := "ARCH_CONTEXT_UNCLASSIFIED"
@@ -91,31 +123,40 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 				}
 				r.Violations++
 				r.Findings = append(r.Findings, Finding{Code: code, Severity: "error", File: rel, From: strings.Join(contexts, ","), Message: "each context source must be inside the declared scope and have exactly one owner"})
+				r.Inventory.record(rel, "rejected")
 				return nil
 			}
 			contextOwners[rel] = contexts[0]
 		}
 		if ext == ".py" {
 			for _, pattern := range p.ReadOnlyPythonPaths {
-				if match, _ := pathmatch.Match(pattern, rel); match {
+				if config.MatchArchitecturePattern(rel, pattern) {
 					readOnly[rel] = append(readOnly[rel], pattern)
 				}
 			}
 		}
 		if len(readOnly[rel]) > 0 && len(fromGroups) == 0 {
+			r.Inventory.record(rel, "rejected")
 			r.Violations++
 			r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_UNCLASSIFIED", Severity: "error", File: rel, Message: "read-only Python source must belong to one architecture group"})
 			return nil
 		}
 		if len(fromGroups) == 0 && contextOwners[rel] == "" {
+			r.Inventory.record(rel, "unclassified")
+			if coverageScope {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_COVERAGE_UNCLASSIFIED", Severity: "error", File: rel, Message: "source belongs to the explicit coverage scope but matches no approved group or context"})
+			}
 			return nil
 		}
 		if len(fromGroups) > 1 {
+			r.Inventory.record(rel, "rejected")
 			r.Violations++
 			r.Findings = append(r.Findings, Finding{Code: "ARCH_AMBIGUOUS_GROUP", Severity: "error", File: rel, From: strings.Join(fromGroups, ","), Message: "source file matches multiple architecture groups"})
 			return nil
 		}
 		if !d.Type().IsRegular() {
+			r.Inventory.record(rel, "rejected")
 			r.Violations++
 			r.Findings = append(r.Findings, Finding{Code: "ARCH_NONREGULAR_SOURCE", Severity: "error", File: rel, Message: "classified source is not a regular file"})
 			return nil
@@ -125,7 +166,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			pythonFiles = append(pythonFiles, rel)
 		} else if ext != ".go" && p.TypeScriptAST {
 			tsFiles = append(tsFiles, rel)
-			if p.Rules[groupFor(rel, p.Groups)].DenyTypeScriptHTTP {
+			if p.Rules[classify.groupFor(rel)].DenyTypeScriptHTTP {
 				httpFiles = append(httpFiles, rel)
 			}
 		}
@@ -152,7 +193,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		return r, err
 	}
 	for _, rel := range files {
-		from := groupFor(rel, p.Groups)
+		from := classify.groupFor(rel)
 		contextID := contextOwners[rel]
 		path := filepath.Join(root, filepath.FromSlash(rel))
 		ext := strings.ToLower(filepath.Ext(rel))
@@ -194,6 +235,14 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		}
 		r.CheckedFiles++
+		r.Inventory.record(rel, "checked")
+		if !p.TypeScriptAST && ext != ".py" && ext != ".go" {
+			r.Inventory.record(rel, "limited")
+			if matchAny(rel, p.CoverageScope) {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_COVERAGE_LIMITED", Severity: "error", File: rel, Message: "strict coverage scope requires the TypeScript AST provider for JavaScript/TypeScript sources"})
+			}
+		}
 		if from != "" {
 			r.Coverage[from]++
 		}
@@ -201,7 +250,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			r.ContextCheckedFiles++
 			r.ContextCoverage[contextID]++
 			for _, pattern := range p.ContextScope {
-				if boundaryMatch(rel, pattern) {
+				if boundaryMatch(rel, pattern, p.RecursivePatterns) {
 					scopeCoverage[pattern]++
 				}
 			}
@@ -209,7 +258,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 				contextPublicCoverage[contextID] = map[string]int{}
 			}
 			for _, pattern := range p.BoundedContexts[contextID].PublicPaths {
-				if boundaryMatch(rel, pattern) {
+				if boundaryMatch(rel, pattern, p.RecursivePatterns) {
 					contextPublicCoverage[contextID][pattern]++
 				}
 			}
@@ -232,7 +281,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			if dep.TargetRel == "" {
 				continue
 			}
-			targetGroups := groupsFor(dep.TargetRel, p.Groups)
+			targetGroups := classify.groupsFor(dep.TargetRel)
 			if len(targetGroups) == 0 {
 				continue
 			}
@@ -298,12 +347,33 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		}
 	}
+	// Reject an empty explicit scope rather than silently matching nothing.
+	if len(p.CoverageScope) > 0 {
+		for _, pattern := range p.CoverageScope {
+			if !matchInventoryAny(r.Inventory, pattern) {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_COVERAGE_SCOPE_EMPTY", Severity: "error", File: pattern, Message: "declared coverage scope matched no recognized source files"})
+			}
+		}
+	}
+	r.Inventory.finish()
 	r.Cycles = detectGoCycles(ctx, root)
 	for _, c := range r.Cycles {
 		r.Violations++
 		r.Findings = append(r.Findings, Finding{Code: "ARCH_IMPORT_CYCLE", Severity: "error", Message: c})
 	}
 	return r, nil
+}
+
+func matchInventoryAny(inventory SourceInventory, pattern string) bool {
+	for _, files := range [][]string{inventory.CheckedPaths, inventory.UnclassifiedPaths, inventory.UnsupportedPaths, inventory.RejectedPaths} {
+		for _, file := range files {
+			if config.MatchArchitecturePattern(file, pattern) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type sourceDependency struct {
@@ -440,38 +510,59 @@ func readModule(root string) string {
 	}
 	return ""
 }
-func groupsFor(path string, groups map[string]config.ArchitectureGroup) []string {
-	path = filepath.ToSlash(path)
+
+type groupedMatcher struct {
+	id       string
+	patterns []func(string) bool
+}
+
+// Reuse group classification for repeated dependency targets within a single
+// scan. Matchers and memo are always recreated per Check (never retained
+// across policy, project, working tree or baseline changes).
+type groupClassifier struct {
+	groups []groupedMatcher
+	memo   map[string][]string
+}
+
+func newGroupClassifier(groups map[string]config.ArchitectureGroup, recursive bool) *groupClassifier {
 	ids := make([]string, 0, len(groups))
 	for id := range groups {
 		ids = append(ids, id)
 	}
 	sort.Strings(ids)
-	var matches []string
+	c := &groupClassifier{memo: map[string][]string{}}
 	for _, id := range ids {
-		g := groups[id]
-		matched := false
-		for _, pat := range g.Paths {
-			pat = filepath.ToSlash(pat)
-			if strings.HasSuffix(pat, "/**") {
-				prefix := strings.TrimSuffix(pat, "**")
-				matched = strings.HasPrefix(path, prefix)
-			} else if ok, _ := filepath.Match(filepath.FromSlash(pat), filepath.FromSlash(path)); ok {
-				matched = true
+		g := groupedMatcher{id: id}
+		for _, pattern := range groups[id].Paths {
+			if recursive {
+				g.patterns = append(g.patterns, config.CompileArchitecturePattern(pattern))
+			} else {
+				g.patterns = append(g.patterns, config.CompileLegacyArchitecturePattern(pattern))
 			}
-			if matched {
+		}
+		c.groups = append(c.groups, g)
+	}
+	return c
+}
+func (c *groupClassifier) groupsFor(path string) []string {
+	path = filepath.ToSlash(path)
+	if matches, ok := c.memo[path]; ok {
+		return matches
+	}
+	var matches []string
+	for _, group := range c.groups {
+		for _, match := range group.patterns {
+			if match(path) {
+				matches = append(matches, group.id)
 				break
 			}
 		}
-		if matched {
-			matches = append(matches, id)
-		}
 	}
+	c.memo[path] = matches
 	return matches
 }
-
-func groupFor(path string, groups map[string]config.ArchitectureGroup) string {
-	matches := groupsFor(path, groups)
+func (c *groupClassifier) groupFor(path string) string {
+	matches := c.groupsFor(path)
 	if len(matches) == 1 {
 		return matches[0]
 	}

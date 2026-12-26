@@ -19,7 +19,7 @@ func FrenchFinding(code string) (string, string) {
 		return "Dépendance circulaire.", "Examiner le cycle dans le rapport détaillé et le rompre avec une abstraction autorisée."
 	case "ARCH_AMBIGUOUS_GROUP", "ARCH_AMBIGUOUS_TARGET", "ARCH_CONTEXT_UNCLASSIFIED", "ARCH_CONTEXT_AMBIGUOUS", "ARCH_CONTEXT_OUTSIDE_SCOPE", "ARCH_CONTEXT_UNCLASSIFIED_TARGET", "ARCH_CONTEXT_AMBIGUOUS_TARGET", "ARCH_CQRS_UNCLASSIFIED":
 		return "Classement architectural absent ou ambigu.", "Rétablir le classement prévu ou demander une validation du responsable de l'architecture."
-	case "ARCH_EMPTY_COVERAGE", "ARCH_CONTEXT_EMPTY_COVERAGE", "ARCH_CONTEXT_PUBLIC_EMPTY", "ARCH_CQRS_EMPTY_COVERAGE":
+	case "ARCH_EMPTY_COVERAGE", "ARCH_CONTEXT_EMPTY_COVERAGE", "ARCH_CONTEXT_PUBLIC_EMPTY", "ARCH_CQRS_EMPTY_COVERAGE", "ARCH_COVERAGE_UNCLASSIFIED", "ARCH_COVERAGE_SCOPE_EMPTY", "ARCH_COVERAGE_EXCLUSION_OVERLAP", "ARCH_COVERAGE_UNSUPPORTED", "ARCH_COVERAGE_LIMITED":
 		return "Périmètre d'analyse incomplet.", "Rétablir les sources et contrats attendus ; ne pas contourner les règles."
 	case "ARCH_NONREGULAR_SOURCE":
 		return "Fichier source non analysable.", "Rétablir un fichier source ordinaire dans le projet."

@@ -33,12 +33,19 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(digest, hashlib.sha256(archive.read_bytes()).hexdigest())
             with zipfile.ZipFile(archive) as z:
                 names = z.namelist()
-                expected = {"devdoctor.exe", "SHA256SUMS.txt", "install-windows.ps1", "LISEZ-MOI.md",
+                expected = {"devdoctor.exe", "SHA256SUMS.txt", "install-windows.ps1", "LISEZ-MOI.md", "Ouvrir DevDoctor Studio.cmd",
                             *("docs/" + name for name in PKG.GUIDES), *PKG.EXAMPLES}
                 self.assertEqual(set(names), expected)
                 self.assertEqual(len(names), len(expected))
                 self.assertIsNone(z.testzip())
                 self.assertEqual(z.read("devdoctor.exe"), raw)
+                launcher = z.read("Ouvrir DevDoctor Studio.cmd")
+                self.assertIn(b'"%~dp0devdoctor.exe" studio-desktop', launcher)
+                self.assertIn(b"DisableDelayedExpansion", launcher)
+                self.assertNotIn(b"%*", launcher)
+                self.assertNotIn(b"powershell", launcher.lower())
+                self.assertNotIn(b"bypass", launcher.lower())
+                self.assertNotIn(b"exec", launcher.lower())
                 self.assertEqual(z.read("SHA256SUMS.txt").decode(), hashlib.sha256(raw).hexdigest() + "  devdoctor.exe\n")
                 for name in names:
                     self.assertFalse(name.startswith("/") or ".." in pathlib.PurePosixPath(name).parts)

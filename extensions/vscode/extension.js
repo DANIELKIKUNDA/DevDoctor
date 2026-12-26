@@ -38,10 +38,9 @@ function activate(context){
         const folder=await choose();if(!folder)return;
         const binary=await pickFile('Choisir le binaire DevDoctor approuvé (hors du projet)');if(!binary)return;
         const binarySha256=await pin('SHA-256 approuvé du binaire, communiqué par le distributeur',core.SHA);if(!binarySha256)return;
-        const policy=await pickFile('Choisir la politique YAML approuvée (hors du projet)');if(!policy)return;
-        const policySha256=await pin('SHA-256 approuvé de la politique',core.SHA);if(!policySha256)return;
-        const base=await pin('Commit Git de référence déjà approuvé (40 ou 64 caractères), pas le HEAD candidat',core.GIT);if(!base)return;
-        const profile=await core.validateProfile(folder.uri.fsPath,{binary,binarySha256,policy,policySha256,base},roots().map(f=>f.uri.fsPath));
+        const manifest=await pickFile('Choisir le fichier JSON d’approbation créé dans DevDoctor Studio (hors du projet)');if(!manifest)return;
+        const manifestSha256=await pin('SHA-256 approuvé du fichier JSON affiché dans Studio',core.SHA);if(!manifestSha256)return;
+        const profile=await core.validateProfile(folder.uri.fsPath,{binary,binarySha256,manifest,manifestSha256},roots().map(f=>f.uri.fsPath));
         const ok=await vscode.window.showWarningMessage('Enregistrer ces références approuvées pour '+folder.name+' ? Aucun contrôle ne sera lancé automatiquement.',{modal:true},'Enregistrer');
         if(ok!=='Enregistrer')return;
         await context.globalState.update(key(folder),profile);
@@ -65,7 +64,14 @@ function activate(context){
             if(current!==epoch){vscode.window.showWarningMessage('Le projet a changé pendant le contrôle : relancez DevDoctor.');return;}
             const grouped=new Map();out.clear();
             out.appendLine('DevDoctor — '+new Date().toLocaleString());
-            out.appendLine(report.status==='pass'?'Aucune nouvelle violation détectée.':'Nouvelles violations : livraison à bloquer.');
+            out.appendLine(report.status==='pass'?'Aucune nouvelle violation dans le périmètre analysé.':'Nouvelles violations : livraison à bloquer.');
+            if(report.coverage){
+                const c=report.coverage;
+                out.appendLine('Couverture '+(c.status==='partial'?'PARTIELLE':'des sources reconnues')+' : '+c.checked+'/'+c.total+' analysées ; '+c.unclassified+' non classées, '+c.excluded+' exclues, '+c.unsupported+' non prises en charge, '+c.rejected+' non analysables et '+c.limited+' en analyse limitée.');
+                if(c.pruned)out.appendLine(c.pruned+' dossier(s) techniques ignorés (nombre de fichiers non connu).');
+            }else out.appendLine('Couverture globale non fournie par cette ancienne version du moteur.');
+            const warningText={ARCH_SAME_SOURCE:'Référence identique : aucun nouveau code comparé.',ARCH_LOCAL_MAIN_BEHIND:'Code en retard sur main locale.',ARCH_LOCAL_MAIN_DIVERGENCE:'Code divergent de main locale.'};
+            for(const code of report.advisories)out.appendLine('ATTENTION : '+warningText[code]);
             out.appendLine('Fichiers : '+report.checked+' | Préexistants : '+report.existing+' | Nouveaux : '+report.added+' | Résolus : '+report.resolved);
             out.appendLine('Les signalements préexistants restent à examiner. Ce rapport est un instantané, pas une certification métier.');
             for(const a of report.actions){
@@ -85,8 +91,9 @@ function activate(context){
             if(current!==epoch){clear();out.appendLine('Résultat périmé : des modifications ont été détectées.');vscode.window.showWarningMessage('Le projet a changé : relancez DevDoctor.');return;}
             for(const {uri,issues} of grouped.values())diagnostics.set(uri,issues);
             out.show(true);
-            const msg=report.status==='pass'?'DevDoctor : aucune nouvelle violation.':'DevDoctor : '+report.added+' nouvelle(s) violation(s). Consultez Problèmes.';
-            if(report.status==='pass')vscode.window.showInformationMessage(msg);else vscode.window.showWarningMessage(msg);
+            const uncertain=!report.coverage||report.coverage.status==='partial'||report.advisories.length>0;
+            const msg=report.status==='pass'?(uncertain?'DevDoctor : aucune nouvelle violation dans le périmètre analysé, voir les limites dans Sortie.':'DevDoctor : aucune nouvelle violation.'): 'DevDoctor : '+report.added+' nouvelle(s) violation(s). Consultez Problèmes.';
+            if(report.status==='pass'&&!uncertain)vscode.window.showInformationMessage(msg);else vscode.window.showWarningMessage(msg);
         }finally{busy=false;}
     }
     context.subscriptions.push(

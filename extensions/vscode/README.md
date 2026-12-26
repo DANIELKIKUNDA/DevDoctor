@@ -16,17 +16,19 @@ empreinte auprès du distributeur avant de l'installer.
 1. Ouvrez un dossier Git de confiance (pas un workspace virtuel).
 2. Ouvrez la palette Ctrl+Maj+P et lancez **DevDoctor : Configurer les références approuvées**.
 3. Sélectionnez le binaire DevDoctor installé hors du projet et saisissez
-   son SHA-256 approuvé. Sélectionnez ensuite la politique YAML approuvée
-   hors du projet et son SHA-256. Fournissez le commit Git de référence
-   déjà approuvé, sans calculer le HEAD candidat.
+   son SHA-256 approuvé. Sélectionnez ensuite le fichier JSON d'approbation
+   créé dans DevDoctor Studio, hors du projet, et saisissez le SHA-256 affiché
+   par Studio. Les règles et le commit approuvé sont récupérés depuis ce
+   fichier vérifié ; pas besoin de les saisir à nouveau.
 4. Confirmez l'enregistrement local. Les références restent dans l'état
    utilisateur de l'extension, et ne sont pas lues depuis les réglages
    du dépôt. Répétez cette étape si le responsable approuve une nouvelle
    version du binaire, de la politique ou de la référence.
 
-L'assistant graphique du binaire (`devdoctor --project PATH studio`) peut
-préparer un YAML ; il ne l'approuve pas. Aucun projet n'est configuré
-automatiquement par l'extension.
+Le lanceur graphique Windows peut préparer et enregistrer une politique
+après confirmation native du responsable. Les profils de l'extension
+configurés avec le YAML et le commit dans une ancienne version restent
+utilisables. Aucun projet n'est configuré automatiquement.
 
 ## Vérifier
 
@@ -35,7 +37,7 @@ Le binaire et la politique sont vérifiés avant chaque contrôle. Le rapport
 JSON est lu sans lancer de shell, les nouvelles violations apparaissent dans
 Problèmes et le résumé en français dans Sortie → DevDoctor. Cliquez une
 violation pour aller à son fichier. Les signalements préexistants sont
-comptés, sans les confondre avec les nouvelles erreurs.
+comptés, sans les confondre avec les nouvelles erreurs. Les sources non couvertes et une référence identique font apparaître un avertissement, même si aucun nouvel écart n’a été trouvé.
 
 Le contrôle est un instantané : les éditions observées invalident les
 diagnostics. Des changements externes à l'éditeur peuvent passer inaperçus ;

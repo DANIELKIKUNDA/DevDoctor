@@ -12,6 +12,9 @@ import (
 type ArchitecturePolicy struct {
 	Version             int
 	RequireCoverage     bool
+	CoverageScope       []string
+	CoverageExclude     []string
+	RecursivePatterns   bool
 	PythonRoots         []string
 	TypeScriptAST       bool
 	ReadOnlyPythonPaths []string
@@ -55,7 +58,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast", "coverage_scope", "coverage_exclude", "recursive_patterns"); err != nil {
 		return ArchitecturePolicy{}, err
 	}
 	p := ArchitecturePolicy{Groups: map[string]ArchitectureGroup{}, Rules: map[string]ArchitectureRule{}, Waivers: map[string]ArchitectureWaiver{}}
@@ -72,6 +75,32 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 		p.RequireCoverage, err = expectBool(x, "require_coverage")
 		if err != nil {
 			return p, err
+		}
+	}
+	if x := m["recursive_patterns"]; x != nil {
+		p.RecursivePatterns, err = expectBool(x, "recursive_patterns")
+		if err != nil {
+			return p, err
+		}
+	}
+	// An explicit scope strengthens group coverage; legacy policies still
+	// retain their group-coverage semantics and disclose uncovered sources.
+	if m["coverage_scope"] != nil {
+		p.CoverageScope, err = contextPatterns(m["coverage_scope"], "coverage_scope", true, true)
+		if err != nil {
+			return p, err
+		}
+		if !p.RequireCoverage {
+			return p, fmt.Errorf("coverage_scope requires require_coverage: true")
+		}
+	}
+	if m["coverage_exclude"] != nil {
+		p.CoverageExclude, err = contextPatterns(m["coverage_exclude"], "coverage_exclude", true, true)
+		if err != nil {
+			return p, err
+		}
+		if len(p.CoverageScope) == 0 {
+			return p, fmt.Errorf("coverage_exclude requires an explicit coverage_scope")
 		}
 	}
 	if x := m["typescript_ast"]; x != nil {
@@ -101,10 +130,9 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 		}
 		seen := map[string]bool{}
 		for _, pattern := range p.ReadOnlyPythonPaths {
-			_, matchErr := path.Match(pattern, "")
-			if matchErr != nil || !safeArchitectureRoot(pattern) || path.Clean(pattern) != pattern ||
-				strings.Contains(pattern, "**") || !strings.HasSuffix(pattern, ".py") || seen[pattern] {
-				return p, fmt.Errorf("invalid or duplicate read-only Python path %q (use project-relative .py glob, no recursive **)", pattern)
+			if !ValidArchitecturePattern(pattern) || (!p.RecursivePatterns && strings.Contains(pattern, "**")) ||
+				!strings.HasSuffix(pattern, ".py") || seen[pattern] {
+				return p, fmt.Errorf("invalid or duplicate read-only Python path %q (use project-relative .py glob)", pattern)
 			}
 			seen[pattern] = true
 		}
@@ -155,13 +183,19 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 			}
 			seenPaths := map[string]bool{}
 			for _, pattern := range g.Paths {
-				pattern = strings.TrimSpace(pattern)
-				if pattern == "" || looksAbsoluteCrossPlatform(pattern) {
-					return p, fmt.Errorf("%s.paths must contain non-empty project-relative patterns", path)
+				valid := ValidArchitecturePattern(pattern)
+				if !p.RecursivePatterns {
+					// Trailing /** was a literal prefix, not a recursive
+					// wildcard grammar. Preserve reviewed RC1 policies.
+					if strings.HasSuffix(pattern, "/**") {
+						base := strings.TrimSuffix(pattern, "/**")
+						valid = safeArchitectureRoot(base) && base != "." && pathpkgClean(base)
+					} else {
+						valid = ValidArchitecturePattern(pattern) && !strings.Contains(pattern, "**")
+					}
 				}
-				clean := filepath.Clean(filepath.FromSlash(strings.TrimSuffix(pattern, "/**")))
-				if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
-					return p, fmt.Errorf("%s path pattern must not escape project root", path)
+				if !valid {
+					return p, fmt.Errorf("%s contains invalid project-relative path pattern %q", path, pattern)
 				}
 				if seenPaths[pattern] {
 					return p, fmt.Errorf("%s contains duplicate path pattern %q", path, pattern)
@@ -313,4 +347,8 @@ func safeArchitectureRoot(value string) bool {
 	}
 	clean := filepath.ToSlash(filepath.Clean(value))
 	return clean != ".." && !strings.HasPrefix(clean, "../")
+}
+
+func pathpkgClean(value string) bool {
+	return path.Clean(value) == value && !strings.ContainsAny(value, "\\:\x00\r\n")
 }

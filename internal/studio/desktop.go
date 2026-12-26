@@ -1,0 +1,67 @@
+package studio
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// ServeDesktop is deliberately separate from the terminal/agent entry
+// points. A native picker authorizes the project; a native message box
+// confirms the specific approval. The browser never enumerates the disk.
+func ServeDesktop(ctx context.Context, output io.Writer) error {
+	userConfig, e := os.UserConfigDir()
+	if e != nil {
+		return fmt.Errorf("dossier de configuration personnel indisponible")
+	}
+	userConfig, e = filepath.EvalSymlinks(userConfig)
+	if e != nil || !filepath.IsAbs(userConfig) {
+		return fmt.Errorf("dossier de configuration personnel indisponible")
+	}
+	initial := filepath.Join(userConfig, "VolcanoTech", "DevDoctor", desktopStoreName)
+	selected, existing, e := desktopSelect(initial)
+	if e != nil || selected == "" {
+		return e // cancel does not write or launch anything
+	}
+	var c *projectCatalog
+	if existing {
+		if !strings.EqualFold(filepath.Ext(selected), ".json") {
+			return fmt.Errorf("sélectionnez un fichier d’approbation JSON")
+		}
+		if !isManagedApproval(selected, initial) {
+			// Legacy/relocated manifest: the native picker supplies the only
+			// path. A dedicated local page then requests the independently
+			// known digest before reading the manifest or any policy it names.
+			loader := &legacyLoader{manifest: selected, storeBase: userConfig, confirm: desktopConfirm}
+			return serveStudioAuto(ctx, loader.handler, output, desktopOpenBrowser)
+		}
+		var digest string
+		c, digest, e = reopenGraphical(selected)
+		if e != nil {
+			return fmt.Errorf("configuration d’approbation invalide : choisissez le fichier original ou utilisez studio-open avec son empreinte")
+		}
+		a := c.approved[0]
+		message := fmt.Sprintf("Ouvrir cette configuration EXISTANTE sans changer sa référence ?\n\nProjet : %s\nCommit approuvé : %s\nPolitique SHA-256 : %s\nManifest SHA-256 : %s\n\nConservez l’empreinte hors des projets. Une application exécutée avec votre compte peut altérer des fichiers de votre compte : l’empreinte n’est pas une signature.", displayPlain(a.Project, 1024), a.Base, a.Digest, digest)
+		ok, err := desktopConfirm(ctx, message)
+		if err != nil || !ok {
+			return err
+		}
+		// Files or project identities must not change during the dialog.
+		verified, e := loadPinnedCatalog(selected, digest)
+		if e != nil || !sameCatalogRoots(c, verified) {
+			return fmt.Errorf("configuration d’approbation modifiée depuis la confirmation")
+		}
+		c = verified
+		bindDesktopApprovals(c, selected, digest, userConfig, desktopConfirm)
+	} else {
+		c, e = newCatalog([]string{selected})
+		if e != nil {
+			return fmt.Errorf("dossier du projet indisponible")
+		}
+		c.graphical = &graphicalOwner{storeBase: userConfig, confirm: desktopConfirm}
+	}
+	return serveStudioAuto(ctx, c.handler, output, desktopOpenBrowser)
+}

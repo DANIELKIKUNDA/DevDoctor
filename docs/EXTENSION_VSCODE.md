@@ -25,8 +25,8 @@ cd extensions/vscode
 DEVDOCTOR_TEST_BINARY=/absolute/path/to/devdoctor node --test test/*.test.js
 ```
 
-Les huit tests vérifient la validation des empreintes, le périmètre
-des fichiers, le traitement JSON et code de sortie, annulation et limite
+Les tests vérifient la validation des empreintes, le périmètre
+des fichiers, l’import du fichier d’approbation Studio, la couverture et les avertissements, le traitement JSON et code de sortie, annulation et limite
 de sortie, appels sans shell, intégration du **vrai CLI** sur un dépôt
 Python temporaire (séquence 0 → 10 → 0, SQL + SQLAlchemy) et le point
 d'entrée extension avec une API VS Code **simulée** : configuration
@@ -39,7 +39,7 @@ Avec un outil VSCE approuvé (version de validation 3.2.2) installé dans un
 environnement de construction externe :
 
 ```sh
-vsce package --no-dependencies --out /absolute/path/DevDoctor-VSCode-0.2.1.vsix
+vsce package --no-dependencies --out /absolute/path/DevDoctor-VSCode-0.2.2.vsix
 ```
 
 Le paquet ne contient ni dépendance tierce, ni exécutable, ni clé ni

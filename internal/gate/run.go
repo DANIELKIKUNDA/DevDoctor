@@ -114,7 +114,7 @@ func Run(ctx context.Context, plan Plan) (rep Report) {
 			if b.NewCount > 0 {
 				status = "FAIL"
 			}
-			rep.Stages = append(rep.Stages, Stage{ID: "architecture", Category: "architecture", Status: status, FindingCount: b.NewCount})
+			rep.Stages = append(rep.Stages, Stage{ID: "architecture", Category: "architecture", Status: status, FindingCount: b.NewCount, Detail: coverageDetail(b)})
 		}
 	} else {
 		rep.add("architecture", "architecture", "BLOCKED", "workspace unavailable")
@@ -243,13 +243,19 @@ func Run(ctx context.Context, plan Plan) (rep Report) {
 			if b.NewCount > 0 {
 				status = "FAIL"
 			}
-			rep.Stages = append(rep.Stages, Stage{ID: "architecture-final", Category: "architecture", Status: status, FindingCount: b.NewCount})
+			rep.Stages = append(rep.Stages, Stage{ID: "architecture-final", Category: "architecture", Status: status, FindingCount: b.NewCount, Detail: coverageDetail(b)})
 			verifyStable()
 		}
 	} else {
 		rep.add("architecture-final", "architecture", "BLOCKED", "earlier required stage not passed")
 	}
 	return rep
+}
+func coverageDetail(b architecture.RepairBrief) string {
+	if b.Inventory.ScopeStatus == "partial" {
+		return "partial architecture coverage; result is limited to approved scope"
+	}
+	return "architecture coverage of recognized sources in approved scope"
 }
 func contains(a []string, x string) bool {
 	for _, v := range a {

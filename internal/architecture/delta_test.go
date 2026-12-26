@@ -1,7 +1,10 @@
 package architecture
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/sha1"
 	"crypto/sha256"
 	"fmt"
 	"os"
@@ -115,14 +118,101 @@ func TestPinnedDeltaRejectsCoverageLoss(t *testing.T) {
 		t.Fatalf("%+v %v", d, err)
 	}
 }
-func TestPinnedDeltaRejectsExportIgnore(t *testing.T) {
+func TestPinnedDeltaUsesRawSourceDespiteExportAttributes(t *testing.T) {
 	root, _, digest := deltaFixture(t)
-	writeFixture(t, root, map[string]string{".gitattributes": "src/application/use_case.py export-ignore\n"})
+	writeFixture(t, root, map[string]string{
+		".gitattributes":      "src/application/use_case.py export-ignore\nsrc/domain/model.py export-subst\n",
+		"src/domain/model.py": "# $Format:%H$\nquery='SELECT id FROM students'\n",
+	})
 	gitTest(t, root, "add", ".")
 	gitTest(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "ignore")
 	base := gitTest(t, root, "rev-parse", "HEAD")
+	// Direct Git blobs bypass export-ignore/export-subst instead of
+	// failing on a transformed archive. Both source findings still exist
+	// in the verified baseline, and a subsequent SQL change is detected.
+	d, err := PinnedDelta(context.Background(), root, base, []byte(deltaPolicy), digest)
+	if err != nil || len(d.Existing) != 3 || len(d.New) != 0 || d.Baseline.CheckedFiles != 3 {
+		t.Fatalf("raw source not preserved: %+v %v", d, err)
+	}
+	writeFixture(t, root, map[string]string{"src/application/use_case.py": "from infrastructure import db\nquery='DELETE FROM students'\n"})
+	d, err = PinnedDelta(context.Background(), root, base, []byte(deltaPolicy), digest)
+	if err != nil || len(d.New) != 1 || len(d.Resolved) != 1 {
+		t.Fatalf("attribute suppressed a source change: %+v %v", d, err)
+	}
+}
+func TestGoModuleFullArchiveStillRejectsOmittedSource(t *testing.T) {
+	root, _, digest := deltaFixture(t)
+	writeFixture(t, root, map[string]string{"go.mod": "module example.invalid/fixture\ngo 1.23\n", ".gitattributes": "src/application/use_case.py export-ignore\n"})
+	gitTest(t, root, "add", ".")
+	gitTest(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "go")
+	base := gitTest(t, root, "rev-parse", "HEAD")
 	if _, err := PinnedDelta(context.Background(), root, base, []byte(deltaPolicy), digest); err == nil || !strings.Contains(err.Error(), "archive omitted") {
-		t.Fatalf("expected omitted source rejection: %v", err)
+		t.Fatalf("expected omitted Go project source rejection: %v", err)
+	}
+}
+func TestVerifiedBaselineProjectionKeepsDataImportPaths(t *testing.T) {
+	root, _, _ := deltaFixture(t)
+	writeFixture(t, root, map[string]string{"src/infrastructure/data.json": "{\"data\":true}", "media/model.bin": strings.Repeat("asset", 1000)})
+	gitTest(t, root, "add", ".")
+	gitTest(t, root, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "data")
+	base := gitTest(t, root, "rev-parse", "HEAD")
+	dst := t.TempDir()
+	verified, err := materializeVerifiedBaseline(context.Background(), root, base, dst)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"src/infrastructure/data.json", "media/model.bin"} {
+		info, e := os.Stat(filepath.Join(dst, filepath.FromSlash(name)))
+		if e != nil || !info.Mode().IsRegular() || info.Size() != 0 {
+			t.Fatalf("non-source %s not projected as regular placeholder: %v %v", name, info, e)
+		}
+	}
+	if target := jsContextTarget(dst, "src/infrastructure/data.json"); target != "src/infrastructure/data.json" {
+		t.Fatalf("explicit data import path changed: %s", target)
+	}
+	source := "src/domain/model.py"
+	raw, err := os.ReadFile(filepath.Join(dst, filepath.FromSlash(source)))
+	sum := sha256.Sum256(raw)
+	if err != nil || !bytes.Equal(verified[source], sum[:]) || string(raw) != "name='domain'\n" {
+		t.Fatalf("source bytes not preserved: %q %v", raw, err)
+	}
+}
+func TestBaselineProjectionRejectsInvalidTreeEntries(t *testing.T) {
+	id := strings.Repeat("1", 40)
+	makeEntry := func(mode, kind, size, path string) string {
+		return fmt.Sprintf("%s %s %s %s\t%s\x00", mode, kind, id, size, path)
+	}
+	for _, raw := range []string{
+		makeEntry("100644", "blob", "1", "../outside.py"),
+		makeEntry("120000", "blob", "1", "link"),
+		makeEntry("160000", "commit", "-", "submodule"),
+		makeEntry("100644", "blob", "1", "data.py") + makeEntry("100644", "blob", "1", "DATA.py"),
+		makeEntry("100644", "blob", "1", "CON.py"),
+		makeEntry("100644", "blob", "1", "dir/child.py"),
+		makeEntry("100644", "blob", "536870913", "large.bin"),
+		makeEntry("100644", "blob", "1", "source.py") + "bad",
+	} {
+		if _, err := parseTreeEntries([]byte(raw)); err == nil {
+			t.Errorf("invalid tree accepted: %q", raw)
+		}
+	}
+}
+func TestReadVerifiedBlobRejectsCorruption(t *testing.T) {
+	contents := "hello"
+	raw := fmt.Sprintf("blob %d\x00%s", len(contents), contents)
+	id := fmt.Sprintf("%x", sha1.Sum([]byte(raw)))
+	entry := baselineTreeEntry{name: "source.py", oid: id, size: int64(len(contents))}
+	header := id + " blob 5\n"
+	var dst bytes.Buffer
+	sum, err := readVerifiedBlob(bufio.NewReader(strings.NewReader(header+contents+"\n")), &dst, entry)
+	expected := sha256.Sum256([]byte(contents))
+	if err != nil || dst.String() != contents || !bytes.Equal(sum, expected[:]) {
+		t.Fatalf("valid object rejected: %v", err)
+	}
+	for _, stream := range []string{header + "HELLO\n", header + "hell\n", header + contents + "x", id + " tree 5\n" + contents + "\n", id + " blob 4\n" + contents + "\n", strings.Repeat("2", 40) + " blob 5\n" + contents + "\n"} {
+		if _, err := readVerifiedBlob(bufio.NewReader(strings.NewReader(stream)), &bytes.Buffer{}, entry); err == nil {
+			t.Errorf("invalid object accepted: %q", stream)
+		}
 	}
 }
 
@@ -148,5 +238,70 @@ func TestDeltaDiagnosticDoesNotExposeRawCause(t *testing.T) {
 	d = DeltaDiagnostic(err)
 	if d.Stage != "baseline_analysis" || d.Code != "ARCH_PYTHON_SYNTAX" || d.File != "src/bad.py" {
 		t.Fatalf("lost diagnostic: %+v", d)
+	}
+}
+
+// Opt-in benchmark on an isolated repository snapshot, comparing only the
+// verified baseline materialization stage. Does not change the repository.
+func BenchmarkBaselineProjection(b *testing.B) {
+	root := os.Getenv("DEVDOCTOR_BENCH_BASELINE_ROOT")
+	if root == "" {
+		b.Skip("set DEVDOCTOR_BENCH_BASELINE_ROOT to an isolated snapshot")
+	}
+	base, err := gitOutput(context.Background(), root, "rev-parse", "HEAD")
+	if err != nil {
+		b.Fatal(err)
+	}
+	base = strings.TrimSpace(base)
+	for _, item := range []struct {
+		name string
+		run  func(string) error
+	}{
+		{"archive_then_verify", func(dst string) error {
+			if err := materializeTree(context.Background(), root, base, dst); err != nil {
+				return err
+			}
+			return verifyTree(context.Background(), root, base, dst)
+		}},
+		{"projected_verified_blobs", func(dst string) error {
+			verified, err := materializeVerifiedBaseline(context.Background(), root, base, dst)
+			if err == nil && verified == nil {
+				return fmt.Errorf("snapshot has a root Go module; projection not used")
+			}
+			return err
+		}},
+	} {
+		b.Run(item.name, func(b *testing.B) {
+			for i := 0; i < b.N; i++ {
+				b.StopTimer()
+				dst, err := os.MkdirTemp("", "dd-bench-baseline-")
+				if err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+				err = item.run(dst)
+				b.StopTimer()
+				cleanup := os.RemoveAll(dst)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if cleanup != nil {
+					b.Fatal(cleanup)
+				}
+			}
+		})
+	}
+}
+
+func TestVerifiedBaselineSupportsSHA256GitBlobs(t *testing.T) {
+	contents := "name='domain'\n"
+	id := fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("blob %d\x00%s", len(contents), contents))))
+	entry := baselineTreeEntry{name: "source.py", oid: id, size: int64(len(contents))}
+	stream := fmt.Sprintf("%s blob %d\n%s\n", id, len(contents), contents)
+	var dst bytes.Buffer
+	digest, err := readVerifiedBlob(bufio.NewReader(strings.NewReader(stream)), &dst, entry)
+	want := sha256.Sum256([]byte(contents))
+	if err != nil || !bytes.Equal(digest, want[:]) || dst.String() != contents {
+		t.Fatalf("SHA-256 source object verification failed: %v", err)
 	}
 }

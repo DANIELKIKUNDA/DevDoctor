@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/discovery"
 )
 
 func TestQualityProposalRealParserSelectionAndNoExecution(t *testing.T) {
@@ -100,5 +101,26 @@ func TestQualityHTTPRequiresSameOriginAndKnownSelection(t *testing.T) {
 		if w.Code != c.code {
 			t.Fatalf("%+v got %d %s", c, w.Code, w.Body)
 		}
+	}
+}
+
+func TestToolInventoryDoesNotExecuteOrAcceptCandidateCommands(t *testing.T) {
+	// PATH restricted to an empty directory; no executable can be detected.
+	t.Setenv("PATH", t.TempDir())
+	tools := inspectTools([]discovery.SuggestedCheck{{ID: "requires-test", Executable: "npm"}, {ID: "unsafe-candidate", Executable: "evil"}})
+	found := false
+	for _, tool := range tools {
+		if tool.Available {
+			t.Fatalf("unexpected executable %+v", tool)
+		}
+		if tool.Name == "evil" {
+			t.Fatal("arbitrary command inspected")
+		}
+		if tool.Name == "npm" && len(tool.RequiredBy) == 1 && tool.RequiredBy[0] == "requires-test" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing npm requirement")
 	}
 }

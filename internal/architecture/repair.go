@@ -3,18 +3,20 @@ package architecture
 // RepairBrief is a compact, advisory projection of a fresh DeltaReport.
 // It deliberately does not repeat baseline findings, source text, or SQL.
 type RepairBrief struct {
-	Base                 string       `json:"base_commit"`
-	Head                 string       `json:"head_commit"`
-	PolicySHA256         string       `json:"policy_sha256"`
-	CurrentTree          string       `json:"current_tree"`
-	ContextCheckedFiles  int          `json:"context_checked_files,omitempty"`
-	ReadOnlyCheckedFiles int          `json:"read_only_checked_files,omitempty"`
-	CheckedFiles         int          `json:"checked_files"`
-	ExistingCount        int          `json:"existing_count"`
-	NewCount             int          `json:"new_count"`
-	ResolvedCount        int          `json:"resolved_count"`
-	Actions              []RepairItem `json:"actions"`
-	Verification         []string     `json:"verification"`
+	Base                 string               `json:"base_commit"`
+	Head                 string               `json:"head_commit"`
+	PolicySHA256         string               `json:"policy_sha256"`
+	CurrentTree          string               `json:"current_tree"`
+	Inventory            SourceInventory      `json:"inventory"`
+	Advisories           []ComparisonAdvisory `json:"advisories,omitempty"`
+	ContextCheckedFiles  int                  `json:"context_checked_files,omitempty"`
+	ReadOnlyCheckedFiles int                  `json:"read_only_checked_files,omitempty"`
+	CheckedFiles         int                  `json:"checked_files"`
+	ExistingCount        int                  `json:"existing_count"`
+	NewCount             int                  `json:"new_count"`
+	ResolvedCount        int                  `json:"resolved_count"`
+	Actions              []RepairItem         `json:"actions"`
+	Verification         []string             `json:"verification"`
 }
 
 type RepairItem struct {
@@ -29,7 +31,7 @@ type RepairItem struct {
 
 func Brief(d DeltaReport) RepairBrief {
 	b := RepairBrief{
-		Base: d.Base, Head: d.Head, PolicySHA256: d.PolicySHA256, CurrentTree: d.CurrentTree,
+		Base: d.Base, Head: d.Head, PolicySHA256: d.PolicySHA256, CurrentTree: d.CurrentTree, Inventory: d.Current.Inventory.CountsOnly(), Advisories: d.Advisories,
 		ContextCheckedFiles: d.Current.ContextCheckedFiles, CheckedFiles: d.Current.CheckedFiles, ReadOnlyCheckedFiles: d.Current.ReadOnlyCheckedFiles, ExistingCount: len(d.Existing), NewCount: len(d.New),
 		ResolvedCount: len(d.Resolved), Actions: make([]RepairItem, 0, len(d.New)),
 		Verification: []string{
@@ -65,6 +67,8 @@ func correction(code string) string {
 		return "Use the target context's declared public contract; do not import its private domain or infrastructure internals."
 	case "ARCH_CONTEXT_UNCLASSIFIED", "ARCH_CONTEXT_AMBIGUOUS", "ARCH_CONTEXT_OUTSIDE_SCOPE", "ARCH_CONTEXT_UNCLASSIFIED_TARGET", "ARCH_CONTEXT_AMBIGUOUS_TARGET", "ARCH_CONTEXT_EMPTY_COVERAGE", "ARCH_CONTEXT_PUBLIC_EMPTY":
 		return "Restore the declared context ownership and public-contract coverage; request policy-owner review if the boundary is intentionally changing."
+	case "ARCH_COVERAGE_UNCLASSIFIED", "ARCH_COVERAGE_SCOPE_EMPTY", "ARCH_COVERAGE_EXCLUSION_OVERLAP", "ARCH_COVERAGE_UNSUPPORTED", "ARCH_COVERAGE_LIMITED":
+		return "Review the declared scope and approved classification/provider; do not suppress uncovered sources."
 	case "ARCH_CQRS_UNCLASSIFIED":
 		return "Restore the intended architecture group classification or request policy-owner review."
 	case "ARCH_CQRS_EMPTY_COVERAGE":

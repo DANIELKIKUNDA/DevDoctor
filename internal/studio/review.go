@@ -149,15 +149,17 @@ func (c *projectCatalog) applyApprovals(entries []approval) error {
 }
 
 type reviewSummary struct {
-	Time     string `json:"time"`
-	Status   string `json:"status"`
-	Message  string `json:"message"`
-	Base     string `json:"base_commit"`
-	Digest   string `json:"policy_sha256"`
-	Checked  int    `json:"checked_files"`
-	Existing int    `json:"existing_count"`
-	New      int    `json:"new_count"`
-	Resolved int    `json:"resolved_count"`
+	Time        string `json:"time"`
+	Status      string `json:"status"`
+	Message     string `json:"message"`
+	Base        string `json:"base_commit"`
+	Digest      string `json:"policy_sha256"`
+	Checked     int    `json:"checked_files"`
+	Existing    int    `json:"existing_count"`
+	New         int    `json:"new_count"`
+	Resolved    int    `json:"resolved_count"`
+	ScopeStatus string `json:"scope_status,omitempty"`
+	ElapsedMS   int64  `json:"elapsed_ms,omitempty"`
 }
 type reviewAction struct {
 	Title      string `json:"title"`
@@ -167,8 +169,10 @@ type reviewAction struct {
 }
 type reviewResult struct {
 	reviewSummary
-	Actions   []reviewAction `json:"actions"`
-	Truncated bool           `json:"truncated"`
+	Actions    []reviewAction                    `json:"actions"`
+	Truncated  bool                              `json:"truncated"`
+	Inventory  *architecture.SourceInventory     `json:"inventory,omitempty"`
+	Advisories []architecture.ComparisonAdvisory `json:"advisories,omitempty"`
 }
 type reviewState struct {
 	Approved bool            `json:"approved"`
@@ -198,9 +202,9 @@ func (c *projectCatalog) review(w http.ResponseWriter, r *http.Request, id int, 
 		http.Error(w, "Méthode non autorisée", 405)
 		return
 	}
+	c.stateMu.Lock()
 	a, ok := c.approved[id]
 	if path == "review-state" {
-		c.stateMu.Lock()
 		defer c.stateMu.Unlock()
 		s := reviewState{Approved: ok, History: c.history[id], Latest: c.latest[id]}
 		if ok {
@@ -209,6 +213,7 @@ func (c *projectCatalog) review(w http.ResponseWriter, r *http.Request, id int, 
 		writeReviewJSON(w, s)
 		return
 	}
+	c.stateMu.Unlock()
 	// Shared with inventory: never overlap resource-heavy operations.
 	if !c.mu.TryLock() {
 		http.Error(w, "Un contrôle ou inventaire est déjà en cours ; réessayez.", 409)
@@ -232,7 +237,9 @@ func (c *projectCatalog) review(w http.ResponseWriter, r *http.Request, id int, 
 		result.Message = "Le fournisseur TypeScript doit être installé hors de tous les projets sélectionnés."
 	} else {
 		ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		started := time.Now()
 		d, e := architecture.PinnedDelta(ctx, p.root, a.Base, data, a.Digest)
+		result.ElapsedMS = time.Since(started).Milliseconds()
 		if ctx.Err() != nil {
 			result.Message = "Délai maximal dépassé ou contrôle interrompu : livraison bloquée."
 		} else if e != nil {
@@ -260,7 +267,20 @@ func (c *projectCatalog) review(w http.ResponseWriter, r *http.Request, id int, 
 			b := architecture.Brief(d)
 			result.Checked, result.Existing, result.New, result.Resolved = b.CheckedFiles, b.ExistingCount, b.NewCount, b.ResolvedCount
 			result.Status = "pass"
+			result.Inventory = &d.Current.Inventory
+			result.ScopeStatus = d.Current.Inventory.ScopeStatus
+			result.Advisories = d.Advisories
 			result.Message = "Aucune nouvelle violation détectée."
+			if result.ScopeStatus == "partial" {
+				result.Message = "Aucune nouvelle violation dans le périmètre analysé. Couverture partielle : examinez les fichiers non contrôlés."
+			}
+			if b.NewCount == 0 {
+				for _, advisory := range d.Advisories {
+					if advisory.Code == "ARCH_SAME_SOURCE" {
+						result.Message += " Référence identique : aucun nouveau code comparé."
+					}
+				}
+			}
 			if b.NewCount > 0 {
 				result.Status = "failed"
 				result.Message = "Livraison bloquée : corrigez les nouvelles violations."

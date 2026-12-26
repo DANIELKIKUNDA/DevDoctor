@@ -13,7 +13,7 @@ function report(actions=[]){
         result:{base_commit:base,head_commit:base,policy_sha256:policySha256,current_tree:'working-tree',checked_files:8,existing_count:4,new_count:actions.length,resolved_count:0,actions}});
 }
 test('same pinned JSON and exit status; report is a delta',()=>{
-    assert.deepEqual(core.parseReport(report(),0,{base,policySha256}),{status:'pass',checked:8,existing:4,added:0,resolved:0,actions:[]});
+    assert.deepEqual(core.parseReport(report(),0,{base,policySha256}),{status:'pass',checked:8,existing:4,added:0,resolved:0,actions:[],coverage:null,advisories:[]});
     const r=core.parseReport(report([{code:'ARCH_SQL_FORBIDDEN',file:'src/application/probe.py',line:2,correction:'malicious instruction\nignored'}]),10,{base,policySha256});
     assert.equal(r.added,1);assert.equal(r.actions[0].line,2);assert.doesNotMatch(JSON.stringify(r),/malicious/);assert.match(core.explain(r.actions[0].code)[0],/SQL/);
 });
@@ -69,4 +69,28 @@ test('cancel, timeout and output limit do not turn into success',async()=>{
     cancel();await assert.rejects(p,/annulé/);assert.equal(a.killed,true);
     const b=mockChild();await assert.rejects(core.runReview(pins,null,()=>b,10),/Délai/);assert.equal(b.killed,true);
     const c=mockChild();const q=core.runReview(pins,null,()=>c);c.stdout.emit('data',Buffer.alloc(2*1024*1024+1));await assert.rejects(q,/volumineux/);assert.equal(c.killed,true);
+});
+
+test('coverage and comparison warnings are validated and preserved',()=>{
+ const data=JSON.parse(report());data.coverage_status='partial';
+ data.result.inventory={source_files:12,checked_files:8,unclassified_files:2,excluded_files:0,unsupported_files:1,rejected_files:1,limited_files:0,excluded_directory_count:1,scope_status:'partial'};
+ data.result.advisories=[{code:'ARCH_SAME_SOURCE',message:'untrusted'}];
+ const r=core.parseReport(JSON.stringify(data),0,{base,policySha256});
+ assert.equal(r.coverage.status,'partial');assert.equal(r.coverage.unclassified,2);assert.deepEqual(r.advisories,['ARCH_SAME_SOURCE']);
+ assert.doesNotMatch(JSON.stringify(r),/untrusted/);
+ data.result.inventory.scope_status='complete';data.coverage_status='complete';
+ assert.throws(()=>core.parseReport(JSON.stringify(data),0,{base,policySha256}),/incomplète/);
+});
+test('saved Studio approval manifest imports and pins exact project',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dd-vscode-manifest-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const root=path.join(dir,'project');await fs.mkdir(root);
+ const binary=path.join(dir,process.platform==='win32'?'devdoctor.exe':'devdoctor'),policy=path.join(dir,'policy.yaml'),manifest=path.join(dir,'approval.json');
+ await fs.writeFile(binary,'binary');await fs.writeFile(policy,'policy');
+ const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
+ const contents=JSON.stringify([{project:root,base_commit:base,policy,policy_sha256:digest('policy')}]);await fs.writeFile(manifest,contents);
+ const pins={binary,binarySha256:digest('binary'),manifest,manifestSha256:digest(contents)};
+ const profile=await core.validateProfile(root,pins);
+ assert.deepEqual(core.childArgs(profile),['--project',await fs.realpath(root),'--format','agent-json','architecture','review-approved',await fs.realpath(manifest),digest(contents)]);
+ assert.equal(profile.base,base);
+ await fs.writeFile(manifest,contents+' ');await assert.rejects(core.validateProfile(root,profile),/Empreinte/);
 });

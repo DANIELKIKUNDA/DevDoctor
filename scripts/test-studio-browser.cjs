@@ -34,6 +34,11 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.equal(await page.locator('#architecture-panel').isVisible(),false);
   await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Aucune nouvelle'));
   await page.waitForFunction(()=>!document.getElementById('review-run').disabled);
+  assert.match(await page.locator('#review-message').textContent(),/Couverture partielle/);
+  assert.match(await page.locator('#review-coverage-summary').textContent(),/2 \/ 4 sources reconnues/);
+  assert.match(await page.locator('#review-coverage-details').textContent(),/src\/application\/enroll.py/);
+  assert.match(await page.locator('#review-advisories').textContent(),/identiques/);
+
   const probe=path.join(root,'src/domain/probe.py');
   await fs.writeFile(probe,'from infra import read_model\n');
   await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Livraison bloquée'));
@@ -49,6 +54,18 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   await fs.writeFile(policy,policyData);
   await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Aucune nouvelle'));
   assert.equal(await page.locator('#review-history li').count(),5);
+  const before=await page.locator('.sidebar').boundingBox();
+  const scroll=await page.locator('main').evaluate(el=>{el.scrollTop=el.scrollHeight;return {top:el.scrollTop,window:window.scrollY};});
+  assert.ok(scroll.top>0,'desktop main content can scroll');
+  assert.equal(scroll.window,0,'desktop document stays fixed');
+  assert.deepEqual(await page.locator('.sidebar').boundingBox(),before,'desktop sidebar stays fixed');
+  await page.locator('main').evaluate(el=>el.scrollTop=0);
+  await page.locator('#self-test-run').click();
+  await page.waitForFunction(()=>document.getElementById('self-test-feedback').textContent.includes('12/12'));
+  assert.equal(await page.locator('#self-test-results li').count(),12);
+  await page.locator('main').evaluate(el=>el.scrollTop=0);
+
+
   if(process.env.DEVDOCTOR_DASHBOARD_SCREENSHOT)await page.screenshot({path:process.env.DEVDOCTOR_DASHBOARD_SCREENSHOT,fullPage:true});
   await page.locator('#home-architecture').click();
   assert.equal(await page.locator('#architecture-step-label').textContent(),'Étape 1 / 4');
@@ -72,8 +89,9 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   await page.locator('#preview').click();await page.locator('#result').waitFor({state:'visible'});
   assert.match(await page.locator('#yaml').textContent(),/read_only_python_paths: \["src\/infra\/read_model.py"\]/);
   if(process.argv[3])await page.screenshot({path:process.argv[3],fullPage:true});
-  await page.locator('#tab-home').click();assert.match(await page.locator('#architecture-state').textContent(),/Proposition générée/);await page.locator('#tab-architecture').click();await page.locator('#architecture-steps button[data-step="1"]').click();await page.locator('#clear').click();assert.equal(await page.locator('#download').isDisabled(),true);
+  await page.locator('#tab-home').click();assert.match(await page.locator('#architecture-state').textContent(),/référence inchangée/);await page.locator('#tab-architecture').click();await page.locator('#architecture-steps button[data-step="1"]').click();await page.locator('#clear').click();assert.equal(await page.locator('#download').isDisabled(),true);
   await page.locator('#tab-quality').click();
+  assert.match(await page.locator('#external-tools').textContent(),/gitleaks/);
   assert.equal(await page.locator('#quality-panel').isVisible(),true);
   assert.equal(await page.locator('#quality-preview').isDisabled(),true);await page.locator('#quality-next').click();
   assert.equal(await page.locator('#quality-checks input').count(),3);
@@ -93,7 +111,7 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.match(await page.locator('#quality-yaml').textContent(),/max_parallel: 2/);
   await page.locator('#tab-home').click();
   assert.match(await page.locator('#quality-state').textContent(),/Proposition générée/);
-  assert.match(await page.locator('#architecture-state').textContent(),/À configurer/);
+  assert.match(await page.locator('#architecture-state').textContent(),/référence inchangée|Référence approuvée/);
   await page.setViewportSize({width:390,height:844});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.locator('#home-architecture').click();
@@ -130,6 +148,6 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.deepEqual(errors,[]);
   await assert.rejects(fs.access(path.join(root,'executed')));
   await assert.rejects(fs.access(path.join(root,'.devdoctor')));
-  console.log('BROWSER PASS: detection, 4 mapped, preview, exact checksum download, CQRS refusal/selection, stale download invalidation; quality selection, checksum, resource limit, no execution/writes; two explicit projects and old-tab isolated proposal; approved architecture 0→1→0, tampered policy refused, project-scoped session history; no JS errors.');
+  console.log('BROWSER PASS: detection, 4 mapped, preview, exact checksum download, CQRS refusal/selection, stale download invalidation; quality selection, checksum, resource limit, no execution/writes; two explicit projects and old-tab isolated proposal; approved architecture 0→1→0, tampered policy refused, project-scoped session history; coverage details, fixed sidebar, 12 fixture traps and tool discovery; no JS errors.');
  }finally{if(browser)await browser.close();child.kill('SIGINT');await fs.rm(root,{recursive:true,force:true});await fs.rm(second,{recursive:true,force:true});await fs.rm(trusted,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

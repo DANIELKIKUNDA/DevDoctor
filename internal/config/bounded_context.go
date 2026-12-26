@@ -14,7 +14,7 @@ type BoundedContext struct {
 	Allow       []string
 }
 
-func contextPatterns(n *node, label string, required bool) ([]string, error) {
+func contextPatterns(n *node, label string, required, recursive bool) ([]string, error) {
 	if n == nil {
 		if required {
 			return nil, fmt.Errorf("%s is required", label)
@@ -30,10 +30,14 @@ func contextPatterns(n *node, label string, required bool) ([]string, error) {
 	}
 	seen := map[string]bool{}
 	for _, pattern := range patterns {
-		base := strings.TrimSuffix(pattern, "/**")
-		_, matchErr := path.Match(base, "")
-		if !safeArchitectureRoot(base) || path.Clean(base) != base || base == "." ||
-			strings.Contains(base, "**") || matchErr != nil || seen[pattern] {
+		valid := ValidArchitecturePattern(pattern)
+		if !recursive {
+			base := strings.TrimSuffix(pattern, "/**")
+			_, matchErr := path.Match(base, "")
+			valid = safeArchitectureRoot(base) && path.Clean(base) == base && base != "." &&
+				!strings.Contains(base, "**") && matchErr == nil
+		}
+		if !valid || seen[pattern] {
 			return nil, fmt.Errorf("%s contains invalid or duplicate pattern %q", label, pattern)
 		}
 		seen[pattern] = true
@@ -45,7 +49,7 @@ func parseBoundedContexts(m map[string]*node, p *ArchitecturePolicy) error {
 	if m["bounded_contexts"] == nil && m["context_scope"] == nil {
 		return nil
 	}
-	scope, err := contextPatterns(m["context_scope"], "context_scope", true)
+	scope, err := contextPatterns(m["context_scope"], "context_scope", true, p.RecursivePatterns)
 	if err != nil {
 		return err
 	}
@@ -73,11 +77,11 @@ func parseBoundedContexts(m map[string]*node, p *ArchitecturePolicy) error {
 		if err = rejectUnknown(mm, label, "paths", "public_paths", "allow"); err != nil {
 			return err
 		}
-		paths, err := contextPatterns(mm["paths"], label+".paths", true)
+		paths, err := contextPatterns(mm["paths"], label+".paths", true, p.RecursivePatterns)
 		if err != nil {
 			return err
 		}
-		public, err := contextPatterns(mm["public_paths"], label+".public_paths", false)
+		public, err := contextPatterns(mm["public_paths"], label+".public_paths", false, p.RecursivePatterns)
 		if err != nil {
 			return err
 		}

@@ -95,6 +95,11 @@ func printFrenchGate(w io.Writer, rep gate.Report) {
 	}
 	if rep.Architecture != nil {
 		fmt.Fprintf(w, "\nArchitecture : %d fichier(s), %d signalement(s) hérité(s), %d nouvelle(s) violation(s).\n", rep.Architecture.CheckedFiles, rep.Architecture.ExistingCount, rep.Architecture.NewCount)
+		inv := rep.Architecture.Inventory
+		fmt.Fprintf(w, "Couverture : %d/%d sources reconnues ; %d non classées, %d explicitement exclues, %d non prises en charge, %d non analysables, %d en analyse limitée.\n", inv.CheckedFiles, inv.SourceFiles, inv.UnclassifiedFiles, inv.ExcludedFiles, inv.UnsupportedFiles, inv.RejectedFiles, inv.LimitedFiles)
+		if inv.ScopeStatus == "partial" {
+			fmt.Fprintln(w, "COUVERTURE PARTIELLE : ce contrôle ne prouve rien pour les sources non analysées.")
+		}
 		for _, a := range rep.Architecture.Actions {
 			title, advice := architecture.FrenchFinding(a.Code)
 			fmt.Fprintf(w, "  %s — %q (ligne %d)\n    Correction : %s\n", title, a.File, a.Line, advice)
@@ -111,6 +116,8 @@ func frenchGateDetail(s, status string) string {
 		return "Justification approuvée : " + s
 	}
 	fixed := map[string]string{
+		"partial architecture coverage; result is limited to approved scope":       "Couverture partielle : résultat limité au périmètre approuvé.",
+		"architecture coverage of recognized sources in approved scope":            "Couverture des sources reconnues dans le périmètre approuvé.",
 		"cannot fingerprint Git checkout":                                          "Impossible de vérifier l’état Git.",
 		"trusted gate input changed during validation":                             "Un fichier approuvé a changé pendant le contrôle.",
 		"tracked or nonignored workspace changed during validation":                "Les sources ou l’index Git ont changé pendant le contrôle.",

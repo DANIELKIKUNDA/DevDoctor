@@ -1,0 +1,18 @@
+//go:build !windows
+
+package studio
+
+import (
+	"context"
+	"fmt"
+)
+
+func desktopSelect(string) (string, bool, error) {
+	return "", false, fmt.Errorf("lanceur natif disponible sous Windows ; utilisez studio ou studio-setup sur ce système")
+}
+func desktopConfirm(context.Context, string) (bool, error) {
+	return false, fmt.Errorf("confirmation native indisponible")
+}
+func desktopOpenBrowser(string) error {
+	return fmt.Errorf("lanceur natif indisponible")
+}

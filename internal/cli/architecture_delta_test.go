@@ -104,7 +104,7 @@ rules:
 		t.Fatalf("clean repair: %d %s %s", code, out, stderr)
 	}
 	human, _, hcode = runCLI(t, reviewArgs)
-	if hcode != ExitOK || !strings.Contains(human, "aucune nouvelle violation détectée") || !strings.Contains(human, "Nouvelles violations : 0") || !strings.Contains(human, "tests restent nécessaires") {
+	if hcode != ExitOK || !strings.Contains(human, "aucune nouvelle violation dans le périmètre analysé") || !strings.Contains(human, "COUVERTURE PARTIELLE") || !strings.Contains(human, "Nouvelles violations : 0") || !strings.Contains(human, "tests restent nécessaires") {
 		t.Fatalf("French pass review: %d %s", hcode, human)
 	}
 	t.Setenv("DEVDOCTOR_APPROVED_BASE", "")

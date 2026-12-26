@@ -4,6 +4,75 @@ Le Studio est une interface facultative, embarquée dans le même exécutable Go
 Il ne nécessite ni Electron, ni compte, ni service distant. Il ne remplace pas
 l'interface en ligne de commande, qui reste la voie des agents et de la CI.
 
+## Parcours graphique Windows sans terminal
+
+Ouvrez le dossier complet de DevDoctor extrait du ZIP vérifié, puis
+double-cliquez sur **Ouvrir DevDoctor Studio.cmd**. Le lanceur appelle
+`studio-desktop` sans passer par PowerShell, sans ouvrir de terminal à
+configurer et sans modifier le système. Une fenêtre DevDoctor reste ouverte
+pour maintenir le serveur local ; fermez-la pour arrêter le Studio.
+
+- **Nouveau projet** : choisissez « Non » dans la question Windows initiale,
+  puis sélectionnez le dossier racine du dépôt dans le sélecteur natif.
+  Le navigateur par défaut s’ouvre automatiquement. Relisez la politique,
+  choisissez explicitement un commit complet dans l’historique Git, ou
+  saisissez l’empreinte complète d’un commit déjà examiné. Aucun commit
+  n’est adopté par défaut.
+- Confirmez la proposition dans l’interface puis lisez **et confirmez**
+  le dialogue natif Windows : projet, commit, SHA-256 des règles et
+  nombres de fichiers classés/non classés/explicitement exclus. La configuration est réévaluée
+  et enregistrée uniquement après confirmation.
+- Les fichiers sont créés, sans écrasement, dans un nouveau dossier sous
+  `%APPDATA%\VolcanoTech\DevDoctor\V1-Approvals`, avec un
+  `architecture.yaml` et un fichier `approval-<SHA256>.json`. Rien
+  n’est créé dans le projet. Le navigateur affiche l’empreinte indépendante
+  du manifeste ainsi que la commande d’agent. Conservez son empreinte
+  hors des dépôts ; elle permet également l’ouverture CLI `studio-open`.
+- **Reprendre** : choisissez « Oui » dans le sélecteur initial lors d’une
+  nouvelle session, ouvrez le fichier d’approbation original et contrôlez
+  les références du dialogue Windows. Les règles et leur référence ne sont
+  pas recalculées à partir du code courant. Les anciennes approbations
+  restent inchangées. Pour les fichiers RC1 créés au terminal ou les
+  manifestes déplacés hors du dossier géré par le lanceur, choisissez
+  également « Oui », sélectionnez le fichier JSON original, puis collez
+  dans la page locale l’empreinte SHA-256 d’origine conservée séparément.
+  Le serveur ne lit pas ce manifeste avant de recevoir l’empreinte ; il
+  vérifie les règles et le fichier après la confirmation native et ouvre
+  les mêmes projets et références. Aucune reconfiguration ni migration
+  des fichiers. `studio-open MANIFESTE SHA256` reste également utilisable.
+
+La création graphique n’est disponible que dans cette session native,
+pour un projet choisi à l’avance. Les routes locales vérifient l’origine
+et le jeton de session, ne prennent pas de chemin d’écriture du navigateur,
+et ne permettent pas de choisir un exécutable ni de lancer des scripts.
+L’écriture est bornée à l’emplacement de configuration personnel vérifié,
+extérieur au dossier candidat. Le nom du manifeste contient son empreinte
+SHA-256 ; sa réouverture vérifie les octets du manifeste et de la politique.
+Les ACL Windows du dossier utilisateur s’appliquent. Un agent ou processus
+ayant les mêmes droits que l’utilisateur peut néanmoins modifier les
+fichiers de son compte ou interagir avec l’interface. Ce mécanisme ne
+remplace ni une signature, ni un compte de confiance séparé, ni le contrôle
+CI indépendant conservant sa propre empreinte hors des projets.
+
+Le parcours terminal ci-dessous reste utilisable sur tous les systèmes
+pris en charge et en multi-projets.
+
+Le parcours d’ouverture de confiance a été exercé avec le vrai serveur
+HTTP et Chromium : refus natif puis approbation, sauvegarde et contrôle,
+et ouverture d’une ancienne approbation sans changer les fichiers après
+échec d’une mauvaise empreinte et annulation. Le callback de dialogue
+Windows est remplacé dans le processus de test Go uniquement ; le lanceur
+Windows natif lui-même reste à valider en session interactive Windows.
+
+```sh
+DEVDOCTOR_GRAPHICAL_BROWSER=1 go test ./internal/studio -run 'TestGraphicalBrowser|TestLegacyGraphicalBrowser' -v
+```
+
+Installer auparavant Playwright et Chromium dans l'environnement de test
+de confiance, et indiquer si nécessaire `DEVDOCTOR_PLAYWRIGHT_MODULE` et
+`DEVDOCTOR_CHROMIUM_PATH`. Aucun contournement de confirmation n’existe
+dans le binaire distribué.
+
 ```powershell
 & $dd --project "C:\projets\copie-test" studio
 ```
@@ -20,7 +89,7 @@ ouvre une page propre : les propositions non exportées ne sont pas transférée
 Chaque projet a sa propre route ; un autre onglet ne peut pas faire interpréter
 une proposition dans le mauvais projet. L'inventaire est fait à la demande et
 un seul instantané est conservé. Les chemins absolus ne sont pas transmis au
-navigateur. Un dossier remplacé ou déplacé est refusé ; aucune API d'ajout
+navigateur en mode terminal (en mode graphique, seuls les chemins et la commande relatifs à l’approbation explicitement créée/sélectionnée sont affichés). Un dossier remplacé ou déplacé est refusé ; aucune API d'ajout
 arbitraire de chemins ni exécution de scripts du projet. Redémarrer le Studio
 pour modifier la liste. Ces mesures ne constituent pas un sandbox contre un
 processus local malveillant.
@@ -38,16 +107,26 @@ assistants. La navigation latérale mémorise l'étape courante pendant la
 session ; les étapes restent accessibles directement. Les propositions
 générées apparaissent sur le tableau de bord comme **non approuvées** et
 sont invalidées immédiatement si un choix change. Le tableau de bord ne
-présente jamais une proposition comme un contrôle effectué.
+présente jamais une proposition comme un contrôle effectué. Le menu latéral
+reste fixe sur ordinateur ; seul le contenu principal défile. Sur un petit
+écran la navigation redevient une grille en haut de page.
 L'interface utilise les polices système, sans dépendance graphique externe.
 
-1. Choisir DDD/Clean, hexagonale ou CQRS. Les deux premiers partagent la même
-   politique de dépendances vers l'intérieur ; CQRS ajoute une liste explicite
-   de fichiers Python de lecture seule. Ceci n'est pas un modèle complet du
+1. Choisir DDD/Clean, hexagonale ou CQRS. Les trois proposent des dépendances
+   vers l'intérieur. Les modèles hexagonal et CQRS ajoutent des restrictions
+   sur les accès SQL dans les interfaces et les bibliothèques techniques de
+   persistance, réseau, PDF/Excel dans les couches internes. CQRS ajoute une
+   liste explicite de fichiers Python de lecture seule. Ceci n'est pas un modèle complet du
    domaine ni une inférence des bounded contexts.
 2. Confirmer les dossiers détectés par leurs noms. Sélectionner le domaine,
    l'application, l'infrastructure et éventuellement les interfaces. Un
-   chevauchement de dossiers est refusé. La détection ne lit pas le contenu
+   chevauchement de dossiers est refusé. Les ports dans le domaine ou
+   l'application restent dans leur couche propriétaire ; un dossier `ports`
+   autonome est proposé comme Application, à vérifier. Les motifs automatiques
+   s'appliquent aux futures couches de modules ayant la même structure
+   (`modules`, `contexts`, `bounded_contexts`, `features`). Une généralisation
+   ne peut ni classer silencieusement des dossiers actuellement écartés ni
+   créer un chevauchement. La détection ne lit pas le contenu
    des sources ; elle ignore les dossiers techniques et masqués, les liens
    symboliques et limite l'inventaire à 100 000 entrées, 20 000 sources et
    3 000 dossiers de sources. Les limites dépassées arrêtent le Studio.
@@ -55,7 +134,10 @@ L'interface utilise les polices système, sans dépendance graphique externe.
    facultatif et nécessite Node et TypeScript approuvés. Pour CQRS, sélectionner
    explicitement les fichiers de lecture Python. Les alias TypeScript, les
    contextes métier et les exceptions doivent être examinés séparément.
-4. Générer et télécharger une **proposition YAML** ; le parseur DevDoctor
+   Activez le périmètre strict Python seulement lorsque les fichiers `.py` des
+   racines retenues sont classés ; les exceptions explicites sont visibles
+   dans le rapport et ne peuvent pas recouvrir une couche classée.
+4. Générer, relire et approuver graphiquement la **proposition YAML** (ou la télécharger pour conserver le flux terminal) ; le parseur DevDoctor
    valide sa structure. L'empreinte correspond exactement aux octets exportés.
    Le rapport affiche la couverture de l'inventaire, qui n'est pas la preuve
    d'une analyse d'architecture. Les sources non classées restent à examiner.
@@ -72,7 +154,7 @@ capturent pas toutes les bibliothèques, les accès dynamiques ou les règles
 métier. Les tests de comportement et de persistance restent indispensables.
 
 Le Studio ne crée pas de fichier de règles dans le dépôt, n'ajoute pas de
-waiver, ne calcule pas de référence Git approuvée et n'active pas de CI. Le
+waiver, ne choisit jamais de référence Git approuvée et n'active pas de CI. Le
 responsable doit examiner le YAML, choisir une référence propre et approuvée,
 puis fixer les trois variables décrites dans
 [ARCHITECTURE_DELTA.md](ARCHITECTURE_DELTA.md). Une empreinte proposée par
@@ -105,7 +187,7 @@ l'absence de débordement horizontal. Testé via Chromium Headless 140 sur
 une fixture de quatre fichiers, avec les polices de test du système.
 Des captures facultatives du tableau de bord et du mobile sont disponibles
 via `DEVDOCTOR_DASHBOARD_SCREENSHOT` et `DEVDOCTOR_MOBILE_SCREENSHOT`.
-Le parcours ne fait toujours aucun contrôle de code depuis l'interface.
+Le contrôle graphique de comparaison existe désormais avec une référence et des règles préalablement approuvées.
 
 ### Pilote d'inventaire EduSync Web
 
@@ -230,7 +312,7 @@ nécessitent un nouveau contrôle. 40 premières corrections visibles,
 Les autres contrôles (tests, sécurité, persistance) utilisent toujours
 le gate indépendant ; le navigateur ne les exécute pas.
 
-## Assistant de confiance simplifié (recommandé)
+## Assistant de confiance au terminal (alternative)
 
 Ne rédigez pas le JSON à la main. Une fois les propositions YAML préparées
 et relues, mettez-les dans un dossier privé **hors de tous les projets**.
@@ -276,3 +358,38 @@ Le projet doit figurer dans le fichier validé. Il s'agit exactement du
 même moteur et des mêmes références que dans le Studio. Un fichier
 d'approbation ne doit jamais être modifié pour faire passer une correction.
 Aucun contrôle de livraison complet n'est implicite.
+
+
+## Lecture des résultats RC2
+
+Le contrôle montre le nombre de fichiers sources reconnus, analysés, non
+classés, explicitement exclus, non pris en charge ainsi que les fichiers dont
+l'analyse est limitée. Les chemins exacts sont disponibles dans les détails
+repliables. Les dossiers techniques écartés ne sont pas parcourus : leur
+nombre de fichiers n'est donc pas connu. Les extensions inconnues et les
+ressources non-source ne sont pas comptées comme des sources.
+
+Une couverture partielle affiche un avertissement **même si aucune nouvelle
+violation n'est trouvée**. Les règles précédemment approuvées ne changent
+pas silencieusement. Pour rendre l'absence de classement bloquante, définir
+un périmètre strict explicite (`coverage_scope`) ; les exclusions
+(`coverage_exclude`) sont limitées à ce périmètre, ne recouvrent pas de couche
+et restent affichées. Le mode historique utilise la recherche de préfixe
+originale ; un motif récursif `**` nécessite `recursive_patterns: true`.
+Les motifs de couverture, nouveaux en RC2, sont récursifs.
+
+Le moteur indique si la référence et les sources reconnues sont identiques
+(et donc aucun nouveau code n'a été comparé), ou si le code est en retard ou
+diverge d'une référence main **locale**, sans connexion réseau. Une copie de
+travail modifiée n'est pas dispensée du contrôle.
+
+**Autotest du moteur** : depuis le tableau de bord, lancez les 12 pièges
+intégrés dans une fixture temporaire ; aucune modification du projet. Ce
+test démontre la capacité de détection de ces cas précis, pas toutes les
+règles métier. Équivalent agent : `devdoctor architecture self-test`.
+
+**Qualité et tests** : disponibilité des outils externes rapportée via PATH,
+sans exécution ni installation. Les versions, dépendances du projet et
+configurations de tests restent à vérifier. Le Studio ne lance jamais de
+scripts projet arbitraires ; les contrôles d'intégration réels restent dans
+le flux CLI/agent approuvé et la CI, idéalement en environnement isolé.

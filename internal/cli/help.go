@@ -40,10 +40,12 @@ Commands:
   diagnose <id>     Show a normalized diagnostic and raw-artifact reference
   check             Analyze Git changes and configured architecture policies
   gate               Run a pinned unified architecture, security, quality and persistence gate
+  architecture self-test  Test built-in isolated architecture traps
   architecture delta Compare architecture debt against a pinned Git commit and policy
   architecture repair Generate a compact correction brief from a fresh pinned delta
   architecture review French human summary or identical agent JSON; uses approved pins
   studio            Local visual assistant for architecture policy proposals
+  studio-desktop    Launch the Windows graphical Studio
   studio-setup      Guided approval of external architecture rules
   studio-open       Open saved approved project list with SHA-256
   inspect           Inventory the repository; 'inspect database' inspects PostgreSQL

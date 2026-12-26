@@ -36,18 +36,24 @@ type Snapshot struct {
 	root                string
 }
 type Proposal struct {
-	Preset        string              `json:"preset"`
-	Groups        map[string][]string `json:"groups"`
-	PythonRoots   []string            `json:"python_roots"`
-	ReadOnly      []string            `json:"read_only"`
-	TypeScriptAST bool                `json:"typescript_ast"`
+	Preset              string              `json:"preset"`
+	Groups              map[string][]string `json:"groups"`
+	PythonRoots         []string            `json:"python_roots"`
+	ReadOnly            []string            `json:"read_only"`
+	TypeScriptAST       bool                `json:"typescript_ast"`
+	DynamicModules      bool                `json:"dynamic_modules"`
+	StrictPythonScope   bool                `json:"strict_python_scope"`
+	ExcludedDirectories []string            `json:"excluded_directories"`
 }
 type Preview struct {
-	YAML         string   `json:"yaml"`
-	SHA256       string   `json:"sha256"`
-	Classified   int      `json:"classified"`
-	Unclassified int      `json:"unclassified"`
-	Warnings     []string `json:"warnings"`
+	YAML              string   `json:"yaml"`
+	SHA256            string   `json:"sha256"`
+	Classified        int      `json:"classified"`
+	Unclassified      int      `json:"unclassified"`
+	UnclassifiedPaths []string `json:"unclassified_paths"`
+	ExcludedPaths     []string `json:"excluded_paths"`
+	Excluded          int      `json:"excluded"`
+	Warnings          []string `json:"warnings"`
 }
 
 func Scan(root string) (Snapshot, error) {
@@ -164,7 +170,7 @@ func suggestion(base string) string {
 	switch strings.ToLower(base) {
 	case "domain", "domaine":
 		return "domain"
-	case "application", "usecases", "use-cases":
+	case "application", "usecases", "use-cases", "ports":
 		return "application"
 	case "infrastructure", "infra", "adapters", "persistence":
 		return "infrastructure"
@@ -181,6 +187,22 @@ func contains(a []string, v string) bool {
 		}
 	}
 	return false
+}
+
+// Only generalize a recognized layer directly inside a known module container.
+// An explicit manual reclassification always stays exact. Today's selected
+// paths must still match exactly the same files after generalization.
+func moduleLayerPattern(dir, group string) string {
+	parts := strings.Split(dir, "/")
+	if len(parts) < 3 || suggestion(parts[len(parts)-1]) != group {
+		return dir + "/**"
+	}
+	switch strings.ToLower(parts[len(parts)-3]) {
+	case "modules", "contexts", "bounded_contexts", "features":
+		parts[len(parts)-2] = "*"
+		return strings.Join(parts, "/") + "/**"
+	}
+	return dir + "/**"
 }
 
 func (s Snapshot) Propose(p Proposal) (Preview, error) {
@@ -232,10 +254,59 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		}
 		roots[root] = true
 	}
-	var classified, pyCount int
+	patterns := map[string][]string{}
+	for dir, group := range selected {
+		pattern := dir + "/**"
+		if p.DynamicModules {
+			pattern = moduleLayerPattern(dir, group)
+		}
+		if !contains(patterns[group], pattern) {
+			patterns[group] = append(patterns[group], pattern)
+		}
+	}
+	compiled := map[string][]func(string) bool{}
+	for group, ps := range patterns {
+		for _, pat := range ps {
+			if p.DynamicModules {
+				compiled[group] = append(compiled[group], config.CompileArchitecturePattern(pat))
+			} else {
+				compiled[group] = append(compiled[group], config.CompileLegacyArchitecturePattern(pat))
+			}
+		}
+	}
+	// A broad pattern must not silently add today's unchecked directories or
+	// introduce another layer match. Fall back to exact groups only by user choice.
 	for _, f := range s.files {
+		expected := ""
+		for dir, g := range selected {
+			if under(f, dir) {
+				expected = g
+				break
+			}
+		}
+		matched := ""
+		for g, ps := range compiled {
+			for _, match := range ps {
+				if match(f) {
+					if matched != "" && matched != g {
+						return Preview{}, fmt.Errorf("motifs de couches ambigus pour %s ; désactivez les motifs automatiques ou corrigez le classement", f)
+					}
+					matched = g
+					break
+				}
+			}
+		}
+		if matched != expected {
+			return Preview{}, fmt.Errorf("un motif automatique inclurait %s, non sélectionné dans cette couche ; vérifiez le dossier ou désactivez les motifs", f)
+		}
+	}
+	var classified, pyCount int
+	unclassified := []string{}
+	for _, f := range s.files {
+		foundGroup := false
 		for dir := range selected {
 			if under(f, dir) {
+				foundGroup = true
 				classified++
 				if strings.HasSuffix(strings.ToLower(f), ".py") {
 					pyCount++
@@ -252,6 +323,72 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 				break
 			}
 		}
+		if !foundGroup {
+			unclassified = append(unclassified, f)
+		}
+	}
+	if len(p.ExcludedDirectories) > 0 && !p.StrictPythonScope {
+		return Preview{}, fmt.Errorf("les exclusions explicites exigent le périmètre strict Python")
+	}
+	excludePatterns := []string{}
+	excludedPaths := []string{}
+	for _, dir := range p.ExcludedDirectories {
+		if dirs[dir].Python == 0 {
+			return Preview{}, fmt.Errorf("exclusion hors inventaire Python")
+		}
+		covered := false
+		for root := range roots {
+			if under(dir, root) || dir == root {
+				covered = true
+			}
+		}
+		if !covered {
+			return Preview{}, fmt.Errorf("exclusion hors racines Python")
+		}
+		for other := range selected {
+			if dir == other || under(dir, other) || under(other, dir) {
+				return Preview{}, fmt.Errorf("une exclusion chevauche une couche classée")
+			}
+		}
+		for _, other := range p.ExcludedDirectories {
+			if dir != other && (under(dir, other) || under(other, dir)) {
+				return Preview{}, fmt.Errorf("exclusions imbriquées")
+			}
+		}
+		pattern := dir + "/**/*.py"
+		if contains(excludePatterns, pattern) {
+			return Preview{}, fmt.Errorf("exclusion dupliquée")
+		}
+		excludePatterns = append(excludePatterns, pattern)
+	}
+	if p.StrictPythonScope {
+		if len(p.PythonRoots) == 0 {
+			return Preview{}, fmt.Errorf("le périmètre strict exige des racines Python")
+		}
+		remaining := []string{}
+		for _, f := range unclassified {
+			excluded := false
+			for _, dir := range p.ExcludedDirectories {
+				if under(f, dir) && strings.HasSuffix(f, ".py") {
+					excluded = true
+					break
+				}
+			}
+			if excluded {
+				excludedPaths = append(excludedPaths, f)
+				continue
+			}
+			remaining = append(remaining, f)
+			if !strings.HasSuffix(f, ".py") {
+				continue
+			}
+			for _, root := range p.PythonRoots {
+				if under(f, root) {
+					return Preview{}, fmt.Errorf("périmètre strict : %s n’est pas classé ; corrigez le classement avant approbation", f)
+				}
+			}
+		}
+		unclassified = remaining
 	}
 	read := map[string]bool{}
 	for _, f := range p.ReadOnly {
@@ -269,8 +406,55 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		}
 		read[f] = true
 	}
+	readPatterns := []string{}
+	for f := range read {
+		pattern := f
+		base := filepath.Base(f)
+		if p.DynamicModules && (base == "read_model.py" || strings.HasSuffix(base, "_read_model.py")) {
+			for dir, group := range selected {
+				if under(f, dir) {
+					candidate := moduleLayerPattern(dir, group)
+					if candidate != dir+"/**" {
+						if base == "read_model.py" {
+							pattern = candidate + "/read_model.py"
+						} else {
+							pattern = candidate + "/*_read_model.py"
+						}
+					}
+				}
+			}
+		}
+		if !contains(readPatterns, pattern) {
+			readPatterns = append(readPatterns, pattern)
+		}
+	}
+	for _, pattern := range readPatterns {
+		match := config.CompileArchitecturePattern(pattern)
+		for _, f := range s.PythonFiles {
+			if match(f) && !read[f] {
+				return Preview{}, fmt.Errorf("le motif de lecture inclurait %s : confirmez ce fichier ou désactivez les motifs automatiques", f)
+			}
+		}
+	}
 	var b strings.Builder
 	b.WriteString("version: 1\nrequire_coverage: true\n")
+	if p.DynamicModules {
+		b.WriteString("recursive_patterns: true\n")
+	}
+	if p.StrictPythonScope {
+		scope := []string{}
+		for _, root := range p.PythonRoots {
+			if root == "." {
+				scope = append(scope, "**/*.py")
+			} else {
+				scope = append(scope, root+"/**/*.py")
+			}
+		}
+		fmt.Fprintf(&b, "coverage_scope: %s\n", yamlList(scope))
+		if len(excludePatterns) > 0 {
+			fmt.Fprintf(&b, "coverage_exclude: %s\n", yamlList(excludePatterns))
+		}
+	}
 	if pyCount > 0 {
 		fmt.Fprintf(&b, "python_roots: %s\n", yamlList(p.PythonRoots))
 	}
@@ -278,18 +462,14 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		b.WriteString("typescript_ast: true\n")
 	}
 	if len(p.ReadOnly) > 0 {
-		fmt.Fprintf(&b, "read_only_python_paths: %s\n", yamlList(p.ReadOnly))
+		fmt.Fprintf(&b, "read_only_python_paths: %s\n", yamlList(readPatterns))
 	}
 	b.WriteString("groups:\n")
 	for _, g := range layers {
 		if len(p.Groups[g]) == 0 {
 			continue
 		}
-		paths := []string{}
-		for _, d := range p.Groups[g] {
-			paths = append(paths, d+"/**")
-		}
-		fmt.Fprintf(&b, "  %s:\n    paths: %s\n", g, yamlList(paths))
+		fmt.Fprintf(&b, "  %s:\n    paths: %s\n", g, yamlList(patterns[g]))
 	}
 	b.WriteString("rules:\n")
 	for _, g := range []string{"domain", "application"} {
@@ -304,6 +484,9 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		imports := []string{}
 		if pyCount > 0 {
 			imports = append(imports, "sqlalchemy", "psycopg", "psycopg2", "fastapi", "requests", "httpx", "aiohttp", "urllib.request", "urllib3", "http.client")
+			if p.Preset != "ddd-clean" {
+				imports = append(imports, "reportlab", "weasyprint", "fpdf", "openpyxl", "xlsxwriter", "pypdf")
+			}
 			b.WriteString("    deny_python_sql: true\n")
 		}
 		if p.TypeScriptAST {
@@ -317,6 +500,10 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 			fmt.Fprintf(&b, "    deny_imports: %s\n", yamlList(imports))
 		}
 	}
+	if p.Preset != "ddd-clean" && len(p.Groups["interfaces"]) > 0 && pyCount > 0 {
+		b.WriteString("  interfaces:\n    deny_python_sql: true\n")
+		fmt.Fprintf(&b, "    deny_imports: %s\n", yamlList([]string{"sqlalchemy", "psycopg", "psycopg2"}))
+	}
 	yaml := b.String()
 	if len(yaml) > 1<<20 {
 		return Preview{}, fmt.Errorf("politique trop volumineuse")
@@ -325,12 +512,21 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		return Preview{}, fmt.Errorf("la validation de la politique a échoué")
 	}
 	hash := sha256.Sum256([]byte(yaml))
-	result := Preview{YAML: yaml, SHA256: hex.EncodeToString(hash[:]), Classified: classified, Unclassified: s.Sources - classified, Warnings: []string{
+	result := Preview{YAML: yaml, SHA256: hex.EncodeToString(hash[:]), Classified: classified, Unclassified: len(unclassified), UnclassifiedPaths: unclassified, Excluded: len(excludedPaths), ExcludedPaths: excludedPaths, Warnings: []string{
 		"Proposition non approuvée : aucun contrôle de livraison ni référence Git n'a été activé.",
 		"Les règles dépendent du périmètre sélectionné. Les contextes métier, alias TypeScript et règles métier nécessitent une revue spécifique.",
 	}}
+	if result.Excluded > 0 {
+		result.Warnings = append(result.Warnings, "Des fichiers Python sont explicitement exclus du périmètre strict. Vérifiez ces exclusions avant approbation.")
+	}
 	if result.Unclassified > 0 {
 		result.Warnings = append(result.Warnings, "Des sources inventoriées ne sont pas classées. Examiner leur rôle avant approbation.")
+	}
+	if p.DynamicModules {
+		result.Warnings = append(result.Warnings, "Les motifs de modules couvrent les nouveaux dossiers de couches portant les mêmes noms ; les dossiers inédits restent à examiner.")
+	}
+	if !p.StrictPythonScope {
+		result.Warnings = append(result.Warnings, "Les sources non classées restent hors du contrôle des couches ; ne pas interpréter ce résultat comme une certification complète.")
 	}
 	if p.TypeScriptAST {
 		result.Warnings = append(result.Warnings, "L'analyse AST TypeScript requiert Node.js et TypeScript de confiance.")

@@ -4,13 +4,54 @@ Candidat privé Windows 64 bits (x64), non signé. Aucun abonnement, serveur
 ni clé d'IA nécessaires. Ne désactivez pas les protections Windows ; si
 Windows bloque le candidat, arrêtez-vous et demandez une version signée.
 
-## 1. Essayer sans installation
+Pour les changements et les limites de cette version : [bilan RC2](RC2_ACCEPTANCE.md).
+
+## Démarrer en deux clics (sans terminal)
+
+Après avoir vérifié l’archive provenant du distributeur et extrait **tout**
+son contenu, ouvrez le dossier extrait dans l’Explorateur Windows, puis
+double-cliquez sur **Ouvrir DevDoctor Studio.cmd**. Un sélecteur Windows
+permet d’ouvrir un projet ou une configuration déjà créée ; votre navigateur
+s’ouvre automatiquement, sans commande à saisir. Le lanceur n’installe
+aucun composant et ne lance ni PowerShell ni les scripts du projet.
+
+Pour une première configuration, choisissez « Non » (nouveau projet),
+sélectionnez le dossier racine Git, puis utilisez l’assistant :
+
+1. Choisissez le modèle architectural et confirmez ses couches et réglages.
+2. Générez et **relisez** la proposition avant toute approbation.
+3. Choisissez explicitement un **commit Git complet** que vous reconnaissez
+   comme référence, puis confirmez la configuration dans le Studio et dans
+   le dialogue Windows. Rien n'est enregistré si vous refusez.
+4. Revenez au tableau de bord et lancez le contrôle. Copiez la commande
+   d’agent affichée pour Claude/Codex, si vous les utilisez.
+
+DevDoctor conserve les nouveaux fichiers de règles et d’approbation
+dans votre espace de configuration utilisateur
+(`%APPDATA%\VolcanoTech\DevDoctor\V1-Approvals`), en dehors du dépôt.
+Il crée un dossier distinct, sans écraser les anciennes approbations.
+Lors des prochaines ouvertures du lanceur, choisissez « Oui », sélectionnez
+le fichier `approval-<empreinte>.json` original et vérifiez les références
+affichées. Aucun réglage d’architecture n’est à retaper. Conservez une copie
+du SHA-256 affiché dans un endroit de confiance, indépendant du code
+candidat. Pour fermer le Studio, fermez sa fenêtre DevDoctor.
+
+**Vous avez déjà une approbation RC1 ?** Ne créez pas de nouvelle
+référence : choisissez « Oui » et ouvrez votre fichier JSON original.
+Le Studio vous demande dans le navigateur son SHA-256 d’origine, celui
+affiché au moment de l’approbation. Collez cette empreinte que vous avez
+conservée (ne la recalculez pas depuis le fichier actuel) et confirmez
+dans Windows. Vos règles, votre fichier et votre commit restent inchangés.
+La commande terminal `studio-open` avec le fichier et l’empreinte
+d'origine reste aussi utilisable. Voir [STUDIO.md](STUDIO.md).
+
+## 1. Vérification technique du ZIP (une seule fois)
 
 Dans PowerShell, depuis le dossier où se trouve le ZIP, comparez son SHA-256
 avec celui communiqué séparément par le distributeur :
 
 ```powershell
-Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.1.zip -Algorithm SHA256
+Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.2.zip -Algorithm SHA256
 ```
 
 Adaptez le nom au fichier téléchargé. Extrayez seulement après comparaison,
@@ -47,7 +88,7 @@ utilisateur via les paramètres Windows, mais ce n'est pas obligatoire.
 Pour découvrir le contrôle sans toucher à vos logiciels, suivez
 [le laboratoire fictif de cinq minutes](DEMO_5_MIN.md).
 
-## 3. Préparer les contrôles avec le Studio (facultatif)
+## 3. Préparer les contrôles par le terminal (alternative facultative)
 
 Depuis PowerShell, avec le binaire vérifié (adaptez au chemin portable si besoin) :
 

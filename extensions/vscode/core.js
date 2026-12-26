@@ -32,6 +32,37 @@ async function fileDigest(file, max) {
 }
 
 async function validateProfile(root, profile, otherRoots = []) {
+    if(profile?.manifest)return validateManifestProfile(root,profile,otherRoots);
+    return validatePins(root,profile,otherRoots);
+}
+
+async function validateManifestProfile(root, profile, otherRoots) {
+    if(!path.isAbsolute(profile.manifest||'')||!SHA.test(profile.manifestSha256||''))throw new Error('Fichier d’approbation et empreinte complète requis.');
+    const project=await fs.realpath(root), manifest=await fs.realpath(profile.manifest);
+    const workspaceRoots=[project,...await Promise.all(otherRoots.map(p=>fs.realpath(p)))];
+    if(workspaceRoots.some(r=>inside(r,manifest)))throw new Error('Le fichier d’approbation doit être hors des dépôts candidats.');
+    const handle=await fs.open(manifest,'r');let bytes;
+    try {
+        const st=await handle.stat();
+        if(!st.isFile()||st.size>1024*1024)throw new Error('Fichier d’approbation non valide.');
+        const buffer=Buffer.alloc(st.size+1);
+        const {bytesRead}=await handle.read(buffer,0,buffer.length,0);
+        bytes=buffer.subarray(0,bytesRead);
+        if(bytesRead!==st.size||crypto.createHash('sha256').update(bytes).digest('hex')!==profile.manifestSha256.toLowerCase())throw new Error('Empreinte du fichier d’approbation différente.');
+    } finally {await handle.close();}
+    let entries;try{entries=JSON.parse(bytes.toString('utf8'));}catch{throw new Error('Fichier d’approbation non valide.');}
+    if(!Array.isArray(entries)||entries.length<1||entries.length>12)throw new Error('Fichier d’approbation non valide.');
+    const matches=[];
+    for(const entry of entries){
+        if(!entry||!path.isAbsolute(entry.project||'')||!path.isAbsolute(entry.policy||'')||!GIT.test(entry.base_commit||'')||!SHA.test(entry.policy_sha256||''))throw new Error('Entrée d’approbation non valide.');
+        const dir=await fs.realpath(entry.project);
+        if(path.relative(project,dir)==='')matches.push(entry);
+    }
+    if(matches.length!==1)throw new Error('Ce projet n’est pas approuvé de manière unique dans le fichier.');
+    const a=matches[0],p=await validatePins(project,{...profile,policy:a.policy,policySha256:a.policy_sha256,base:a.base_commit},otherRoots);
+    return {...p,manifest,manifestSha256:profile.manifestSha256.toLowerCase()};
+}
+async function validatePins(root, profile, otherRoots = []) {
     if (!profile || !path.isAbsolute(profile.binary || '') || !path.isAbsolute(profile.policy || '') ||
         !SHA.test(profile.binarySha256 || '') || !SHA.test(profile.policySha256 || '') || !GIT.test(profile.base || '')) {
         throw new Error('Références approuvées absentes ou invalides.');
@@ -83,7 +114,18 @@ function parseReport(raw, exitCode, profile) {
         return {code:safeCode(a.code), file:safeText(a.file), line:Number.isSafeInteger(a.line)&&a.line>0&&a.line<=1000000?a.line:0,
             from:safeText(a.from,128), to:safeText(a.to,128), dependency:safeText(a.import,256)};
     });
-    return { status:data.status, checked:r.checked_files, existing:r.existing_count, added:r.new_count, resolved:r.resolved_count, actions };
+    let coverage=null;
+    if(r.inventory!==undefined){
+        const inv=r.inventory;
+        const fields=['source_files','checked_files','unclassified_files','excluded_files','unsupported_files','rejected_files','limited_files','excluded_directory_count'];
+        if(!inv||!['complete','partial'].includes(inv.scope_status)||!fields.every(k=>validCount(inv[k]))||inv.checked_files!==r.checked_files||
+           inv.source_files!==inv.checked_files+inv.unclassified_files+inv.excluded_files+inv.unsupported_files+inv.rejected_files||inv.limited_files>inv.checked_files||
+           (data.coverage_status!==undefined&&data.coverage_status!==inv.scope_status))throw new Error('Inventaire de couverture incohérent.');
+        if(inv.scope_status==='complete'&&(!inv.checked_files||inv.unclassified_files+inv.unsupported_files+inv.rejected_files+inv.limited_files))throw new Error('Couverture annoncée complète mais incomplète.');
+        coverage={status:inv.scope_status,total:inv.source_files,checked:inv.checked_files,unclassified:inv.unclassified_files,excluded:inv.excluded_files,unsupported:inv.unsupported_files,rejected:inv.rejected_files,limited:inv.limited_files,pruned:inv.excluded_directory_count};
+    }
+    const advisories=Array.isArray(r.advisories)?r.advisories.map(a=>a?.code).filter(c=>['ARCH_SAME_SOURCE','ARCH_LOCAL_MAIN_BEHIND','ARCH_LOCAL_MAIN_DIVERGENCE'].includes(c)):[];
+    return { status:data.status, checked:r.checked_files, existing:r.existing_count, added:r.new_count, resolved:r.resolved_count, actions, coverage,advisories };
 }
 
 async function safeLocation(root, relative) {
@@ -98,6 +140,7 @@ async function safeLocation(root, relative) {
 }
 
 function childArgs(p) {
+    if(p.manifest)return ['--project',p.project,'--format','agent-json','architecture','review-approved',p.manifest,p.manifestSha256];
     return ['--project',p.project,'--base',p.base,'--format','agent-json','architecture','review',p.policy,p.policySha256];
 }
 
@@ -145,6 +188,7 @@ const guidance = Object.freeze({
     ARCH_CQRS_ORM_WRITE_FORBIDDEN:['Écriture ORM interdite dans une projection de lecture.','Déplacer la mutation dans le côté commande, derrière un port.'],
     ARCH_CONTEXT_EDGE_FORBIDDEN:['Dépendance interdite entre contextes.','Utiliser un contrat d’intégration approuvé.'],
     ARCH_CONTEXT_PRIVATE_IMPORT:['Import d’un élément privé d’un autre contexte.','Utiliser le contrat public déclaré du contexte cible.'],
+    ARCH_COVERAGE_UNCLASSIFIED:['Source non classée dans le périmètre strict.','Classer la source dans une couche autorisée ou faire examiner une exclusion explicite.'],
     ARCH_IMPORT_CYCLE:['Dépendance circulaire.','Rompre le cycle par une abstraction autorisée.']
 });
 function explain(code) {return guidance[code]||['Violation à examiner.','Consulter le rapport complet et vérifier le périmètre avant toute correction.'];}

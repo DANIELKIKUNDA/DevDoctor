@@ -11,11 +11,32 @@ import (
 func printFrenchReview(w io.Writer, b architecture.RepairBrief) {
 	fmt.Fprintln(w, "DevDoctor | Contrôle d'architecture")
 	if b.NewCount == 0 {
-		fmt.Fprintln(w, "RÉSULTAT : aucune nouvelle violation détectée.")
+		if b.Inventory.ScopeStatus == "partial" {
+			fmt.Fprintln(w, "RÉSULTAT : aucune nouvelle violation dans le périmètre analysé. COUVERTURE PARTIELLE.")
+		} else {
+			fmt.Fprintln(w, "RÉSULTAT : aucune nouvelle violation détectée.")
+		}
 	} else {
 		fmt.Fprintln(w, "RÉSULTAT : livraison BLOQUÉE. Corriger les nouvelles violations.")
 	}
 	fmt.Fprintf(w, "Fichiers analysés : %d\nSignalements préexistants : %d\nNouvelles violations : %d\nSignalements résolus : %d\n", b.CheckedFiles, b.ExistingCount, b.NewCount, b.ResolvedCount)
+	fmt.Fprintf(w, "Couverture : %d/%d sources reconnues ; %d non classées, %d exclues, %d non prises en charge, %d non analysables, %d en analyse limitée.\n", b.Inventory.CheckedFiles, b.Inventory.SourceFiles, b.Inventory.UnclassifiedFiles, b.Inventory.ExcludedFiles, b.Inventory.UnsupportedFiles, b.Inventory.RejectedFiles, b.Inventory.LimitedFiles)
+	if b.Inventory.ExcludedDirCount > 0 {
+		fmt.Fprintf(w, "%d dossier(s) techniques ignorés (nombre de fichiers non compté).\n", b.Inventory.ExcludedDirCount)
+	}
+	if b.Inventory.ScopeStatus == "partial" {
+		fmt.Fprintln(w, "Pour les chemins détaillés, consulter le rapport architecture delta au format agent-json ou DevDoctor Studio.")
+	}
+	for _, a := range b.Advisories {
+		switch a.Code {
+		case "ARCH_SAME_SOURCE":
+			fmt.Fprintln(w, "ATTENTION : la référence et les sources reconnues sont identiques ; aucun nouveau code comparé.")
+		case "ARCH_LOCAL_MAIN_BEHIND":
+			fmt.Fprintln(w, "ATTENTION : le code est en retard sur une référence main locale. Aucun accès distant.")
+		case "ARCH_LOCAL_MAIN_DIVERGENCE":
+			fmt.Fprintln(w, "ATTENTION : le code diverge d’une référence main locale. Aucun accès distant.")
+		}
+	}
 	if b.ExistingCount > 0 {
 		fmt.Fprintln(w, "Les signalements préexistants restent à examiner ; ils ne bloquent pas ce contrôle des nouvelles modifications.")
 	}

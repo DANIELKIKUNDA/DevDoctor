@@ -46,3 +46,33 @@ main[data-view=architecture] .workflow-head,main[data-view=quality] .workflow-he
 .review-message.ok{color:var(--accent);background:#1a3632;border:1px solid #346a56;padding:12px;border-radius:10px}
 .review-message.error{color:#ffb6af;background:#3b252c;border:1px solid #855058;padding:12px;border-radius:10px}
 .review-card details,.review-actions li{border-color:var(--line)}
+
+/* Desktop workspace: navigation stays available while the active view scrolls.
+   Keep the ordinary document flow on narrow screens, including zoomed layouts. */
+@media(min-width:881px){
+ body{height:100vh;height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden}
+ header{position:relative}
+ .shell{width:100%;min-height:0;height:100%;overflow:hidden}
+ .sidebar{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain}
+ main{height:100%;min-height:0;align-self:stretch;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+ footer{padding:10px 20px;border-top:1px solid var(--line);background:#111c2b}
+}
+
+.tools-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.tool-card{border:1px solid var(--line);padding:12px;border-radius:9px;min-width:0;overflow-wrap:anywhere}
+.tool-card span{display:block;font-size:12px;margin:4px 0;color:var(--muted)}
+.tool-card .present{color:var(--accent)}.tool-card .missing{color:#ffc997}
+.approval-form{border:1px solid #458d72;border-radius:12px;padding:16px;margin-top:18px;display:grid;gap:10px}
+.approval-form h3{margin:0}.approval-form label{color:var(--muted)}
+.approval-form input[type=text],#agent-command-text{width:100%;background:#111c2c;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:9px;font:inherit;overflow-wrap:anywhere}
+#agent-command-text{margin:8px 0;resize:vertical;font-family:monospace}
+.path-list{overflow-wrap:anywhere;font-family:monospace;font-size:12px}
+@media(max-width:560px){.tools-grid{grid-template-columns:1fr}}
+
+.review-message.warning{color:#ffe0a8;background:#382e25;border:1px solid #8c6b40;padding:12px;border-radius:10px}
+.coverage-panel{border:1px solid var(--line);border-radius:12px;padding:14px;margin:14px 0}
+.coverage-panel h4{margin:0}
+#review-coverage-details{display:grid;gap:8px;margin-top:12px}
+#review-coverage-details pre{max-height:220px;margin:10px 0 0}
+.advisories{color:#ffe0a8}
+.advisories:empty{display:none}

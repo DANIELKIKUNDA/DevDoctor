@@ -49,3 +49,17 @@ func (r *Runner) runStudioOpen(opts globalOptions, args []string) int {
 	}
 	return ExitOK
 }
+
+func (r *Runner) runStudioDesktop(opts globalOptions, args []string) int {
+	if opts.Help {
+		fmt.Fprintln(r.deps.Stdout, "devdoctor studio-desktop : lanceur graphique Windows, choix natif du projet et approbation explicite.")
+		return ExitOK
+	}
+	if len(args) != 0 || opts.ProjectExplicit || opts.Format != "human" || opts.Base != "" || opts.Scope != "" || opts.Profile != "" {
+		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.studio-desktop", "utilisez studio-desktop sans autre argument"))
+	}
+	if e := studio.ServeDesktop(r.ctx(), r.deps.Stdout); e != nil {
+		return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.studio-desktop", e.Error()))
+	}
+	return ExitOK
+}

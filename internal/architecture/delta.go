@@ -2,6 +2,8 @@ package architecture
 
 import (
 	"archive/tar"
+	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha1"
 	"crypto/sha256"
@@ -15,7 +17,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 )
@@ -23,15 +27,22 @@ import (
 // DeltaReport lists every existing, removed and newly introduced violation.
 // Only exact dependency/SQL findings can be inherited; structural findings fail closed.
 type DeltaReport struct {
-	Base         string    `json:"base_commit"`
-	Head         string    `json:"head_commit"`
-	PolicySHA256 string    `json:"policy_sha256"`
-	CurrentTree  string    `json:"current_tree"`
-	Baseline     Report    `json:"baseline"`
-	Current      Report    `json:"current"`
-	Existing     []Finding `json:"existing"`
-	New          []Finding `json:"new"`
-	Resolved     []Finding `json:"resolved"`
+	Base         string               `json:"base_commit"`
+	Head         string               `json:"head_commit"`
+	PolicySHA256 string               `json:"policy_sha256"`
+	CurrentTree  string               `json:"current_tree"`
+	Baseline     Report               `json:"baseline"`
+	Current      Report               `json:"current"`
+	Existing     []Finding            `json:"existing"`
+	New          []Finding            `json:"new"`
+	Resolved     []Finding            `json:"resolved"`
+	Advisories   []ComparisonAdvisory `json:"advisories,omitempty"`
+}
+
+// ComparisonAdvisory is informational only. It cannot replace a scan.
+type ComparisonAdvisory struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 var fullHash = regexp.MustCompile("^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
@@ -139,11 +150,9 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 		return d, deltaStage("baseline_archive", "ARCH_TEMP_UNAVAILABLE", "Cannot create temporary baseline directory.", err)
 	}
 	defer os.RemoveAll(tmp)
-	if err = materializeTree(ctx, root, base, tmp); err != nil {
-		return d, deltaStage("baseline_archive", "ARCH_BASE_ARCHIVE_FAILED", "Could not materialize the Git baseline; inspect archive support, disk space and path limits.", err)
-	}
-	if err = verifyTree(ctx, root, base, tmp); err != nil {
-		return d, deltaStage("baseline_integrity", "ARCH_BASE_INTEGRITY_FAILED", "The baseline archive could not be verified against Git source objects.", err)
+	verified, err := materializeVerifiedBaseline(ctx, root, base, tmp)
+	if err != nil {
+		return d, deltaStage("baseline_integrity", "ARCH_BASE_INTEGRITY_FAILED", "The approved Git baseline could not be materialized and verified against its source objects.", err)
 	}
 	// The baseline is scanned with the exact same policy as the checkout.
 	prior, err := Check(ctx, tmp, policy)
@@ -172,7 +181,113 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 	d = Compare(prior, now)
 	d.CurrentTree = "working-tree"
 	d.Base, d.Head, d.PolicySHA256 = base, head, digest
+	// Do not infer a clean worktree from base==HEAD or Git status alone:
+	// ignored/assume-unchanged source files can still be analyzed.
+	if base == head && len(d.New) == 0 && len(d.Resolved) == 0 &&
+		sameInventorySources(ctx, tmp, root, prior.Inventory, now.Inventory, verified) {
+		d.Advisories = append(d.Advisories, ComparisonAdvisory{Code: "ARCH_SAME_SOURCE", Message: "The reference and HEAD are the same commit and the recognized source files match; no changed source was verified. Choose a different approved reference to evaluate earlier changes."})
+	}
+	if advisory := localMainAdvisory(ctx, root, head); advisory != nil {
+		d.Advisories = append(d.Advisories, *advisory)
+	}
 	return d, nil
+}
+
+// sameInventorySources compares raw recognized source bytes, including
+// ignored and unclassified sources; a partial verification cannot trigger
+// the advisory. Technical pruned directories are not compared.
+func sameInventorySources(ctx context.Context, base, current string, a, b SourceInventory, verified map[string][]byte) bool {
+	collect := func(i SourceInventory) []string {
+		var all []string
+		for _, paths := range [][]string{i.CheckedPaths, i.UnclassifiedPaths, i.UnsupportedPaths, i.ExcludedPaths, i.RejectedPaths} {
+			all = append(all, paths...)
+		}
+		sort.Strings(all)
+		return all
+	}
+	x, y := collect(a), collect(b)
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		if x[i] != y[i] {
+			return false
+		}
+	}
+	for _, meta := range []string{"go.mod", "go.sum"} {
+		x = append(x, meta)
+	}
+	digest := func(root, rel string) ([]byte, bool) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) && (rel == "go.mod" || rel == "go.sum") {
+			return nil, true
+		}
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, false
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil, false
+		}
+		defer f.Close()
+		actual, err := f.Stat()
+		if err != nil || !os.SameFile(info, actual) || !actual.Mode().IsRegular() {
+			return nil, false
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, f)
+		return h.Sum(nil), err == nil
+	}
+	for _, rel := range x {
+		if ctx.Err() != nil {
+			return false
+		}
+		var l []byte
+		var ok bool
+		if verified != nil {
+			l, ok = verified[rel]
+			if !ok && (rel == "go.mod" || rel == "go.sum") {
+				_, e := os.Lstat(filepath.Join(base, filepath.FromSlash(rel)))
+				ok = os.IsNotExist(e)
+			}
+		} else {
+			l, ok = digest(base, rel)
+		}
+		r, ok2 := digest(current, rel)
+		if !ok || !ok2 || !bytes.Equal(l, r) {
+			return false
+		}
+	}
+	return true
+}
+
+// Only local references are consulted; no fetch, checkout or merge.
+func localMainAdvisory(ctx context.Context, root, head string) *ComparisonAdvisory {
+	for _, ref := range []string{"refs/remotes/origin/main", "refs/heads/main"} {
+		out, err := gitOutput(ctx, root, "rev-parse", "--verify", ref)
+		if err != nil {
+			continue
+		}
+		main := strings.TrimSpace(out)
+		if !fullHash.MatchString(main) || main == head {
+			continue
+		}
+		// A main that is already contained in HEAD is not a warning.
+		err = gitCommand(ctx, root, "merge-base", "--is-ancestor", main, head).Run()
+		if err == nil {
+			continue
+		}
+		exit, ok := err.(*exec.ExitError)
+		if !ok || exit.ExitCode() != 1 {
+			continue // Unknown ancestry (missing objects, cancelled, etc.).
+		}
+		if gitCommand(ctx, root, "merge-base", "--is-ancestor", head, main).Run() == nil {
+			return &ComparisonAdvisory{Code: "ARCH_LOCAL_MAIN_BEHIND", Message: "HEAD is behind the locally known main reference. No remote fetch or branch change was performed."}
+		}
+		return &ComparisonAdvisory{Code: "ARCH_LOCAL_MAIN_DIVERGENCE", Message: "The locally known main reference is not contained in HEAD. No remote fetch or branch change was performed."}
+	}
+	return nil
 }
 
 // ValidateReference confirms an explicitly supplied commit is an ancestor
@@ -233,6 +348,270 @@ func gitOutput(ctx context.Context, root string, args ...string) (string, error)
 		return "", fmt.Errorf("git %s failed: %w", args[0], err)
 	}
 	return string(b), nil
+}
+
+// The source-only projection is used for non-Go-module projects. Python
+// and TypeScript analyzers read only recognized source bytes, while their
+// import resolvers inspect path existence. Non-source files are represented
+// as regular empty placeholders, never read by those analyzers. Go module
+// analysis uses go list and may consume additional files (including embeds),
+// so retains the full archive path. Both paths keep all tree entries under
+// size/path limits and reject unsafe/symlink/submodule entries.
+func materializeVerifiedBaseline(ctx context.Context, root, base, dst string) (map[string][]byte, error) {
+	entries, err := readTreeEntries(ctx, root, base)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if entry.name == "go.mod" {
+			if err = materializeTree(ctx, root, base, dst); err != nil {
+				return nil, err
+			}
+			return nil, verifyTree(ctx, root, base, dst)
+		}
+	}
+	return materializeProjectedTree(ctx, root, dst, entries)
+}
+
+type baselineTreeEntry struct {
+	name, oid string
+	size      int64
+	dir       bool
+}
+
+const maxTreeBytes int64 = 512 << 20
+const maxTreeManifest = 32 << 20
+const maxTreeEntries = 200000
+
+func readTreeEntries(ctx context.Context, root, base string) ([]baselineTreeEntry, error) {
+	// Explicit tree entries preserve empty namespace directories too.
+	cmd := gitCommand(ctx, root, "ls-tree", "-r", "-t", "-l", "-z", "--full-tree", base)
+	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(pipe, maxTreeManifest+1))
+	if readErr != nil || len(data) > maxTreeManifest {
+		_ = pipe.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return nil, diagnostic("ARCH_BASE_ARCHIVE_LIMIT", "The baseline tree manifest exceeds its limit.", "", fmt.Errorf("baseline manifest unreadable or too large"))
+	}
+	if err = cmd.Wait(); err != nil {
+		return nil, err
+	}
+	entries, err := parseTreeEntries(data)
+	if err != nil {
+		return nil, err
+	}
+	for _, entry := range entries {
+		if len(entry.oid) != len(base) {
+			return nil, fmt.Errorf("baseline tree object hash format mismatch")
+		}
+	}
+	return entries, nil
+}
+func parseTreeEntries(data []byte) ([]baselineTreeEntry, error) {
+	var result []baselineTreeEntry
+	var total int64
+	seen := map[string]bool{}
+	dirs := map[string]bool{".": true}
+	if len(data) > 0 && data[len(data)-1] != 0 {
+		return nil, fmt.Errorf("unterminated baseline tree manifest")
+	}
+	records := bytes.Split(data, []byte{0})
+	for i, raw := range records {
+		if len(raw) == 0 {
+			if i != len(records)-1 {
+				return nil, fmt.Errorf("empty record in baseline tree manifest")
+			}
+			continue
+		}
+		if len(result) >= maxTreeEntries {
+			return nil, diagnostic("ARCH_BASE_ARCHIVE_LIMIT", "The baseline tree exceeds the supported entry limit.", "", fmt.Errorf("baseline tree entry limit exceeded"))
+		}
+		meta, name, ok := strings.Cut(string(raw), "	")
+		fields := strings.Fields(meta)
+		if !ok || len(fields) != 4 || len(name) > 4096 || !safeProjectedTreePath(name) || !fullHash.MatchString(fields[2]) {
+			return nil, diagnostic("ARCH_BASE_PATH_UNSAFE", "The baseline tree contains an unsafe or unsupported path.", "", fmt.Errorf("invalid baseline tree entry"))
+		}
+		key := strings.ToUpper(name)
+		if seen[key] {
+			return nil, diagnostic("ARCH_BASE_PATH_COLLISION", "The baseline tree contains colliding paths.", name, fmt.Errorf("duplicate or case-colliding baseline path"))
+		}
+		seen[key] = true
+		if !dirs[path.Dir(name)] {
+			return nil, fmt.Errorf("missing explicit baseline parent directory")
+		}
+		entry := baselineTreeEntry{name: name, oid: fields[2]}
+		switch fields[0] {
+		case "040000":
+			if fields[1] != "tree" || fields[3] != "-" {
+				return nil, fmt.Errorf("invalid baseline directory metadata")
+			}
+			entry.dir = true
+			dirs[name] = true
+		case "160000":
+			return nil, diagnostic("ARCH_BASE_SUBMODULE", "Submodules are not supported by architecture delta.", name, fmt.Errorf("submodule in baseline"))
+		case "100644", "100755":
+			size, e := strconv.ParseInt(fields[3], 10, 64)
+			if e != nil || size < 0 || fields[1] != "blob" {
+				return nil, fmt.Errorf("invalid baseline blob metadata")
+			}
+			entry.size = size
+			if size > maxTreeBytes-total {
+				return nil, diagnostic("ARCH_BASE_ARCHIVE_LIMIT", "The baseline tree exceeds the 512 MiB limit.", "", fmt.Errorf("baseline tree exceeds 512 MiB"))
+			}
+			total += size
+		default:
+			return nil, diagnostic("ARCH_BASE_ENTRY_UNSUPPORTED", "The baseline contains an unsupported entry such as a symbolic link.", name, fmt.Errorf("unsupported baseline entry"))
+		}
+		result = append(result, entry)
+	}
+	return result, nil
+}
+func safeProjectedTreePath(name string) bool {
+	if !utf8.ValidString(name) || !safeTreePath(name) || strings.ContainsAny(name, "<>\"|?*") {
+		return false
+	}
+	for _, segment := range strings.Split(name, "/") {
+		if strings.TrimRight(segment, " .") != segment {
+			return false
+		}
+		for _, r := range segment {
+			if r < 32 {
+				return false
+			}
+		}
+		stem := strings.ToUpper(strings.TrimRight(strings.SplitN(segment, ".", 2)[0], " "))
+		switch stem {
+		case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+			return false
+		}
+	}
+	return true
+}
+
+func materializeProjectedTree(ctx context.Context, root, dst string, entries []baselineTreeEntry) (map[string][]byte, error) {
+	var sources []baselineTreeEntry
+	var batch strings.Builder
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		target := filepath.Join(dst, filepath.FromSlash(entry.name))
+		if entry.dir {
+			// Exclusive directory creation also catches filesystem-specific
+			// aliases that are not recognized by the portable path checks.
+			if err := os.Mkdir(target, 0700); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		if SourceLanguage(entry.name) != "" || filepath.Base(entry.name) == "go.mod" || filepath.Base(entry.name) == "go.sum" {
+			sources = append(sources, entry)
+			batch.WriteString(entry.oid + "\n")
+			continue
+		}
+		// Preserve exact path existence for imports of non-source data,
+		// without reading or copying media, docs, models or archives.
+		f, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return nil, err
+		}
+		if err = f.Close(); err != nil {
+			return nil, err
+		}
+	}
+
+	verified := make(map[string][]byte, len(sources))
+	if len(sources) == 0 {
+		return verified, nil
+	}
+	cmd := gitCommand(ctx, root, "cat-file", "--batch")
+	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
+	cmd.Stdin = strings.NewReader(batch.String())
+	pipe, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err = cmd.Start(); err != nil {
+		return nil, err
+	}
+	success := false
+	defer func() {
+		if !success {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+	}()
+	reader := bufio.NewReader(pipe)
+	for _, entry := range sources {
+		if err = ctx.Err(); err != nil {
+			return nil, err
+		}
+		f, e := os.OpenFile(filepath.Join(dst, filepath.FromSlash(entry.name)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if e != nil {
+			return nil, e
+		}
+		digest, e := readVerifiedBlob(reader, f, entry)
+		closeErr := f.Close()
+		if e != nil {
+			return nil, diagnostic("ARCH_BASE_SOURCE_REWRITTEN", "A source blob in the baseline could not be verified against its Git object ID.", entry.name, e)
+		}
+		if closeErr != nil {
+			return nil, closeErr
+		}
+		verified[entry.name] = digest
+	}
+	if _, err = reader.ReadByte(); err != io.EOF {
+		return nil, fmt.Errorf("unexpected data following baseline source objects")
+	}
+	err = cmd.Wait()
+	success = true
+	if err != nil {
+		return nil, err
+	}
+	return verified, nil
+}
+
+func readVerifiedBlob(reader *bufio.Reader, file io.Writer, entry baselineTreeEntry) ([]byte, error) {
+	header, err := reader.ReadSlice('\n')
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Fields(string(header))
+	if len(fields) != 3 || fields[0] != entry.oid || fields[1] != "blob" {
+		return nil, fmt.Errorf("unexpected baseline object header")
+	}
+	size, err := strconv.ParseInt(fields[2], 10, 64)
+	if err != nil || size < 0 || size != entry.size {
+		return nil, fmt.Errorf("unexpected baseline object size")
+	}
+	var objectHash hash.Hash
+	if len(entry.oid) == 40 {
+		objectHash = sha1.New()
+	} else if len(entry.oid) == 64 {
+		objectHash = sha256.New()
+	} else {
+		return nil, fmt.Errorf("unknown baseline object digest")
+	}
+	fmt.Fprintf(objectHash, "blob %d\x00", size)
+	rawHash := sha256.New()
+	if _, err = io.CopyN(io.MultiWriter(file, objectHash, rawHash), reader, size); err != nil {
+		return nil, err
+	}
+	if end, e := reader.ReadByte(); e != nil || end != '\n' {
+		return nil, fmt.Errorf("invalid baseline object delimiter")
+	}
+	if hex.EncodeToString(objectHash.Sum(nil)) != entry.oid {
+		return nil, fmt.Errorf("baseline source object hash mismatch")
+	}
+	return rawHash.Sum(nil), nil
 }
 
 // Stream a Git archive without checkout, hooks, or executing baseline source.
@@ -331,7 +710,7 @@ func verifyTree(ctx context.Context, root, base, dst string) error {
 			return diagnostic("ARCH_BASE_SUBMODULE", "Submodules are not supported by architecture delta.", name, fmt.Errorf("submodules are not supported by architecture delta: %s", name))
 		}
 		// Every source and Go module file may affect static resolution.
-		if !supportedSourceExtension(strings.ToLower(filepath.Ext(name))) && filepath.Base(name) != "go.mod" {
+		if SourceLanguage(name) == "" && filepath.Base(name) != "go.mod" && filepath.Base(name) != "go.sum" {
 			continue
 		}
 		if fields[0] != "100644" && fields[0] != "100755" {

@@ -14,6 +14,36 @@ import (
 )
 
 func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
+	if len(args) > 0 && args[0] == "self-test" {
+		if opts.Help {
+			fmt.Fprintln(r.deps.Stdout, "devdoctor architecture self-test : fixtures temporaires intégrées, aucun projet modifié")
+			return ExitOK
+		}
+		if len(args) != 1 || opts.Base != "" || opts.Scope != "" || opts.Profile != "" {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.architecture.self-test", "self-test does not accept a policy or reference"))
+		}
+		report, err := architecture.SelfTest(r.ctx())
+		if err != nil {
+			return r.fail(opts, apperr.Wrap(apperr.CodeConfigInvalid, "cli.architecture.self-test", "self-test could not complete", err))
+		}
+		status, code := "pass", ExitOK
+		if !report.Passed {
+			status, code = "failed", ExitCheckFailed
+		}
+		if opts.Format == "agent-json" {
+			if err := json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "architecture.self-test", "status": status, "exit_code": code, "result": report}); err != nil {
+				return ExitInternal
+			}
+		} else {
+			fmt.Fprintf(r.deps.Stdout, "Autotest du moteur : %s — %d scénarios, %d anomalies avant, %d pendant, %d après\n", status, len(report.Scenarios), report.Before, report.Injected, report.After)
+			for _, s := range report.Scenarios {
+				fmt.Fprintf(r.deps.Stdout, "  %t : %s\n", s.Detected, s.Name)
+			}
+			fmt.Fprintln(r.deps.Stdout, "Fixtures temporaires intégrées uniquement. Aucun projet utilisateur modifié ni certifié.")
+		}
+		return code
+	}
+
 	if len(args) > 0 && args[0] == "review-approved" {
 		if opts.Help {
 			fmt.Fprintln(r.deps.Stdout, "devdoctor --project PATH [--format agent-json] architecture review-approved MANIFESTE_JSON SHA256_APPROUVE")
@@ -110,7 +140,7 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	if args[0] == "repair" {
 		brief := architecture.Brief(report)
 		if opts.Format == "agent-json" {
-			if err = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "architecture.repair", "status": status, "exit_code": code, "result": brief}); err != nil {
+			if err = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "architecture.repair", "status": status, "coverage_status": brief.Inventory.ScopeStatus, "exit_code": code, "result": brief}); err != nil {
 				return ExitInternal
 			}
 		} else if opts.Format == "human-fr" {
@@ -118,6 +148,7 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 		} else {
 			fmt.Fprintf(r.deps.Stdout, "Architecture repair: %s | checked=%d existing=%d new=%d resolved=%d\n", status, brief.CheckedFiles, brief.ExistingCount, brief.NewCount, brief.ResolvedCount)
 			fmt.Fprintf(r.deps.Stdout, "Base=%s head=%s policy_sha256=%s\n", brief.Base, brief.Head, brief.PolicySHA256)
+			fmt.Fprintf(r.deps.Stdout, "Coverage=%s; analyzed=%d/%d recognized sources, unclassified=%d, unsupported=%d, excluded=%d, limited=%d\n", brief.Inventory.ScopeStatus, brief.Inventory.CheckedFiles, brief.Inventory.SourceFiles, brief.Inventory.UnclassifiedFiles, brief.Inventory.UnsupportedFiles, brief.Inventory.ExcludedFiles, brief.Inventory.LimitedFiles)
 			for _, a := range brief.Actions {
 				fmt.Fprintf(r.deps.Stdout, "[NEW] %s %q:%d from=%q to=%q import=%q\n  %s\n", a.Code, a.File, a.Line, a.From, a.To, a.Import, a.Correction)
 			}
@@ -128,12 +159,13 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 		return code
 	}
 	if opts.Format == "agent-json" {
-		if err = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 2, "command": "architecture.delta", "status": status, "exit_code": code, "result": report}); err != nil {
+		if err = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 2, "command": "architecture.delta", "status": status, "coverage_status": report.Current.Inventory.ScopeStatus, "exit_code": code, "result": report}); err != nil {
 			return ExitInternal
 		}
 	} else {
 		fmt.Fprintf(r.deps.Stdout, "Architecture delta: %s | existing=%d new=%d resolved=%d baseline_checked=%d current_checked=%d\n", status, len(report.Existing), len(report.New), len(report.Resolved), report.Baseline.CheckedFiles, report.Current.CheckedFiles)
 		fmt.Fprintf(r.deps.Stdout, "Base=%s head=%s policy_sha256=%s\n", report.Base, report.Head, report.PolicySHA256)
+		fmt.Fprintf(r.deps.Stdout, "Coverage=%s; analyzed=%d/%d recognized sources, unclassified=%d, unsupported=%d, excluded=%d, limited=%d\n", report.Current.Inventory.ScopeStatus, report.Current.Inventory.CheckedFiles, report.Current.Inventory.SourceFiles, report.Current.Inventory.UnclassifiedFiles, report.Current.Inventory.UnsupportedFiles, report.Current.Inventory.ExcludedFiles, report.Current.Inventory.LimitedFiles)
 		for _, f := range report.New {
 			fmt.Fprintf(r.deps.Stdout, "[NEW] %s %s:%d %s %s\n", f.Code, f.File, f.Line, f.Import, f.Message)
 		}

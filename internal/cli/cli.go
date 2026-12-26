@@ -172,6 +172,8 @@ func (r *Runner) Run(args []string) int {
 		return r.runPreflight(opts)
 	case "gate":
 		return r.runGate(opts, commandArgs[1:])
+	case "studio-desktop":
+		return r.runStudioDesktop(opts, commandArgs[1:])
 	case "studio-setup":
 		return r.runStudioSetup(opts, commandArgs[1:])
 	case "studio-open":

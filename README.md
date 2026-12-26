@@ -68,6 +68,12 @@ installation dependency.
 assistant for architecture policies and quality/test configuration. It
 proposes and validates YAML without running project checks or writing project
 files. See [Studio (French)](docs/STUDIO.md).
+Windows users can double-click **Ouvrir DevDoctor Studio.cmd** in the
+verified RC2 portable package to choose a project or reopen a previously
+approved manifest; no manual PowerShell configuration is needed. The
+owner must explicitly select the Git reference and confirm the policy.
+RC2 reports coverage gaps, supports opt-in recursive layer patterns, and
+offers a disposable built-in architecture self-test.
 The optional [VS Code extension](docs/EXTENSION_VSCODE.md) displays
 architecture findings using an explicitly approved local binary, policy and
 Git reference. DevDoctor remains independent of the editor and coding agent.

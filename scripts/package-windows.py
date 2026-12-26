@@ -10,7 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Explicit allowlist: do not accidentally bundle private project files.
 GUIDES = (
-    "DEMARRAGE_WINDOWS.md", "DEMARRAGE_LINUX.md", "DEMO_5_MIN.md", "V1_ACCEPTANCE.md",
+    "DEMARRAGE_WINDOWS.md", "DEMARRAGE_LINUX.md", "DEMO_5_MIN.md", "V1_ACCEPTANCE.md", "RC2_ACCEPTANCE.md",
     "STUDIO.md", "EXTENSION_VSCODE.md",
     "ARCHITECTURE_DELTA.md", "FLUX_AGENT.md", "UNIFIED_GATE.md",
     "INTEGRATION_GITHUB.md", "PREMIUM_AUTOMATION.md", "PERSISTENCE.md",
@@ -43,6 +43,7 @@ def package(binary: pathlib.Path, output: pathlib.Path) -> str:
         "devdoctor.exe": data,
         "SHA256SUMS.txt": f"{checksum}  devdoctor.exe\n".encode("ascii"),
         "install-windows.ps1": (ROOT / "scripts/install-windows.ps1").read_bytes(),
+        "Ouvrir DevDoctor Studio.cmd": (ROOT / "scripts/studio-windows.cmd").read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"),
         "LISEZ-MOI.md": guide.encode("utf-8"),
     }
     for filename in [*(f"docs/{name}" for name in GUIDES), *EXAMPLES]:

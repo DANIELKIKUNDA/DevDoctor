@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-//go:embed index.html app.js style.css
+//go:embed index.html app.js style.css legacy.html legacy.js
 var assets embed.FS
 
 // Serve binds only an ephemeral IPv4 loopback port. No writes to the candidate or execution of project scripts.
@@ -24,6 +24,10 @@ func Serve(ctx context.Context, s Snapshot, output io.Writer) error {
 }
 
 func serveStudio(ctx context.Context, makeHandler func(string, string) http.Handler, output io.Writer) error {
+	return serveStudioAuto(ctx, makeHandler, output, nil)
+}
+
+func serveStudioAuto(ctx context.Context, makeHandler func(string, string) http.Handler, output io.Writer, open func(string) error) error {
 	ln, e := net.Listen("tcp4", "127.0.0.1:0")
 	if e != nil {
 		return e
@@ -37,6 +41,11 @@ func serveStudio(ctx context.Context, makeHandler func(string, string) http.Hand
 	host := ln.Addr().String()
 	srv := &http.Server{Handler: makeHandler(host, prefix), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 105 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fmt.Fprintf(output, "DevDoctor Studio — ouvrir dans votre navigateur : http://%s%s\nArrêt : Ctrl+C. Aucun fichier du projet ne sera modifié.\n", host, prefix)
+	if open != nil {
+		if err := open("http://" + host + prefix); err != nil {
+			fmt.Fprintln(output, err.Error())
+		}
+	}
 	done := make(chan struct{})
 	defer close(done)
 	go func() {
