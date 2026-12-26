@@ -188,3 +188,29 @@ sans échec ni skip, vet Linux/Windows et compilation Windows amd64
 réussis, 8 tests extension avec le binaire réel. Le contrôle
 PostgreSQL réel de la version précédente n'a pas été rejoué dans ce
 lot ; le chemin PostgreSQL n'est pas remplacé par SQLite.
+
+## Lot 7 — intégration GitHub indépendante
+
+Le modèle de workflow refuse les valeurs non configurées avant tout
+téléchargement, utilise checkout v4.2.2 épinglé à son commit officiel
+(11bd71901bbe5b1630ceea73d27597364c9af683, vérifié par git ls-remote),
+des accès GitHub en lecture seule sans conservation des credentials,
+un candidat avec historique complet et un dépôt de confiance distinct
+à révision exacte. Après une **future** publication, il télécharge
+l'asset Linux d'une version précise et compare les empreintes du
+binaire et du manifeste avant exécution. Le lanceur de confiance les
+revérifie ; les pins restent contrôlés par le propriétaire. Aucune
+version V1 n'a été publiée et aucun workflow n'a été installé ailleurs.
+
+Vérification locale : YAML et syntaxe Bash valides ; paramètres-exemples
+refusés et paramètres de forme correcte acceptés. Le lanceur a exécuté
+le binaire réel et les 13 scénarios de livraison V2/SQLite, tous avec
+les codes et états attendus. Six scénarios supplémentaires (empreinte
+binaire/manifeste incorrecte, manifeste modifié, lien symbolique, lien
+dur et pin non configuré) ont été refusés avec code 3 sans exécuter
+un binaire marqueur. Voir scripts/pilots/github_gate_metrics.json.
+Le téléchargement GitHub de la future release n'a pas été exécuté
+puisque l'asset n'est pas publié ; l'activation et le provisionnement
+du runner restent une configuration spécifique au projet. Le guide
+français précise la protection indépendante du workflow et les limites
+d'isolation ; le nom du job seul ne prouve pas cette protection.

@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -19,6 +20,7 @@ def main():
     parser.add_argument("--trivy", type=Path)
     parser.add_argument("--trivy-cache", type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--ci-launcher", type=Path, help="Exercise the protected GitHub gate launcher")
     args = parser.parse_args()
     binary, scanner = (x.resolve(strict=True) for x in (args.devdoctor, args.gitleaks))
     output = args.output.resolve()
@@ -74,8 +76,41 @@ def main():
             manifest.write_text(json.dumps(m, indent=2)+"\n", encoding="utf-8")
             return sha(manifest)
         pin = approve()
+        if args.ci_launcher:
+            launcher = args.ci_launcher.resolve(strict=True)
+            binary_pin = sha(binary)
+            def launch(exe, exe_pin, manifest_pin, gate_manifest=manifest):
+                return subprocess.run([python, "-I", "-S", str(launcher), str(root), str(exe),
+                                       exe_pin, str(gate_manifest), manifest_pin], capture_output=True)
+            # Marker proves a rejected launch has not executed the alleged binary.
+            marker = trusted / "executed"
+            fake = trusted / "fake-devdoctor"
+            fake.write_text("#!/bin/sh\ntouch '" + str(marker) + "'\nexit 0\n")
+            fake.chmod(0o700)
+            bad = "0" * 64
+            altered = trusted / "changed-gate.json"
+            altered.write_bytes(manifest.read_bytes() + b" ")
+            linked = trusted / "linked-gate.json"
+            linked.symlink_to(manifest)
+            hardlink = trusted / "hardlink-gate.json"
+            os.link(manifest, hardlink)
+            for label, rec in [
+                ("wrong-binary-pin", launch(fake, bad, pin)),
+                ("wrong-manifest-pin", launch(fake, sha(fake), bad)),
+                ("changed-manifest", launch(fake, sha(fake), pin, altered)),
+                ("linked-manifest", launch(fake, sha(fake), pin, linked)),
+                ("hardlinked-manifest", launch(fake, sha(fake), pin, hardlink)),
+                ("placeholder-pin", launch(fake, "REPLACE", pin)),
+            ]:
+                assert rec.returncode == 3 and not marker.exists(), (label, rec)
+                results.append({"case":label,"exit_code":3,"status":"REFUSED_BEFORE_EXECUTION"})
+                print(label, 3, "REFUSED_BEFORE_EXECUTION", flush=True)
+            hardlink.unlink()
         def run(label, code, stage, state, digest=None):
-            r = subprocess.run([str(binary),"--project",str(root),"--format","agent-json","gate",str(manifest),digest or pin],capture_output=True)
+            if args.ci_launcher:
+                r = launch(binary, binary_pin, digest or pin)
+            else:
+                r = subprocess.run([str(binary),"--project",str(root),"--format","agent-json","gate",str(manifest),digest or pin],capture_output=True)
             (output/(label+".json")).write_bytes(r.stdout)
             assert r.returncode == code, (label,r.returncode,r.stdout[:300])
             data=json.loads(r.stdout)
