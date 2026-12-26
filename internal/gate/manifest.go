@@ -19,15 +19,16 @@ import (
 )
 
 type Manifest struct {
-	Version                  int                   `json:"version"`
-	BaseCommit               string                `json:"base_commit"`
-	ArchitecturePolicy       string                `json:"architecture_policy"`
-	ArchitectureSHA256       string                `json:"architecture_sha256"`
-	Checks                   []Check               `json:"checks"`
-	Persistence              *persistence.Contract `json:"persistence,omitempty"`
-	TrustedInputs            []PinnedInput         `json:"trusted_inputs,omitempty"`
-	PersistenceNotApplicable string                `json:"persistence_not_applicable,omitempty"`
-	NotApplicable            map[string]string     `json:"not_applicable,omitempty"`
+	Version                  int                         `json:"version"`
+	BaseCommit               string                      `json:"base_commit"`
+	ArchitecturePolicy       string                      `json:"architecture_policy"`
+	ArchitectureSHA256       string                      `json:"architecture_sha256"`
+	Checks                   []Check                     `json:"checks"`
+	Persistence              *persistence.Contract       `json:"persistence,omitempty"`
+	SQLitePersistence        *persistence.SQLiteContract `json:"sqlite_persistence,omitempty"`
+	TrustedInputs            []PinnedInput               `json:"trusted_inputs,omitempty"`
+	PersistenceNotApplicable string                      `json:"persistence_not_applicable,omitempty"`
+	NotApplicable            map[string]string           `json:"not_applicable,omitempty"`
 }
 type PinnedInput struct {
 	Path   string `json:"path"`
@@ -280,7 +281,23 @@ func (m *Manifest) validate() error {
 			}
 		}
 	}
-	if (m.Persistence == nil) == (strings.TrimSpace(m.PersistenceNotApplicable) == "") {
+	countPersistence := 0
+	if m.Persistence != nil {
+		countPersistence++
+	}
+	if m.SQLitePersistence != nil {
+		if m.Version != 2 {
+			return fmt.Errorf("SQLite persistence requires manifest version 2")
+		}
+		if err := m.SQLitePersistence.Validate(); err != nil {
+			return err
+		}
+		countPersistence++
+	}
+	if strings.TrimSpace(m.PersistenceNotApplicable) != "" {
+		countPersistence++
+	}
+	if countPersistence != 1 {
 		return fmt.Errorf("choose a persistence contract or explicit not-applicable reason")
 	}
 	if len(m.PersistenceNotApplicable) > 300 {

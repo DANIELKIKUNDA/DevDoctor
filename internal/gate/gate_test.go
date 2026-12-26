@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/persistence"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -290,6 +291,35 @@ func TestV2IndependentAcceptance(t *testing.T) {
 		t.Fatal("generic security accepted in v2")
 	}
 	m.Checks[0].Adapter = "gitleaks"
+	// V2 selects exactly one persistence mechanism. Real app processes use
+	// the temporary database file supplied by the gate, not a project DB.
+	write(t, filepath.Join(root, "persist.py"), `import os,sqlite3,sys
+db=sqlite3.connect(os.environ["DEVDOCTOR_SQLITE_PATH"])
+action=sys.argv[1]
+key=os.environ["DEVDOCTOR_PROBE_ID"]
+if action=="setup": db.execute("create table students(id text primary key,name text)")
+elif action=="write": db.execute("insert into students values (?,?)",(key,os.environ["DEVDOCTOR_PROBE_VALUE"]))
+else: print(db.execute("select name from students where id=?",(key,)).fetchone()[0])
+db.commit()
+db.close()
+`)
+	m.SQLitePersistence = &persistence.SQLiteContract{Version: 1, Table: "students", KeyColumn: "id", ValueColumn: "name", Setup: []string{python, "-I", "-S", "persist.py", "setup"}, Write: []string{python, "-I", "-S", "persist.py", "write"}, Read: []string{python, "-I", "-S", "persist.py", "read"}}
+	if _, e = Load(root, path, save(m)); e == nil {
+		t.Fatal("SQLite and N/A conflict accepted")
+	}
+	priorNA := m.PersistenceNotApplicable
+	m.PersistenceNotApplicable = ""
+	r = run()
+	if r.Status != "pass" || status(r, "persistence") != "PASS" || r.Persistence == nil || !strings.Contains(r.Persistence.Isolation, "SQLite") {
+		t.Fatalf("SQLite gate: %+v", r)
+	}
+	m.Version = 1
+	if e = m.validate(); e == nil {
+		t.Fatal("v1 accepts SQLite")
+	}
+	m.Version = 2
+	m.SQLitePersistence = nil
+	m.PersistenceNotApplicable = priorNA
 	delete(m.NotApplicable, "dependencies")
 	m.Checks = append(m.Checks, Check{ID: "vulns", Category: "dependencies", Adapter: "trivy", Argv: []string{"trivy", "fs", "--scanners", "vuln", "--format", "json", "--list-all-pkgs", "."}, TimeoutSeconds: 10})
 	if _, e = Load(root, path, save(m)); e == nil {

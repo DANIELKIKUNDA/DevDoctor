@@ -64,9 +64,9 @@ contract (including the optional `read_only` setting) is required for
 PostgreSQL projects; for a project where the PostgreSQL contract does not
 apply, explicitly replace it with `"persistence_not_applicable": "reason"`.
 This is reported as NOT_APPLICABLE, not as a passed database check.
-For SQLite projects such as SCPT, specify the reason and require a real
-SQLite integration test as a quality check. SQLite is not certified by the
-PostgreSQL contract.
+For SQLite projects such as SCPT, manifest version 2 supports the independent
+SQLite contract described below. The historical PostgreSQL contract does
+not certify SQLite.
 
 Checks run in order: pinned architecture delta; native partial dependency
 inventory and credential-like file-name guard; required external security
@@ -204,3 +204,56 @@ dépendances, mais cette variante ne teste pas le scanner de vulnérabilités.
 Le profil du scanner, ses exclusions et la couverture des fichiers doivent
 être examinés par le responsable et adaptés à chaque dépôt. Voir la
 [documentation des paramètres Trivy](https://www.trivy.dev/docs/latest/guide/references/configuration/cli/trivy_filesystem/).
+
+### Persistance SQLite indépendante (V2)
+
+Le manifeste V2 choisit **exactement un** des trois champs :
+`persistence` (PostgreSQL), `sqlite_persistence` (SQLite) ou
+`persistence_not_applicable` (justification). Exemple, pour une vraie
+application disposant d'un adaptateur de test :
+
+```json
+"sqlite_persistence": {
+  "version": 1,
+  "table": "students",
+  "key_column": "id",
+  "value_column": "name",
+  "setup": ["python", "probe.py", "setup"],
+  "write": ["python", "probe.py", "write"],
+  "read": ["python", "probe.py", "read"],
+  "timeout_seconds": 30
+}
+```
+
+Les commandes doivent appeler les chemins de code réels approuvés. Elles
+doivent utiliser **uniquement** `DEVDOCTOR_SQLITE_PATH`, le nouveau fichier
+temporaire indiqué par DevDoctor, jamais le fichier réel du client. La
+commande d'écriture reçoit `DEVDOCTOR_PROBE_ID` et
+`DEVDOCTOR_PROBE_VALUE`. La commande de lecture reçoit uniquement l'ID
+et imprime la valeur retrouvée (sans logs sur stdout). Le setup ne reçoit
+pas la valeur attendue non plus. Les processus ne reçoivent pas le
+`DATABASE_URL` ni les secrets de l'environnement parent.
+
+DevDoctor lance les opérations dans des processus distincts ; l'observateur
+indépendant utilise Python 3 et sa bibliothèque standard SQLite avec
+`-I -S`, hors du checkout, sans exécuter les sources du projet. Il ouvre le
+fichier en lecture seule, vérifie une table ordinaire, une intégrité valide
+et l'absence initiale du marqueur, puis sa présence exacte et unique après
+écriture. Une nouvelle instance de l'application doit lire la valeur, puis
+l'observateur rouvre encore le fichier et vérifie que la donnée n'a pas
+changé. Les fichiers redirigés ou liés, une base illisible, un doublon, une
+écriture en mémoire seulement et un lecteur qui renvoie une valeur fictive
+sont refusés. Le nettoyage est contrôlé même en cas d'échec.
+
+Ce test prouve une persistance après fermeture/réouverture dans les
+conditions contrôlées ; il ne simule pas une coupure électrique ni ne prouve
+que tous les parcours de l'application utilisent la base. Les commandes du
+projet restent du code approuvé avec les droits de l'utilisateur, non
+sandboxé ; ne jamais exécuter ce test sur des données de production. Il
+faut un Python 3 externe au checkout avec SQLite disponible, pas de service
+payant ou de serveur de base de données. Le rapport français détaille
+chaque étape, et l'agent reçoit les mêmes états au format JSON.
+
+Le banc `scripts/validate-gate-v2.py` contient également six scénarios
+SQLite (avec et sans Trivy) : succès, mémoire seule, réponse fictive,
+suppression lors de la lecture, doublon et retour à la conformité.

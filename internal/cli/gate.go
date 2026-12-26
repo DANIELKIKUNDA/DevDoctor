@@ -67,6 +67,32 @@ func printFrenchGate(w io.Writer, rep gate.Report) {
 			fmt.Fprintln(w)
 		}
 	}
+	if rep.Persistence != nil {
+		fmt.Fprintln(w, "\nPreuves de persistance (base temporaire) :")
+		names := map[string]string{
+			"contract": "Configuration du test", "prerequisites": "Outils nécessaires", "isolation": "Isolation de la base",
+			"project": "Dossier du projet", "randomness": "Donnée de test unique", "initialize": "Initialisation", "start": "Démarrage",
+			"connect": "Connexion indépendante", "durability-settings": "Paramètres de durabilité", "isolated-database": "Base temporaire préparée",
+			"setup": "Préparation par l’application", "permanent-table": "Table permanente", "baseline": "Absence initiale de la donnée",
+			"baseline-empty": "Absence initiale de la donnée", "application-write": "Écriture par l’application",
+			"independent-db-read": "Lecture indépendante de la donnée en base", "database-restart": "Redémarrage de la base",
+			"independent-read-after-restart": "Lecture indépendante après redémarrage", "fresh-application-read": "Lecture par un nouveau processus de l’application",
+			"independent-read-after-reopen": "Nouvelle réouverture : donnée et intégrité vérifiées", "cleanup": "Nettoyage de la base temporaire",
+			"read-only-enforcement": "Enforcement des droits de lecture", "read-only-privileges": "Droits de lecture vérifiés",
+			"read-only-independent-read": "Lecture indépendante avec droits limités", "read-only-postcondition": "Donnée inchangée après lecture",
+			"read-only-denies-insert": "Insertion refusée au lecteur", "read-only-denies-update": "Modification refusée au lecteur", "read-only-denies-delete": "Suppression refusée au lecteur",
+		}
+		for _, p := range rep.Persistence.Steps {
+			label := names[p.Name]
+			if label == "" {
+				label = p.Name
+			}
+			fmt.Fprintf(w, "  %s | %s\n", states[p.Status], label)
+		}
+		if rep.Persistence.Status != "pass" {
+			fmt.Fprintln(w, "  La persistance n’est pas démontrée. Vérifier l’étape en échec.")
+		}
+	}
 	if rep.Architecture != nil {
 		fmt.Fprintf(w, "\nArchitecture : %d fichier(s), %d signalement(s) hérité(s), %d nouvelle(s) violation(s).\n", rep.Architecture.CheckedFiles, rep.Architecture.ExistingCount, rep.Architecture.NewCount)
 		for _, a := range rep.Architecture.Actions {
@@ -97,6 +123,7 @@ func frenchGateDetail(s, status string) string {
 		"earlier required stage not passed":                                        "Étape précédente non validée ; ce contrôle n’a pas été exécuté.",
 		"dependency declarations found; scanner required":                          "Dépendances détectées ; analyse de vulnérabilités requise.",
 		"migration paths found; acceptance check required":                         "Migrations détectées ; test de validation requis.",
+		"disposable SQLite contract":                                               "Test sur un fichier SQLite temporaire, réouvert par des processus indépendants.",
 		"disposable PostgreSQL contract":                                           "Test sur une base PostgreSQL temporaire.",
 		"final architecture analysis could not be completed":                       "Analyse finale d’architecture incomplète.",
 		"configured executable unavailable":                                        "Outil configuré introuvable.",

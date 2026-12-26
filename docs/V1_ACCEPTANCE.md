@@ -156,3 +156,35 @@ amd64 et 8 tests VS Code avec le binaire réel. Le contrôle complet peut
 mobiliser des dépendances externes plus lourdes (la base Trivy téléchargée
 pour ce banc représente environ 149 MiB compressés et 1,9 Gio sur disque), mais le Studio et
 les contrôles rapides ne les installent ni ne les lancent automatiquement.
+
+## Lot 6 — persistance SQLite après réouverture
+
+Le contrôle de livraison V2 accepte désormais un contrat SQLite dédié,
+mutuellement exclusif du contrat PostgreSQL et de la justification N/A.
+Un fichier temporaire isolé et un marqueur aléatoire sont imposés par
+DevDoctor. Les trois processus applicatifs utilisent le chemin fourni ; le
+lecteur ne reçoit pas la valeur attendue. Un observateur indépendant
+Python/SQLite isolé hors du dépôt ouvre le fichier en lecture seule,
+contrôle son identité, son intégrité, la table ordinaire et l'absence puis
+la présence exacte et unique du marqueur. Il ouvre une nouvelle connexion
+après la lecture du nouveau processus applicatif ; les fichiers redirigés
+ou liés sont refusés. Le nettoyage est vérifié. Le rapport français rend
+visibles les étapes de preuve, le JSON agent conserve les états.
+
+Banc fictif réel sur Linux : manifeste V2, Gitleaks, SQLite de la
+bibliothèque standard Python, six scénarios SQLite vérifiés par le binaire
+CLI (conforme, mémoire seule, lecteur fictif, lecteur supprimant la donnée,
+doublon, retour conforme). Les tests Go incluent aussi les fichiers
+invalides, corrompus et liés, une réponse incorrecte, une tentative de lire
+la valeur de l'environnement, l'exclusivité des contrats et les identifiants
+SQL invalides. Le contrat PostgreSQL historique est conservé ; aucune
+modification à EduSync, SCPT ou à leur base réelle. Ces preuves ne garantissent
+pas la résistance à une coupure électrique ni tous les parcours métier.
+
+Banc CLI : SQLite 3.55.0 ; Gitleaks 8.24.3, SHA-256 officiel vérifié ;
+13 scénarios au total (7 contrôles V2 rejoués et 6 SQLite), preuves dans
+`scripts/pilots/sqlite_gate_metrics.json`. Les tests Go sont 324/324
+sans échec ni skip, vet Linux/Windows et compilation Windows amd64
+réussis, 8 tests extension avec le binaire réel. Le contrôle
+PostgreSQL réel de la version précédente n'a pas été rejoué dans ce
+lot ; le chemin PostgreSQL n'est pas remplacé par SQLite.

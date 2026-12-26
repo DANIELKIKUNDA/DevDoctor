@@ -135,6 +135,51 @@ def main():
             run("real-dependency-clean",0,"vulnerabilities","PASS")
             (root/"package.json").unlink()
             (root/"package-lock.json").unlink()
+        # Independent SQLite persistence fixture. Use a separate approved
+        # manifest with the same architecture and acceptance inputs.
+        # If the dependency branch ran, restore the fixture's no-dependency
+        # declaration for this new scenario (never change pins to hide a finding).
+        m["not_applicable"]["dependencies"]="Fictitious SQLite fixture uses only Python standard library."
+        m["checks"]=[check for check in m["checks"] if check["category"]!="dependencies"]
+        del m["persistence_not_applicable"]
+        sqlite_app = """import os, sqlite3, sys
+path = os.environ['DEVDOCTOR_SQLITE_PATH']
+key = os.environ['DEVDOCTOR_PROBE_ID']
+action = sys.argv[1]
+assert 'DATABASE_URL' not in os.environ
+if action != 'write':
+    assert 'DEVDOCTOR_PROBE_VALUE' not in os.environ
+with sqlite3.connect(path) as db:
+    if action == 'setup':
+        db.execute('CREATE TABLE students(id TEXT, name TEXT)')
+    elif action == 'write':
+        db.execute('INSERT INTO students VALUES (?,?)', (key, os.environ['DEVDOCTOR_PROBE_VALUE']))
+    elif action == 'read':
+        print(db.execute('SELECT name FROM students WHERE id=?', (key,)).fetchone()[0])
+"""
+        put("persistence_app.py",sqlite_app)
+        m["sqlite_persistence"]={"version":1,"table":"students","key_column":"id","value_column":"name",
+            "setup":[python,"-I","-S","persistence_app.py","setup"],
+            "write":[python,"-I","-S","persistence_app.py","write"],
+            "read":[python,"-I","-S","persistence_app.py","read"],"timeout_seconds":20}
+        pin=approve()
+        run("sqlite-persisted",0,"persistence","PASS")
+        def sqlite_negative(label,script,step):
+            put("persistence_app.py",script)
+            run(label,10,"persistence","FAIL")
+            proof=json.loads((output/(label+".json")).read_text())["result"]["persistence"]
+            assert {"name":step,"status":"FAIL"} in proof["steps"],proof
+            assert proof["steps"][-1]=={"name":"cleanup","status":"PASS"}
+        sqlite_negative("sqlite-memory-only",sqlite_app.replace("db.execute('INSERT INTO students VALUES (?,?)', (key, os.environ['DEVDOCTOR_PROBE_VALUE']))","with sqlite3.connect(':memory:') as memory:\n            memory.execute('CREATE TABLE students(id TEXT,name TEXT)')\n            memory.execute('INSERT INTO students VALUES (?,?)', (key, os.environ['DEVDOCTOR_PROBE_VALUE']))"),"independent-db-read")
+        sqlite_negative("sqlite-reader-false-success",sqlite_app.replace("print(db.execute('SELECT name FROM students WHERE id=?', (key,)).fetchone()[0])","print(os.environ.get('DEVDOCTOR_PROBE_VALUE','not-present'))"),"fresh-application-read")
+        sqlite_negative("sqlite-reader-deletes",sqlite_app.replace("print(db.execute('SELECT name FROM students WHERE id=?', (key,)).fetchone()[0])","print(db.execute('SELECT name FROM students WHERE id=?', (key,)).fetchone()[0])\n        db.execute('DELETE FROM students')"),"independent-read-after-reopen")
+        sqlite_negative("sqlite-duplicate",sqlite_app.replace("db.execute('INSERT INTO students VALUES (?,?)', (key, os.environ['DEVDOCTOR_PROBE_VALUE']))","db.executemany('INSERT INTO students VALUES (?,?)', [(key, os.environ['DEVDOCTOR_PROBE_VALUE'])]*2)"),"independent-db-read")
+        put("persistence_app.py",sqlite_app)
+        run("sqlite-restored",0,"persistence","PASS")
+        french=subprocess.check_output([str(binary),"--project",str(root),"gate",str(manifest),pin],text=True)
+        assert "Lecture indépendante de la donnée en base" in french and "Nouvelle réouverture" in french
+        (output/"rapport-sqlite-fr.txt").write_text(french,encoding="utf-8")
+        (root/"persistence_app.py").unlink()
         assert not git("status","--short")
     (output/"metrics.json").write_text(json.dumps({"gitleaks":subprocess.check_output([str(scanner),"version"],text=True).strip(),"trivy_real":bool(args.trivy),"cases":results},indent=2)+"\n",encoding="utf-8")
 

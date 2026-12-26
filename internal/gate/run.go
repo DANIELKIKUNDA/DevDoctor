@@ -206,12 +206,19 @@ func Run(ctx context.Context, plan Plan) (rep Report) {
 			verifyStable()
 		}
 	}
-	if m.Persistence == nil {
+	if m.Persistence == nil && m.SQLitePersistence == nil {
 		rep.add("persistence", "persistence", "NOT_APPLICABLE", safeText(m.PersistenceNotApplicable))
 	} else if !rep.good() {
 		rep.add("persistence", "persistence", "BLOCKED", "earlier required stage not passed")
 	} else {
-		p := persistence.Verify(ctx, plan.Root, *m.Persistence)
+		var p persistence.Report
+		detail := "disposable PostgreSQL contract"
+		if m.SQLitePersistence != nil {
+			p = persistence.VerifySQLite(ctx, plan.Root, *m.SQLitePersistence)
+			detail = "disposable SQLite contract"
+		} else {
+			p = persistence.Verify(ctx, plan.Root, *m.Persistence)
+		}
 		rep.Persistence = &p
 		status := "BLOCKED"
 		if p.Status == "pass" {
@@ -219,7 +226,7 @@ func Run(ctx context.Context, plan Plan) (rep Report) {
 		} else if p.Status == "failed" {
 			status = "FAIL"
 		}
-		rep.add("persistence", "persistence", status, "disposable PostgreSQL contract")
+		rep.add("persistence", "persistence", status, detail)
 		verifyStable()
 	}
 	if rep.good() && verifyStable() {
