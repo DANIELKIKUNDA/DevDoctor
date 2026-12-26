@@ -1,12 +1,34 @@
 <!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DevDoctor Studio</title><link rel="stylesheet" href="style.css"></head>
 <body>
+<a class="skip" href="#workspace">Aller au contenu</a>
 <header><div class="brand"><span class="badge">DD</span><div><strong>DevDoctor Studio</strong><small>VOLCANO TECH · CONFIGURATION LOCALE</small></div></div><span class="pill">● Hors ligne · lecture seule</span></header>
-<main>
-<section class="hero"><p class="eyebrow">ASSISTANT DE CONFIGURATION</p><h1>Définissez les règles.<br>Gardez le contrôle.</h1><p>Préparez les règles d’architecture et les vérifications de qualité, sans toucher à votre code.</p><div class="stats"><div><small>PROJET</small><strong id="project">Chargement…</strong></div><div><small>SOURCES INVENTORIÉES</small><strong id="sources">—</strong></div><div><small>DOSSIERS CLASSÉS</small><strong id="selected">0</strong></div></div></section>
+<div class="shell">
+<aside class="sidebar" aria-label="Navigation principale">
+<div class="side-caption">ESPACE DE TRAVAIL</div>
+<nav class="navigation" aria-label="Sections">
+<button id="tab-home" type="button" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span> Vue d'ensemble</button>
+<button id="tab-architecture" type="button" aria-pressed="false" disabled><span class="nav-icon" aria-hidden="true">◇</span> Architecture</button>
+<button id="tab-quality" type="button" aria-pressed="false" disabled><span class="nav-icon" aria-hidden="true">✓</span> Qualité et tests</button>
+</nav>
+<div class="side-footer"><span class="local-dot"></span><strong>Local et indépendant</strong><p>Vos sources restent sur votre ordinateur.</p></div>
+</aside>
+<main id="workspace" tabindex="-1">
+<section class="hero"><p class="eyebrow">ESPACE DE TRAVAIL LOCAL</p><h1>Votre qualité, sous contrôle.</h1><p>Configurez les vérifications de votre projet sans modifier son code.</p><div class="stats"><div><small>PROJET</small><strong id="project">Chargement…</strong></div><div><small>SOURCES INVENTORIÉES</small><strong id="sources">—</strong></div><div><small>DOSSIERS CLASSÉS</small><strong id="selected">0</strong></div></div></section>
 <div id="notice" class="notice" role="status">La politique générée est une proposition. Vous devrez la vérifier et l'approuver séparément.</div>
-<nav class="tabs" aria-label="Espaces de configuration"><button id="tab-architecture" aria-pressed="true" type="button">Architecture</button><button id="tab-quality" class="secondary" aria-pressed="false" type="button">Qualité et tests</button></nav>
-<div id="architecture-panel">
+<section id="home-panel" aria-labelledby="home-title">
+<div class="home-header"><div><p class="eyebrow">DÉMARRAGE</p><h2 id="home-title">Préparez votre premier contrôle</h2></div><span class="status-chip">Configuration non approuvée</span></div>
+<div class="dashboard-grid">
+<article class="dashboard-card"><span class="card-index">01 · ARCHITECTURE</span><h3>Protégez les couches</h3><p>Choisissez votre modèle, confirmez les dossiers et préparez la politique.</p><p id="architecture-state" class="state-text" role="status">À configurer</p><button id="home-architecture" type="button" disabled>Configurer l’architecture <span aria-hidden="true">→</span></button></article>
+<article class="dashboard-card"><span class="card-index">02 · QUALITÉ</span><h3>Choisissez vos tests</h3><p>Construisez une configuration adaptée aux outils et aux ressources du projet.</p><p id="quality-state" class="state-text" role="status">À configurer</p><button id="home-quality" type="button" disabled>Configurer les tests <span aria-hidden="true">→</span></button></article>
+</div>
+<section class="panel next-card"><div><p class="eyebrow">AVANT LA LIVRAISON</p><h3>Un contrôle indépendant</h3><p>La configuration est une proposition. Les règles et les références doivent être approuvées avant tout contrôle. Les résultats ne constituent pas une certification à eux seuls.</p></div><span class="status-chip">Non exécuté</span></section>
+</section>
+<div id="architecture-panel" hidden>
+<div class="workflow-head"><div><p class="eyebrow">ASSISTANT · ARCHITECTURE</p><h2>Configurer l’architecture</h2></div><span id="architecture-step-label" class="status-chip" aria-live="polite">Étape 1 / 4</span></div>
+<nav class="steps" aria-label="Étapes architecture" id="architecture-steps">
+<button type="button" data-step="0" aria-current="step">1. Modèle</button><button type="button" data-step="1">2. Dossiers</button><button type="button" data-step="2">3. Règles</button><button type="button" data-step="3">4. Export</button>
+</nav>
 <section class="panel"><div class="section-title"><span>01</span><div><h2>Choisissez votre modèle</h2><p>Ces modèles proposent les dépendances entre couches, pas les règles métier complètes.</p></div></div>
 <div class="models"><label><input type="radio" name="preset" value="ddd-clean" checked><span><strong>DDD + Clean</strong><small>Domaine isolé, cas d'utilisation, infrastructure.</small></span></label><label><input type="radio" name="preset" value="hexagonal"><span><strong>Hexagonale</strong><small>Ports et adaptateurs, dépendances vers le métier.</small></span></label><label><input type="radio" name="preset" value="cqrs"><span><strong>CQRS + couches</strong><small>Ajoute les vérifications de lecture Python.</small></span></label></div></section>
 <section class="panel"><div class="section-title"><span>02</span><div><h2>Confirmez les dossiers</h2><p>Les propositions sont basées sur les noms des dossiers. Vérifiez chaque correspondance.</p></div></div>
@@ -19,8 +41,13 @@
 </section>
 <section class="panel"><div class="section-title"><span>04</span><div><h2>Prévisualisez et exportez</h2><p>Le fichier est validé par le parseur DevDoctor ; l'analyse du code viendra après approbation.</p></div></div>
 <div class="toolbar"><button id="preview" type="button">Générer la proposition</button><button id="download" type="button" class="secondary" disabled>Télécharger YAML</button></div><p id="feedback" role="status"></p><div id="result" hidden><div class="stats compact"><div><small>CLASSÉS</small><strong id="classified"></strong></div><div><small>NON CLASSÉS</small><strong id="unclassified"></strong></div></div><ul id="warnings"></ul><pre id="yaml" tabindex="0"></pre><p class="muted">Empreinte SHA-256 de la proposition : <code id="digest"></code></p></div></section>
+<div class="wizard-actions"><button type="button" class="secondary" id="architecture-prev" disabled>← Précédent</button><button type="button" id="architecture-next">Continuer →</button></div>
 </div>
 <div id="quality-panel" hidden>
+<div class="workflow-head"><div><p class="eyebrow">ASSISTANT · QUALITÉ</p><h2>Configurer les vérifications</h2></div><span id="quality-step-label" class="status-chip" aria-live="polite">Étape 1 / 4</span></div>
+<nav class="steps" aria-label="Étapes qualité" id="quality-steps">
+<button type="button" data-step="0" aria-current="step">1. Technologies</button><button type="button" data-step="1">2. Tests</button><button type="button" data-step="2">3. Export</button><button type="button" data-step="3">4. Livraison</button>
+</nav>
 <section class="panel"><div class="section-title"><span>01</span><div><h2>Technologies détectées</h2><p>À partir des fichiers de configuration et de leurs noms. Aucune dépendance n’est installée.</p></div></div><div id="technologies" class="tech-list"></div>
 <div class="notice subtle">La détection ne confirme pas que les outils sont installés ni que les tests sont fiables.</div></section>
 <section class="panel"><div class="section-title"><span>02</span><div><h2>Sélectionnez vos vérifications locales</h2><p>Vérification des types, compilation, tests, qualité du code. Examinez les commandes et leurs scripts avant de les exécuter dans un environnement isolé.</p></div></div>
@@ -30,5 +57,6 @@
 <div class="toolbar"><button id="quality-preview" type="button" disabled>Générer la configuration</button><button id="quality-download" type="button" class="secondary" disabled>Télécharger YAML</button></div><p id="quality-feedback" role="status"></p>
 <div id="quality-result" hidden><ul id="quality-warnings"></ul><pre id="quality-yaml" tabindex="0"></pre><p class="muted">Empreinte SHA-256 : <code id="quality-digest"></code></p></div></section>
 <section class="panel"><div class="section-title"><span>04</span><div><h2>Avant toute livraison</h2><p>Le contrôle indépendant doit être configuré et approuvé séparément.</p></div></div><div class="gate-grid"><div><strong>Architecture</strong><p>Politique et référence Git approuvées.</p></div><div><strong>Sécurité</strong><p>Scanners externes et règles validées.</p></div><div><strong>Tests métier</strong><p>Invariants et scénarios réels.</p></div><div><strong>Persistance</strong><p>Base de test isolée, relecture indépendante.</p></div></div><p class="muted">Détection ≠ preuve. Aucun statut de réussite ou de certification n’est déduit de ces propositions.</p></section>
+<div class="wizard-actions"><button type="button" class="secondary" id="quality-prev" disabled>← Précédent</button><button type="button" id="quality-next">Continuer →</button></div>
 </div>
-</main><footer>DevDoctor · From Volcano Tech · Aucun compte, aucune IA, aucun service distant.</footer><script src="app.js" defer></script></body></html>
+</main></div><footer>DevDoctor · From Volcano Tech · Aucun compte, aucune IA, aucun service distant.</footer><script src="app.js" defer></script></body></html>

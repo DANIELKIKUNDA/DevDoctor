@@ -16,6 +16,14 @@ aucune exécution de commande issue du projet.
 
 ## Parcours
 
+Le tableau de bord affiche le projet courant, l'inventaire et les deux
+assistants. La navigation latérale mémorise l'étape courante pendant la
+session ; les étapes restent accessibles directement. Les propositions
+générées apparaissent sur le tableau de bord comme **non approuvées** et
+sont invalidées immédiatement si un choix change. Le tableau de bord ne
+présente jamais une proposition comme un contrôle effectué.
+L'interface utilise les polices système, sans dépendance graphique externe.
+
 1. Choisir DDD/Clean, hexagonale ou CQRS. Les deux premiers partagent la même
    politique de dépendances vers l'intérieur ; CQRS ajoute une liste explicite
    de fichiers Python de lecture seule. Ceci n'est pas un modèle complet du
@@ -74,6 +82,13 @@ la prévisualisation valide, l'empreinte exacte du YAML téléchargé,
 le refus d'un CQRS incomplet puis son export valide, et l'invalidation du
 téléchargement si la sélection change. Il génère des captures facultatives.
 Le test a réussi sous Chromium headless 134, sans erreur JavaScript.
+Le lot V1 ajoute la navigation pas à pas, la reprise de l'étape, la mise à
+jour des états du tableau de bord, la navigation mobile à 390 px et
+l'absence de débordement horizontal. Testé via Chromium Headless 140 sur
+une fixture de quatre fichiers, avec les polices de test du système.
+Des captures facultatives du tableau de bord et du mobile sont disponibles
+via `DEVDOCTOR_DASHBOARD_SCREENSHOT` et `DEVDOCTOR_MOBILE_SCREENSHOT`.
+Le parcours ne fait toujours aucun contrôle de code depuis l'interface.
 
 ### Pilote d'inventaire EduSync Web
 
