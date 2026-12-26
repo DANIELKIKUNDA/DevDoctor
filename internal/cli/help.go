@@ -44,6 +44,7 @@ Commands:
   architecture delta Compare architecture debt against a pinned Git commit and policy
   architecture repair Generate a compact correction brief from a fresh pinned delta
   architecture review French human summary or identical agent JSON; uses approved pins
+  architecture propose-upgrade Prepare new external policy; never replace approval
   studio            Local visual assistant for architecture policy proposals
   studio-desktop    Launch the Windows graphical Studio
   studio-setup      Guided approval of external architecture rules
@@ -57,6 +58,7 @@ Commands:
 Global options:
   --project <path>          Project root (default: current directory)
   --profile <name>          Execution profile override
+  --timings                Emit architecture phase durations on stderr (JSON in agent mode)
   --format <format>         human | agent-json (json is accepted as an alias)
   --base <git-ref>          Baseline for change analysis
   --scope <patterns>        Comma-separated path patterns for declared scope

@@ -90,30 +90,120 @@ function safeCode(c) { return typeof c === 'string' && CODE.test(c) ? c : 'ARCH_
 function safeText(s, max=512) { return typeof s === 'string' && s.length <= max && !/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(s) ? s : ''; }
 function validCount(value) { return Number.isSafeInteger(value) && value >= 0; }
 
+// Paths are consumed as data, never commands. Don't accept an absolute,
+// traversing, control-bearing or cross-platform ambiguous path for locations
+// or coverage output.
+function safeRelative(relative) {
+    return typeof relative === 'string' && !!safeText(relative) && !relative.startsWith('/') && !relative.includes('\\') &&
+        !relative.includes(':') && !relative.split('/').some(p=>p===''||p==='.'||p==='..');
+}
+
+function parseCoverageDiagnostics(inv) {
+    if (inv === undefined) return null;
+    const invalid=()=>{throw new Error('Diagnostic de couverture stricte incohérent.');};
+    const countFields=['files_total','files_omitted','baseline_files_total','current_files_total','directories_total','directories_omitted'];
+    if(!inv||!countFields.every(k=>validCount(inv[k]))||!inv.files_total||typeof inv.baseline_scan_complete!=='boolean'||typeof inv.current_scan_complete!=='boolean')invalid();
+    function paths(values) {
+        if(!Array.isArray(values)||values.length>100||!values.every(safeRelative)||new Set(values).size!==values.length)invalid();
+        return values;
+    }
+    const files=paths(inv.files), baselineFiles=paths(inv.baseline_files), currentFiles=paths(inv.current_files);
+    const all=new Set(files), baseline=new Set(baselineFiles), current=new Set(currentFiles);
+    if(inv.files_total-files.length!==inv.files_omitted||
+       inv.baseline_files_total<baseline.size||inv.current_files_total<current.size||
+       inv.baseline_files_total>inv.files_total||inv.current_files_total>inv.files_total||
+       inv.files_total-inv.baseline_files_total>inv.current_files_total||
+       ![...baseline,...current].every(f=>all.has(f))||files.some(f=>!baseline.has(f)&&!current.has(f)))invalid();
+    if(!Array.isArray(inv.directories)||inv.directories.length>100||inv.directories_total-inv.directories.length!==inv.directories_omitted)invalid();
+    const seenDirs=new Set(), seenFiles=new Set();let totalDirsFiles=0,totalDirsBaseline=0,totalDirsCurrent=0;
+    const directories=inv.directories.map(d=>{
+        const dirCount=['files_total','files_omitted','baseline_files_total','current_files_total','layer_choices_omitted'];
+        if(!d||!dirCount.every(k=>validCount(d[k]))||(d.directory!=='.'&&!safeRelative(d.directory))||seenDirs.has(d.directory))invalid();
+        seenDirs.add(d.directory);
+        const dirFiles=paths(d.files);
+        let visibleBaseline=0, visibleCurrent=0;
+        for(const f of dirFiles){
+            if(!all.has(f)||seenFiles.has(f)||path.posix.dirname(f)!==d.directory)invalid();
+            seenFiles.add(f);
+            if(baseline.has(f))visibleBaseline++;
+            if(current.has(f))visibleCurrent++;
+        }
+        if(!dirFiles.length||d.files_total-dirFiles.length!==d.files_omitted||
+           d.baseline_files_total<visibleBaseline||d.current_files_total<visibleCurrent||
+           d.baseline_files_total>d.files_total||d.current_files_total>d.files_total||
+           d.files_total-d.baseline_files_total>d.current_files_total||
+           !Array.isArray(d.layer_choices)||d.layer_choices.length>50||
+           !d.layer_choices.every(s=>typeof s==='string'&&/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(s))||
+           new Set(d.layer_choices).size!==d.layer_choices.length||
+           !Array.isArray(d.options)||d.options.length!==2||d.options[0]!=='classify'||d.options[1]!=='exclude')invalid();
+        // Accumulate with subtraction checks to avoid integer overflow.
+        if(d.files_total>inv.files_total-totalDirsFiles||
+           d.baseline_files_total>inv.baseline_files_total-totalDirsBaseline||
+           d.current_files_total>inv.current_files_total-totalDirsCurrent)invalid();
+        totalDirsFiles+=d.files_total;totalDirsBaseline+=d.baseline_files_total;totalDirsCurrent+=d.current_files_total;
+        return {directory:d.directory,files:dirFiles,filesTotal:d.files_total,filesOmitted:d.files_omitted,
+            baselineFilesTotal:d.baseline_files_total,currentFilesTotal:d.current_files_total,
+            layers:d.layer_choices,layersOmitted:d.layer_choices_omitted};
+    });
+    if(seenFiles.size!==all.size||(!inv.directories_omitted&&(totalDirsFiles!==inv.files_total||
+       totalDirsBaseline!==inv.baseline_files_total||totalDirsCurrent!==inv.current_files_total)))invalid();
+    return {files,filesTotal:inv.files_total,filesOmitted:inv.files_omitted,baselineFiles,baselineFilesTotal:inv.baseline_files_total,
+        baselineScanComplete:inv.baseline_scan_complete,currentFiles,currentFilesTotal:inv.current_files_total,
+        currentScanComplete:inv.current_scan_complete,directories,directoriesTotal:inv.directories_total,directoriesOmitted:inv.directories_omitted};
+}
+
+function parseItems(items) {
+    if(!Array.isArray(items)||items.length>MAX_ACTIONS)throw new Error('Diagnostics invalides.');
+    return items.map(a=>{
+        if (!a || typeof a !== 'object') throw new Error('Diagnostic invalide.');
+        return {code:safeCode(a.code), file:safeRelative(a.file)?a.file:'', line:Number.isSafeInteger(a.line)&&a.line>0&&a.line<=1000000?a.line:0,
+            from:safeText(a.from,128), to:safeText(a.to,128), dependency:safeText(a.import,256)};
+    });
+}
+
 function parseReport(raw, exitCode, profile) {
     let data;
     try { data = JSON.parse(raw); } catch { throw new Error('Rapport DevDoctor non valide.'); }
     if (!data || data.schema_version !== 1) throw new Error('Version de rapport DevDoctor inconnue.');
     if (data.status === 'error' && exitCode !== 0 && exitCode !== 10) {
-        const ref=safeCode(data.error?.details?.diagnostic_code);
-        throw new Error('Contrôle non terminé ('+ref+'). Vérifiez les références et l’environnement.');
+        const details=data.error?.details;
+        const ref=safeCode(details?.diagnostic_code);
+        const error=new Error('Contrôle non terminé ('+ref+'). Vérifiez les références et l’environnement.');
+        // Legacy errors have no aggregates. RC3 structural errors may include
+        // observed paths even though comparison was blocked; retain the error.
+        if(details?.files_total!==undefined)error.coverageDiagnostics=parseCoverageDiagnostics(details);
+        error.diagnosticCode=ref;
+        throw error;
     }
     if (data.command !== 'architecture.repair' || !['pass','failed'].includes(data.status) ||
         data.exit_code !== exitCode || (data.status === 'pass' ? exitCode !== 0 : exitCode !== 10)) {
         throw new Error('Résultat ou code de sortie incohérent.');
     }
     const r=data.result;
+    const omitted=r?.actions_omitted===undefined?0:r.actions_omitted;
     if (!r || r.base_commit !== profile.base || r.policy_sha256 !== profile.policySha256 || r.current_tree !== 'working-tree' ||
-        ![r.checked_files,r.existing_count,r.new_count,r.resolved_count].every(validCount) ||
-        !Array.isArray(r.actions) || r.actions.length !== r.new_count || r.actions.length > MAX_ACTIONS ||
+        ![r.checked_files,r.existing_count,r.new_count,r.resolved_count,omitted].every(validCount) ||
+        !Array.isArray(r.actions) || r.new_count-r.actions.length!==omitted || r.actions.length > MAX_ACTIONS ||
         (r.new_count === 0) !== (exitCode === 0)) {
         throw new Error('Rapport incomplet ou références incohérentes.');
     }
-    const actions=r.actions.map(a=>{
-        if (!a || typeof a !== 'object') throw new Error('Diagnostic invalide.');
-        return {code:safeCode(a.code), file:safeText(a.file), line:Number.isSafeInteger(a.line)&&a.line>0&&a.line<=1000000?a.line:0,
-            from:safeText(a.from,128), to:safeText(a.to,128), dependency:safeText(a.import,256)};
-    });
+    const actions=parseItems(r.actions);
+    const warnings=parseItems(r.warnings===undefined?[]:r.warnings);
+    const coverageDiagnostics=parseCoverageDiagnostics(r.coverage_diagnostics);
+    // Only the known strict-coverage aggregation can omit compact actions.
+    // A successful comparison cannot have baseline strict-coverage findings.
+    // Never turn omitted or unclassified checks into a successful result.
+    if(coverageDiagnostics){
+        const c=coverageDiagnostics;
+        const visible=actions.filter(a=>a.code==='ARCH_COVERAGE_UNCLASSIFIED');
+        const visibleFiles=new Set(visible.map(a=>a.file));
+        if(data.status!=='failed'||!c.baselineScanComplete||!c.currentScanComplete||c.baselineFilesTotal!==0||
+           c.currentFilesTotal!==c.filesTotal||c.filesTotal>r.new_count||
+           omitted!==c.filesOmitted||visible.length!==c.currentFiles.length||visibleFiles.size!==visible.length||
+           c.currentFiles.some(f=>!visibleFiles.has(f)))throw new Error('Agrégat de couverture incompatible avec le résultat.');
+    }else if(omitted!==0){
+        throw new Error('Diagnostics omis sans agrégat de couverture.');
+    }
     let coverage=null;
     if(r.inventory!==undefined){
         const inv=r.inventory;
@@ -124,13 +214,17 @@ function parseReport(raw, exitCode, profile) {
         if(inv.scope_status==='complete'&&(!inv.checked_files||inv.unclassified_files+inv.unsupported_files+inv.rejected_files+inv.limited_files))throw new Error('Couverture annoncée complète mais incomplète.');
         coverage={status:inv.scope_status,total:inv.source_files,checked:inv.checked_files,unclassified:inv.unclassified_files,excluded:inv.excluded_files,unsupported:inv.unsupported_files,rejected:inv.rejected_files,limited:inv.limited_files,pruned:inv.excluded_directory_count};
     }
-    const advisories=Array.isArray(r.advisories)?r.advisories.map(a=>a?.code).filter(c=>['ARCH_SAME_SOURCE','ARCH_LOCAL_MAIN_BEHIND','ARCH_LOCAL_MAIN_DIVERGENCE'].includes(c)):[];
-    return { status:data.status, checked:r.checked_files, existing:r.existing_count, added:r.new_count, resolved:r.resolved_count, actions, coverage,advisories };
+    if(coverageDiagnostics&&(!coverage||coverage.status!=='partial'||coverage.unclassified<coverageDiagnostics.filesTotal))throw new Error('Couverture stricte incompatible avec l’inventaire.');
+    if(r.advisories!==undefined&&(!Array.isArray(r.advisories)||r.advisories.length>MAX_ACTIONS))throw new Error('Avertissements de comparaison invalides.');
+    // Future engine notices are shown with their safe code, not silently
+    // ignored; never display arbitrary advisory/repair messages.
+    const advisories=(r.advisories||[]).map(a=>safeCode(a?.code));
+    return { status:data.status, checked:r.checked_files, existing:r.existing_count, added:r.new_count, resolved:r.resolved_count, actions,
+        actionsOmitted:omitted,warnings,coverage,coverageDiagnostics,advisories };
 }
 
 async function safeLocation(root, relative) {
-    if (!relative || relative.startsWith('/') || relative.includes('\\') || relative.includes(':') ||
-        relative.split('/').some(p=>p===''||p==='.'||p==='..') || !safeText(relative)) return null;
+    if (!safeRelative(relative)) return null;
     const target=path.resolve(root,...relative.split('/'));
     try {
         const canonical=await fs.realpath(target);
@@ -180,6 +274,7 @@ function runReview(p, token, spawnProcess=spawn, timeoutMs=180000) {
 }
 
 const guidance = Object.freeze({
+    ARCH_DYNAMIC_IMPORT_UNVERIFIABLE:['Import dynamique calculé non vérifiable.','Utiliser une cible fixe ou un contrat de dépendance relu par le responsable.'],
     ARCH_HTTP_FORBIDDEN:['Appel HTTP direct dans une couche interdite.','Déplacer l’appel dans un adaptateur réseau derrière un port ; conserver les autorisations, les erreurs et les délais.'],
     ARCH_SQL_FORBIDDEN:['Requête SQL dans une couche interdite.','Déplacer le SQL dans un adaptateur derrière un port, en conservant les transactions et l’isolation des clients.'],
     ARCH_IMPORT_FORBIDDEN:['Dépendance technique interdite.','Utiliser un port ou une abstraction autorisée ; déplacer l’implémentation technique dans la couche prévue.'],

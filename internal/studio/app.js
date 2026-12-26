@@ -223,7 +223,22 @@ function displayReview(result) {
   $('review-timing').textContent='Durée du contrôle : '+(Number(result.elapsed_ms||0)/1000).toLocaleString('fr-FR',{maximumFractionDigits:2})+' s. Résultat limité aux analyseurs et règles choisis.';
  }
  const advisoryText={ARCH_SAME_SOURCE:'La référence et les sources reconnues sont identiques : aucun nouveau code n’a été comparé.',ARCH_LOCAL_MAIN_BEHIND:'La branche est en retard sur une référence main connue localement. Aucun accès distant ni changement n’a été effectué.',ARCH_LOCAL_MAIN_DIVERGENCE:'La branche courante diffère d’une référence main disponible localement. Aucun accès au serveur Git ni changement de branche n’a été effectué.'};
- $('review-advisories').replaceChildren(...(result.advisories||[]).map(a=>node('li',advisoryText[a.code]||a.code)));
+ $('review-advisories').replaceChildren(...(result.advisories||[]).map(a=>node('li',advisoryText[a.code]||a.message||a.code)));
+
+ const coverage=result.coverage_diagnostics;
+ $('review-coverage-diagnostics').hidden=!coverage;
+ if(coverage){
+  $('review-coverage-diagnostic-summary').textContent=coverage.files_total+' fichier(s) non classé(s) dans '+coverage.directories_total+' dossier(s) · '+coverage.baseline_files_total+' à la référence, '+coverage.current_files_total+' dans le dossier de travail. '+(coverage.files_omitted?'Liste limitée : '+coverage.files_omitted+' fichier(s) supplémentaire(s). ':'')+(!coverage.baseline_scan_complete||!coverage.current_scan_complete?'Inventaire incomplet : une analyse n’a pas pu aboutir.':'');
+  $('review-coverage-diagnostic-groups').replaceChildren(...(coverage.directories||[]).map(g=>{
+   const d=node('details'),summary=node('summary',g.directory+' · '+g.files_total+' fichier(s)'),pre=node('pre',(g.files||[]).join('\n'));pre.className='path-list';
+   const advice=node('p','À décider : classer dans une couche appropriée ('+(g.layer_choices||[]).join(', ')+') ou définir une exclusion explicite après revue. Aucun changement automatique.');
+   d.append(summary,pre,advice);if(g.files_omitted)d.append(node('p',g.files_omitted+' fichier(s) supplémentaire(s) non affichés.'));return d;
+  }));
+  if(coverage.directories_omitted)$('review-coverage-diagnostic-groups').append(node('p',coverage.directories_omitted+' dossier(s) supplémentaire(s) non affichés.'));
+ }
+ $('review-warnings').hidden=!(result.warnings||[]).length;
+ $('review-warning-actions').replaceChildren(...(result.warnings||[]).map(action=>{const li=node('li');li.append(node('strong',action.title||action.code),node('p',(action.file||'')+(action.line?' · ligne '+action.line:'')),node('p',action.correction||''));return li;}));
+ if((result.warnings_total||0)>(result.warnings||[]).length)$('review-warning-actions').append(node('li',(result.warnings_total-result.warnings.length)+' avertissement(s) supplémentaire(s) : consultez le rapport CLI pour la liste.'));
  $('review-actions').replaceChildren(...(result.actions||[]).map(action=>{
   const li=node('li');li.append(node('strong',action.title));
   if(action.file)li.append(node('p',action.file+(action.line?' · ligne '+action.line:'')));
@@ -236,7 +251,7 @@ async function loadReview(){
  $('review-refresh').disabled=true;
  try{
   const r=await fetch('review-state');if(!r.ok)throw Error('Résultats indisponibles. Actualisez après la fin du contrôle.');
-  const data=await r.json();reviewApproved=data.approved;approvedArchitecture=data.approved;
+  const data=await r.json();reviewApproved=data.approved;approvedArchitecture=data.approved;$('policy-upgrade-panel').hidden=!data.approved;
   $('home-title').textContent=data.approved?'Contrôlez vos modifications':'Préparez votre premier contrôle';
   $('home-approval-status').textContent=data.approved?'Référence approuvée':'Propositions à valider';
   $('home-quick-review').hidden=!data.approved;$('home-quick-review').disabled=!data.approved||reviewBusy;
@@ -276,8 +291,51 @@ $('self-test-run').onclick=async()=>{
   const r=await fetch('self-test',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});
   if(!r.ok)throw Error(await r.text());
   const result=await r.json();const caught=result.scenarios.filter(x=>x.detected).length;
-  $('self-test-feedback').textContent=(result.passed?'Autotest réussi : ':'Autotest incomplet : ')+caught+'/'+result.scenarios.length+' pièges détectés ; '+result.before+' anomalie(s) avant, '+result.after+' après nettoyage. Aucun code de votre projet testé par cet autotest.';
-  $('self-test-results').replaceChildren(...result.scenarios.map(x=>node('li',(x.detected?'Détecté : ':'NON détecté : ')+x.name)));
+  $('self-test-feedback').textContent=(result.passed?'Autotest réussi : ':'Autotest incomplet : ')+caught+'/'+result.scenarios.length+' scénarios réussis ; '+result.before+' anomalie(s) avant, '+result.after+' après nettoyage. Aucun code de votre projet testé par cet autotest.';
+  $('self-test-results').replaceChildren(...result.scenarios.map(x=>node('li',(x.detected?'Réussi : ':'Échec : ')+x.name)));
  }catch(e){$('self-test-feedback').textContent=e.message;}
  finally{button.disabled=false;}
+};
+
+// A proposal is derived from the currently approved bytes, not from the
+// wizard selections or candidate configuration. Saving never approves it.
+let upgradeCurrent=null,upgradeBusy=false;
+function upgradeSaveState(){
+ $('policy-upgrade-save').disabled=upgradeBusy||!upgradeCurrent||!$('policy-upgrade-confirm').checked||!upgradeCurrent.changes?.length;
+}
+function showUpgradeCoverage(which,value){
+ $( 'policy-upgrade-'+which).textContent=value?.verified?String(value.inventory.checked_files):'NON VÉRIFIÉ';
+ $( 'policy-upgrade-'+which+'-scope').textContent=value?.verified?value.inventory.unclassified_files+' non classées · '+value.inventory.excluded_files+' exclues · '+value.inventory.unsupported_files+' non prises en charge · '+value.inventory.limited_files+' analyse limitée':(value?.diagnostic||'Analyse non terminée');
+}
+$('policy-upgrade-preview').onclick=async()=>{
+ if(upgradeBusy)return;
+ upgradeBusy=true;upgradeCurrent=null;$('policy-upgrade-preview').disabled=true;$('policy-upgrade-result').hidden=true;$('policy-upgrade-confirm').checked=false;$('policy-upgrade-saved').textContent='';
+ $('policy-upgrade-feedback').textContent='Comparaison des règles et mesure des fichiers avant/après…';
+ try{
+  const r=await fetch('policy-upgrade-preview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});
+  if(!r.ok)throw Error(await r.text());
+  const p=await r.json();upgradeCurrent=p;
+  showUpgradeCoverage('before',p.before);showUpgradeCoverage('after',p.after);
+  $('policy-upgrade-unclassified').hidden=!(p.after?.unclassified_paths?.length||p.after?.unclassified_omitted);$('policy-upgrade-unclassified-paths').textContent=(p.after?.unclassified_paths||[]).join('\n');$('policy-upgrade-unclassified-omitted').textContent=p.after?.unclassified_omitted?p.after.unclassified_omitted+' fichier(s) supplémentaire(s) non affichés.':'';
+  $('policy-upgrade-changes').replaceChildren(...(p.changes||[]).map(change=>{const li=node('li');li.append(node('strong',change.path),node('p','Avant : '+change.before),node('p','Après : '+change.after));return li;}));
+  if(!p.changes?.length)$('policy-upgrade-changes').append(node('li','Aucune amélioration automatique supplémentaire proposée.'));
+  $('policy-upgrade-warnings').replaceChildren(...(p.warnings||[]).map(w=>node('li',w)));
+  $('policy-upgrade-yaml').textContent=p.yaml;$('policy-upgrade-old-sha').textContent=p.approved_policy_sha256;$('policy-upgrade-sha').textContent=p.proposal_sha256;
+  $('policy-upgrade-save-form').hidden=!p.can_save||!p.changes?.length;
+  $('policy-upgrade-feedback').textContent=p.can_save?'Proposition NON APPROUVÉE, vérifiez les différences.':'Proposition NON APPROUVÉE. Pour enregistrer le fichier hors du projet, utilisez le lanceur graphique ou la commande architecture propose-upgrade.';
+  $('policy-upgrade-result').hidden=false;
+ }catch(e){$('policy-upgrade-feedback').textContent=e.message;}
+ finally{upgradeBusy=false;$('policy-upgrade-preview').disabled=false;upgradeSaveState();}
+};
+$('policy-upgrade-confirm').onchange=upgradeSaveState;
+$('policy-upgrade-save').onclick=async()=>{
+ if($('policy-upgrade-save').disabled)return;
+ upgradeBusy=true;upgradeSaveState();$('policy-upgrade-saved').textContent='Confirmez l’enregistrement dans la fenêtre Windows…';
+ try{
+  const r=await fetch('policy-upgrade-save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true,proposal_sha256:upgradeCurrent.proposal_sha256})});
+  if(!r.ok)throw Error(await r.text());const p=await r.json();
+  $('policy-upgrade-saved').textContent='Proposition non approuvée enregistrée : '+p.saved_path+'. Vos références actives restent inchangées.';
+  $('policy-upgrade-confirm').checked=false;
+ }catch(e){$('policy-upgrade-saved').textContent=e.message;}
+ finally{upgradeBusy=false;upgradeSaveState();}
 };

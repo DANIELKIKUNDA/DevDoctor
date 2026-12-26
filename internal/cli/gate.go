@@ -100,6 +100,10 @@ func printFrenchGate(w io.Writer, rep gate.Report) {
 		if inv.ScopeStatus == "partial" {
 			fmt.Fprintln(w, "COUVERTURE PARTIELLE : ce contrôle ne prouve rien pour les sources non analysées.")
 		}
+		for _, a := range rep.Architecture.Warnings {
+			title, advice := architecture.FrenchFinding(a.Code)
+			fmt.Fprintf(w, "  AVERTISSEMENT (non bloquant) : %s %q (ligne %d)\n    Conseil : %s\n", title, a.File, a.Line, advice)
+		}
 		for _, a := range rep.Architecture.Actions {
 			title, advice := architecture.FrenchFinding(a.Code)
 			fmt.Fprintf(w, "  %s — %q (ligne %d)\n    Correction : %s\n", title, a.File, a.Line, advice)

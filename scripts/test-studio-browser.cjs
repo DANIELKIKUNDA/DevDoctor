@@ -62,8 +62,8 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.deepEqual(await page.locator('.sidebar').boundingBox(),before,'desktop sidebar stays fixed');
   await page.locator('main').evaluate(el=>el.scrollTop=0);
   await page.locator('#self-test-run').click();
-  await waitText(page,'self-test-feedback','12/12');
-  assert.equal(await page.locator('#self-test-results li').count(),12);
+  await waitText(page,'self-test-feedback','19/19');
+  assert.equal(await page.locator('#self-test-results li').count(),19);
   await page.locator('main').evaluate(el=>el.scrollTop=0);
 
 
@@ -149,6 +149,6 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.deepEqual(errors,[]);
   await assert.rejects(fs.access(path.join(root,'executed')));
   await assert.rejects(fs.access(path.join(root,'.devdoctor')));
-  console.log('BROWSER PASS: detection, 4 mapped, preview, exact checksum download, CQRS refusal/selection, stale download invalidation; quality selection, checksum, resource limit, no execution/writes; two explicit projects and old-tab isolated proposal; approved architecture 0→1→0, tampered policy refused, project-scoped session history; coverage details, fixed sidebar, 12 fixture traps and tool discovery; no JS errors.');
+  console.log('BROWSER PASS: detection, 4 mapped, preview, exact checksum download, CQRS refusal/selection, stale download invalidation; quality selection, checksum, resource limit, no execution/writes; two explicit projects and old-tab isolated proposal; approved architecture 0→1→0, tampered policy refused, project-scoped session history; coverage details, fixed sidebar, 19 self-test scenarios and tool discovery; no JS errors.');
  }finally{if(browser)await browser.close();child.kill('SIGINT');await fs.rm(root,{recursive:true,force:true});await fs.rm(second,{recursive:true,force:true});await fs.rm(trusted,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

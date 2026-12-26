@@ -14,7 +14,13 @@ import (
 )
 
 func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
+	if len(args) > 0 && args[0] == "propose-upgrade" {
+		return r.runPolicyUpgrade(opts, args[1:])
+	}
 	if len(args) > 0 && args[0] == "self-test" {
+		if opts.Timings {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.architecture.self-test", "--timings only applies to pinned architecture comparisons"))
+		}
 		if opts.Help {
 			fmt.Fprintln(r.deps.Stdout, "devdoctor architecture self-test : fixtures temporaires intégrées, aucun projet modifié")
 			return ExitOK
@@ -94,7 +100,7 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	}
 	if opts.Help {
 		fmt.Fprintln(r.deps.Stdout, "Usage: devdoctor --project PATH --base FULL_COMMIT_SHA [--format agent-json] architecture {delta|repair|review} TRUSTED_POLICY_YAML POLICY_SHA256")
-		fmt.Fprintln(r.deps.Stdout, "Compare full scans using the pinned policy; repair emits only new actionable findings.")
+		fmt.Fprintln(r.deps.Stdout, "Compare full scans using the pinned policy; repair emits only new actionable findings. Use --timings for timings on stderr (JSON when --format agent-json).")
 		return ExitOK
 	}
 	if len(args) != 3 || (args[0] != "delta" && args[0] != "repair") || opts.Base == "" || opts.Scope != "" || opts.Profile != "" {
@@ -117,6 +123,18 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if opts.Timings {
+		var timings *architecture.ScanTimings
+		ctx, timings = architecture.WithScanTimings(ctx)
+		defer func() {
+			timings.Finish()
+			if opts.Format == "agent-json" {
+				_ = json.NewEncoder(r.deps.Stderr).Encode(timings)
+			} else {
+				printArchitectureTimings(r.deps.Stderr, timings)
+			}
+		}()
+	}
 	report, err := architecture.PinnedDelta(ctx, opts.Project, opts.Base, data, args[2])
 	if err != nil {
 		d := architecture.DeltaDiagnostic(err)
@@ -129,7 +147,7 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 			reason += " File: " + d.File
 		}
 		apperr.WithDetail(failure, "reason", reason)
-		return r.fail(opts, failure)
+		return r.failArchitectureCoverage(opts, failure, d.Coverage)
 	}
 	status := "pass"
 	code := ExitOK
@@ -150,7 +168,15 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 			fmt.Fprintf(r.deps.Stdout, "Base=%s head=%s policy_sha256=%s\n", brief.Base, brief.Head, brief.PolicySHA256)
 			fmt.Fprintf(r.deps.Stdout, "Coverage=%s; analyzed=%d/%d recognized sources, unclassified=%d, unsupported=%d, excluded=%d, limited=%d\n", brief.Inventory.ScopeStatus, brief.Inventory.CheckedFiles, brief.Inventory.SourceFiles, brief.Inventory.UnclassifiedFiles, brief.Inventory.UnsupportedFiles, brief.Inventory.ExcludedFiles, brief.Inventory.LimitedFiles)
 			for _, a := range brief.Actions {
+				if brief.Coverage != nil && a.Code == "ARCH_COVERAGE_UNCLASSIFIED" {
+					continue
+				}
 				fmt.Fprintf(r.deps.Stdout, "[NEW] %s %q:%d from=%q to=%q import=%q\n  %s\n", a.Code, a.File, a.Line, a.From, a.To, a.Import, a.Correction)
+			}
+			printCoverageDiagnostics(r.deps.Stdout, brief.Coverage)
+			printPolicyAdvisories(r.deps.Stdout, brief.Advisories)
+			for _, a := range brief.Warnings {
+				fmt.Fprintf(r.deps.Stdout, "[WARNING] %s %q:%d\n  %s\n", a.Code, a.File, a.Line, a.Correction)
 			}
 			for _, step := range brief.Verification {
 				fmt.Fprintln(r.deps.Stdout, step)
@@ -166,9 +192,19 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 		fmt.Fprintf(r.deps.Stdout, "Architecture delta: %s | existing=%d new=%d resolved=%d baseline_checked=%d current_checked=%d\n", status, len(report.Existing), len(report.New), len(report.Resolved), report.Baseline.CheckedFiles, report.Current.CheckedFiles)
 		fmt.Fprintf(r.deps.Stdout, "Base=%s head=%s policy_sha256=%s\n", report.Base, report.Head, report.PolicySHA256)
 		fmt.Fprintf(r.deps.Stdout, "Coverage=%s; analyzed=%d/%d recognized sources, unclassified=%d, unsupported=%d, excluded=%d, limited=%d\n", report.Current.Inventory.ScopeStatus, report.Current.Inventory.CheckedFiles, report.Current.Inventory.SourceFiles, report.Current.Inventory.UnclassifiedFiles, report.Current.Inventory.UnsupportedFiles, report.Current.Inventory.ExcludedFiles, report.Current.Inventory.LimitedFiles)
+		for _, f := range report.Current.Findings {
+			if f.Severity == "warning" {
+				fmt.Fprintf(r.deps.Stdout, "[WARNING] %s %q:%d %s\n", f.Code, f.File, f.Line, f.Message)
+			}
+		}
 		for _, f := range report.New {
+			if report.Coverage != nil && f.Code == "ARCH_COVERAGE_UNCLASSIFIED" {
+				continue
+			}
 			fmt.Fprintf(r.deps.Stdout, "[NEW] %s %s:%d %s %s\n", f.Code, f.File, f.Line, f.Import, f.Message)
 		}
+		printCoverageDiagnostics(r.deps.Stdout, report.Coverage)
+		printPolicyAdvisories(r.deps.Stdout, report.Advisories)
 	}
 	return code
 }

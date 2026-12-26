@@ -1,3 +1,9 @@
+# 0.2.3 (candidat privé RC3)
+
+- Diagnostics de couverture stricte groupés, avec nombre exact de fichiers et troncature explicite ; aucune réussite annoncée en cas de blocage.
+- Avertissements d'import dynamique et autres signalements non bloquants séparés des erreurs.
+- Compatibilité avec les rapports et approbations RC1/RC2 ; aucune adoption automatique de nouvelles règles.
+
 # 0.2.2 (candidat privé RC2)
 
 - Import des approbations JSON créées dans Studio, sans ressaisir les règles ou le commit.

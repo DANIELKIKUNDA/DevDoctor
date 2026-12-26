@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/apperr"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
@@ -35,14 +36,27 @@ func printFrenchReview(w io.Writer, b architecture.RepairBrief) {
 			fmt.Fprintln(w, "ATTENTION : le code est en retard sur une référence main locale. Aucun accès distant.")
 		case "ARCH_LOCAL_MAIN_DIVERGENCE":
 			fmt.Fprintln(w, "ATTENTION : le code diverge d’une référence main locale. Aucun accès distant.")
+		default:
+			if strings.HasPrefix(a.Code, "ARCH_POLICY_") {
+				fmt.Fprintln(w, "ATTENTION (non bloquant) :", a.Message)
+			}
 		}
+	}
+	for _, a := range b.Warnings {
+		title, advice := architecture.FrenchFinding(a.Code)
+		fmt.Fprintf(w, "AVERTISSEMENT (non bloquant) : %s %q (ligne %d). %s\n", title, a.File, a.Line, advice)
 	}
 	if b.ExistingCount > 0 {
 		fmt.Fprintln(w, "Les signalements préexistants restent à examiner ; ils ne bloquent pas ce contrôle des nouvelles modifications.")
 	}
-	for i, a := range b.Actions {
+	number := 0
+	for _, a := range b.Actions {
+		if b.Coverage != nil && a.Code == "ARCH_COVERAGE_UNCLASSIFIED" {
+			continue
+		}
+		number++
 		title, advice := architecture.FrenchFinding(a.Code)
-		fmt.Fprintf(w, "\n%d. %s\n", i+1, title)
+		fmt.Fprintf(w, "\n%d. %s\n", number, title)
 		if a.File != "" {
 			fmt.Fprintf(w, "   Fichier : %q", a.File)
 			if a.Line > 0 {
@@ -61,6 +75,7 @@ func printFrenchReview(w io.Writer, b architecture.RepairBrief) {
 		}
 		fmt.Fprintf(w, "   Correction : %s\n", advice)
 	}
+	printCoverageDiagnostics(w, b.Coverage)
 	if b.NewCount > 0 {
 		fmt.Fprintln(w, "\nAprès correction, relancer le contrôle avec les mêmes règles approuvées. Ne pas modifier la référence ou les règles pour masquer une violation.")
 	}
@@ -78,6 +93,8 @@ func printFrenchReviewError(w io.Writer, err error) {
 			fmt.Fprintln(w, "Le chemin de la politique approuvée doit être absolu.")
 		case "ARCH_POLICY_DIGEST_MISMATCH":
 			fmt.Fprintln(w, "La politique ne correspond pas à son empreinte approuvée. Vérifier le fichier auprès du responsable.")
+		case "ARCH_COVERAGE_UNCLASSIFIED":
+			fmt.Fprintln(w, "La référence contient des fichiers du périmètre strict qui ne sont affectés à aucune couche approuvée.")
 		case "ARCH_PYTHON_PROVIDER_UNAVAILABLE":
 			fmt.Fprintln(w, "Python 3 utilisable est introuvable. Vérifier son installation.")
 		default:

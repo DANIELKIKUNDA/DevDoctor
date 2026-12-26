@@ -33,7 +33,7 @@ class PackageTests(unittest.TestCase):
             self.assertEqual(digest, hashlib.sha256(archive.read_bytes()).hexdigest())
             with zipfile.ZipFile(archive) as z:
                 names = z.namelist()
-                expected = {"devdoctor.exe", "SHA256SUMS.txt", "install-windows.ps1", "LISEZ-MOI.md", "Ouvrir DevDoctor Studio.cmd",
+                expected = {"devdoctor.exe", "SHA256SUMS.txt", "install-windows.ps1", "LISEZ-MOI.md", "Ouvrir DevDoctor Studio.cmd", "Mesurer DevDoctor.cmd", "benchmark-approved.py",
                             *("docs/" + name for name in PKG.GUIDES), *PKG.EXAMPLES}
                 self.assertEqual(set(names), expected)
                 self.assertEqual(len(names), len(expected))
@@ -46,6 +46,10 @@ class PackageTests(unittest.TestCase):
                 self.assertNotIn(b"powershell", launcher.lower())
                 self.assertNotIn(b"bypass", launcher.lower())
                 self.assertNotIn(b"exec", launcher.lower())
+                benchmark_launcher = z.read("Mesurer DevDoctor.cmd")
+                self.assertIn(b'python -I -S "%~dp0benchmark-approved.py" --interactive', benchmark_launcher)
+                self.assertNotIn(b"bypass", benchmark_launcher.lower())
+                self.assertNotIn(b"%*", benchmark_launcher)
                 self.assertEqual(z.read("SHA256SUMS.txt").decode(), hashlib.sha256(raw).hexdigest() + "  devdoctor.exe\n")
                 for name in names:
                     self.assertFalse(name.startswith("/") or ".." in pathlib.PurePosixPath(name).parts)

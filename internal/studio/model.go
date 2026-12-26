@@ -437,7 +437,7 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		}
 	}
 	var b strings.Builder
-	b.WriteString("version: 1\nrequire_coverage: true\n")
+	b.WriteString("version: 1\nrequire_coverage: true\ndynamic_imports: true\n")
 	if p.DynamicModules {
 		b.WriteString("recursive_patterns: true\n")
 	}

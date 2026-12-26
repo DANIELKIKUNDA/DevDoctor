@@ -37,7 +37,7 @@ Le binaire et la politique sont vérifiés avant chaque contrôle. Le rapport
 JSON est lu sans lancer de shell, les nouvelles violations apparaissent dans
 Problèmes et le résumé en français dans Sortie → DevDoctor. Cliquez une
 violation pour aller à son fichier. Les signalements préexistants sont
-comptés, sans les confondre avec les nouvelles erreurs. Les sources non couvertes et une référence identique font apparaître un avertissement, même si aucun nouvel écart n’a été trouvé.
+comptés, sans les confondre avec les nouvelles erreurs. Les sources non couvertes et une référence identique font apparaître un avertissement, même si aucun nouvel écart n’a été trouvé. Avec RC3, les imports calculés non vérifiables apparaissent comme des avertissements, et les fichiers non classés dans un périmètre strict sont regroupés par dossier. Si le rapport compact omet des chemins, leur nombre exact demeure affiché ; le contrôle reste bloqué. Les chemins de la référence et du code actuel sont distingués, sans adoption automatique de règles.
 
 Le contrôle est un instantané : les éditions observées invalident les
 diagnostics. Des changements externes à l'éditeur peuvent passer inaperçus ;

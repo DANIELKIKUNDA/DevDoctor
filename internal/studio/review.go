@@ -169,10 +169,13 @@ type reviewAction struct {
 }
 type reviewResult struct {
 	reviewSummary
-	Actions    []reviewAction                    `json:"actions"`
-	Truncated  bool                              `json:"truncated"`
-	Inventory  *architecture.SourceInventory     `json:"inventory,omitempty"`
-	Advisories []architecture.ComparisonAdvisory `json:"advisories,omitempty"`
+	Actions       []reviewAction                    `json:"actions"`
+	Truncated     bool                              `json:"truncated"`
+	Inventory     *architecture.SourceInventory     `json:"inventory,omitempty"`
+	Advisories    []architecture.ComparisonAdvisory `json:"advisories,omitempty"`
+	Coverage      *architecture.CoverageDiagnostics `json:"coverage_diagnostics,omitempty"`
+	Warnings      []reviewAction                    `json:"warnings,omitempty"`
+	WarningsTotal int                               `json:"warnings_total,omitempty"`
 }
 type reviewState struct {
 	Approved bool            `json:"approved"`
@@ -240,6 +243,9 @@ func (c *projectCatalog) review(w http.ResponseWriter, r *http.Request, id int, 
 		started := time.Now()
 		d, e := architecture.PinnedDelta(ctx, p.root, a.Base, data, a.Digest)
 		result.ElapsedMS = time.Since(started).Milliseconds()
+		if e != nil {
+			result.Coverage = architecture.DeltaDiagnostic(e).Coverage
+		}
 		if ctx.Err() != nil {
 			result.Message = "Délai maximal dépassé ou contrôle interrompu : livraison bloquée."
 		} else if e != nil {
@@ -251,6 +257,8 @@ func (c *projectCatalog) review(w http.ResponseWriter, r *http.Request, id int, 
 				result.Message = "Python 3 utilisable est introuvable. Vérifiez son installation."
 			case "ARCH_TYPESCRIPT_PROVIDER", "ARCH_TYPESCRIPT_PROVIDER_UNAVAILABLE":
 				result.Message = "Le fournisseur TypeScript approuvé est indisponible."
+			case "ARCH_COVERAGE_UNCLASSIFIED":
+				result.Message = "Contrôle non terminé : des fichiers du périmètre strict ne sont pas classés dans la référence approuvée."
 			case "ARCH_POLICY_INVALID", "ARCH_POLICY_COVERAGE_REQUIRED":
 				result.Message = "La politique approuvée est invalide ou ne garantit pas la couverture attendue."
 			default:
@@ -270,6 +278,19 @@ func (c *projectCatalog) review(w http.ResponseWriter, r *http.Request, id int, 
 			result.Inventory = &d.Current.Inventory
 			result.ScopeStatus = d.Current.Inventory.ScopeStatus
 			result.Advisories = d.Advisories
+			result.Coverage = d.Coverage
+			result.WarningsTotal = len(b.Warnings)
+			for _, warning := range b.Warnings {
+				if len(result.Warnings) >= maxReviewActions {
+					break
+				}
+				title, advice := architecture.FrenchFinding(warning.Code)
+				file := warning.File
+				if filepath.IsAbs(file) || strings.Contains(file, "../") || strings.Contains(file, "..\\") || len(file) > 500 {
+					file = ""
+				}
+				result.Warnings = append(result.Warnings, reviewAction{Title: title, File: file, Line: warning.Line, Correction: advice})
+			}
 			result.Message = "Aucune nouvelle violation détectée."
 			if result.ScopeStatus == "partial" {
 				result.Message = "Aucune nouvelle violation dans le périmètre analysé. Couverture partielle : examinez les fichiers non contrôlés."
@@ -286,6 +307,9 @@ func (c *projectCatalog) review(w http.ResponseWriter, r *http.Request, id int, 
 				result.Message = "Livraison bloquée : corrigez les nouvelles violations."
 			}
 			for _, action := range b.Actions {
+				if result.Coverage != nil && action.Code == "ARCH_COVERAGE_UNCLASSIFIED" {
+					continue
+				}
 				if len(result.Actions) >= maxReviewActions {
 					result.Truncated = true
 					break

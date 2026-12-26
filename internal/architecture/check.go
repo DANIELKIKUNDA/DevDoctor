@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -61,6 +60,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 	if len(p.BoundedContexts) > 0 {
 		r.ContextCoverage = map[string]int{}
 	}
+	finishInventory := stopTiming(ctx, "inventory")
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -172,6 +172,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		}
 		return nil
 	})
+	finishInventory()
 	if err != nil {
 		return r, err
 	}
@@ -184,14 +185,20 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			}
 		}
 	}
-	py, err := scanPython(ctx, root, pythonFiles, readOnly)
+	finishPython := stopTiming(ctx, "python")
+	py, err := scanPython(ctx, root, pythonFiles, readOnly, p.DynamicImports)
+	finishPython()
 	if err != nil {
 		return r, err
 	}
-	tsImports, err := scanTypeScript(ctx, root, tsFiles, httpFiles)
+	finishTS := stopTiming(ctx, "typescript")
+	tsImports, err := scanTypeScript(ctx, root, tsFiles, httpFiles, p.DynamicImports)
+	finishTS()
 	if err != nil {
 		return r, err
 	}
+	finishRules := stopTiming(ctx, "resolution_and_rules")
+	defer finishRules()
 	for _, rel := range files {
 		from := classify.groupFor(rel)
 		contextID := contextOwners[rel]
@@ -200,6 +207,10 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		var deps []sourceDependency
 		if ext == ".py" {
 			result := py[rel]
+			if p.DynamicImports {
+				result.Imports = append(result.Imports, result.DynamicImports...)
+				addDynamicImportFindings(&r, rel, from, p, result.UnverifiableImports)
+			}
 			deps = pythonDependencies(root, rel, p.PythonRoots, result)
 			if patterns := readOnly[rel]; len(patterns) > 0 {
 				r.ReadOnlyCheckedFiles++
@@ -227,6 +238,12 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 			if depErr != nil {
 				return r, depErr
 			}
+		}
+		if p.DynamicImports && ext != ".py" && ext != ".go" {
+			if p.DenyUnverifiableDynamicImports && !p.TypeScriptAST {
+				return r, fmt.Errorf("deny_unverifiable_dynamic_imports requires typescript_ast: true for classified JavaScript/TypeScript sources")
+			}
+			addDynamicImportFindings(&r, rel, from, p, tsImports[rel].UnverifiableImports)
 		}
 		if p.Rules[from].DenyTypeScriptHTTP {
 			for _, call := range tsImports[rel].HTTP {
@@ -357,7 +374,9 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 		}
 	}
 	r.Inventory.finish()
-	r.Cycles = detectGoCycles(ctx, root)
+	if ctx.Value(proposalCoverageScanKey{}) == nil {
+		r.Cycles = detectGoCycles(ctx, root)
+	}
 	for _, c := range r.Cycles {
 		r.Violations++
 		r.Findings = append(r.Findings, Finding{Code: "ARCH_IMPORT_CYCLE", Severity: "error", Message: c})
@@ -609,8 +628,8 @@ func detectGoCycles(ctx context.Context, root string) []string {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "go", "list", "./...")
-	cmd.Dir = root
+	countTiming(ctx, "go_list_attempts")
+	cmd := goCycleCommand(cctx, root)
 	b, e := cmd.CombinedOutput()
 	if e == nil {
 		return nil

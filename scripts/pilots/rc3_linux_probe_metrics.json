@@ -1,0 +1,88 @@
+{
+  "fixture": {
+    "python": 632,
+    "typescript": 160,
+    "opaque_resources": 800,
+    "project_code_executed": false,
+    "network": false
+  },
+  "machine": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "logical_cpus": 9,
+    "processor": "",
+    "python": "3.12.16"
+  },
+  "before_version": "DevDoctor 0.1.0-dev (commit unknown, built unknown)",
+  "after_version": "DevDoctor 0.1.0-dev (commit unknown, built unknown)",
+  "reference": "8564e07d3c80e646723421427e786fbc8bbf4420",
+  "policy_sha256": "e468c0e537e371753bed4f8de10853db4fd78252f568101915690e7b83958917",
+  "legacy_result_equal": true,
+  "profiled_result_equal": true,
+  "expected_exit_code": 10,
+  "existing": 1,
+  "new": 1,
+  "resolved": 1,
+  "rounds": {
+    "before": [
+      {
+        "wall_seconds": 1.7778
+      },
+      {
+        "wall_seconds": 1.2852
+      },
+      {
+        "wall_seconds": 1.5788
+      }
+    ],
+    "after": [
+      {
+        "wall_seconds": 1.9677
+      },
+      {
+        "wall_seconds": 2.453
+      },
+      {
+        "wall_seconds": 1.2747
+      }
+    ]
+  },
+  "medians_seconds": {
+    "before": 1.5788,
+    "after": 1.9677
+  },
+  "profiled": {
+    "wall_seconds": 1.6867,
+    "timing": {
+      "command": "architecture.timings",
+      "stages_ms": {
+        "baseline.inventory": 4.679535,
+        "baseline.python": 260.086984,
+        "baseline.resolution_and_rules": 37.830978,
+        "baseline.typescript": 516.413013,
+        "baseline_preparation": 97.690721,
+        "cleanup": 5.275932,
+        "comparison": 6.59143,
+        "current.inventory": 4.302924,
+        "current.python": 339.884828,
+        "current.resolution_and_rules": 22.232057,
+        "current.typescript": 349.742957,
+        "git_end_head": 3.47534,
+        "git_reference": 16.193097,
+        "worktree_validation": 9.882985
+      },
+      "counters": {
+        "baseline_directories_created": 31,
+        "baseline_files_created": 1592,
+        "baseline_source_files_created": 792,
+        "git_commands_prepared": 9,
+        "python_ast_attempts": 2,
+        "python_probe_attempts": 2,
+        "typescript_ast_attempts": 2
+      },
+      "total_ms": 1674.969009
+    }
+  },
+  "after_second_pass_under_10s": true,
+  "memory_scope": "sampled peak working set of devdoctor process only, excluding child analyzers"
+}

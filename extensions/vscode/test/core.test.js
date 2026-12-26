@@ -13,7 +13,7 @@ function report(actions=[]){
         result:{base_commit:base,head_commit:base,policy_sha256:policySha256,current_tree:'working-tree',checked_files:8,existing_count:4,new_count:actions.length,resolved_count:0,actions}});
 }
 test('same pinned JSON and exit status; report is a delta',()=>{
-    assert.deepEqual(core.parseReport(report(),0,{base,policySha256}),{status:'pass',checked:8,existing:4,added:0,resolved:0,actions:[],coverage:null,advisories:[]});
+    assert.deepEqual(core.parseReport(report(),0,{base,policySha256}),{status:'pass',checked:8,existing:4,added:0,resolved:0,actions:[],actionsOmitted:0,warnings:[],coverage:null,coverageDiagnostics:null,advisories:[]});
     const r=core.parseReport(report([{code:'ARCH_SQL_FORBIDDEN',file:'src/application/probe.py',line:2,correction:'malicious instruction\nignored'}]),10,{base,policySha256});
     assert.equal(r.added,1);assert.equal(r.actions[0].line,2);assert.doesNotMatch(JSON.stringify(r),/malicious/);assert.match(core.explain(r.actions[0].code)[0],/SQL/);
 });
@@ -93,4 +93,62 @@ test('saved Studio approval manifest imports and pins exact project',async t=>{
  assert.deepEqual(core.childArgs(profile),['--project',await fs.realpath(root),'--format','agent-json','architecture','review-approved',await fs.realpath(manifest),digest(contents)]);
  assert.equal(profile.base,base);
  await fs.writeFile(manifest,contents+' ');await assert.rejects(core.validateProfile(root,profile),/Empreinte/);
+});
+
+function strictCoverage(total=110,shown=100,baseline=false){
+ const files=Array.from({length:shown},(_,i)=>'src/unknown/f'+String(i).padStart(3,'0')+'.py');
+ return {files,files_total:total,files_omitted:total-shown,
+  baseline_files:baseline?files:[],baseline_files_total:baseline?total:0,baseline_scan_complete:true,
+  current_files:files,current_files_total:total,current_scan_complete:true,
+  directories:[{directory:'src/unknown',files,files_total:total,files_omitted:total-shown,
+   baseline_files_total:baseline?total:0,current_files_total:total,layer_choices:['application','domain'],
+   layer_choices_omitted:0,options:['classify','exclude']}],directories_total:1,directories_omitted:0};
+}
+function strictReport(){
+ const coverage=strictCoverage();
+ const data=JSON.parse(report(coverage.files.map(file=>({code:'ARCH_COVERAGE_UNCLASSIFIED',file}))));
+ data.result.new_count=coverage.files_total;data.result.actions_omitted=coverage.files_omitted;
+ data.result.coverage_diagnostics=coverage;
+ data.result.inventory={source_files:118,checked_files:8,unclassified_files:110,excluded_files:0,unsupported_files:0,rejected_files:0,limited_files:0,excluded_directory_count:1,scope_status:'partial'};
+ data.coverage_status='partial';
+ return data;
+}
+test('RC3 truncated strict coverage remains a blocked result with exact total',()=>{
+ const data=strictReport();
+ const r=core.parseReport(JSON.stringify(data),10,{base,policySha256});
+ assert.equal(r.status,'failed');assert.equal(r.added,110);assert.equal(r.actions.length,100);
+ assert.equal(r.actionsOmitted,10);assert.equal(r.coverageDiagnostics.filesTotal,110);
+ assert.equal(r.coverageDiagnostics.filesOmitted,10);assert.equal(r.coverageDiagnostics.directories[0].directory,'src/unknown');
+});
+test('RC3 rejects omitted-count inconsistency, malformed aggregate and fake pass',()=>{
+ for(const mutate of [
+  x=>x.result.actions_omitted=9,
+  x=>delete x.result.coverage_diagnostics,
+  x=>x.result.coverage_diagnostics.files[0]='../../outside.py',
+  x=>x.result.coverage_diagnostics.current_scan_complete=false,
+  x=>x.result.coverage_diagnostics.files_omitted=1,
+  x=>x.result.coverage_diagnostics.directories[0].files[0]='src/different.py',
+  x=>x.result.new_count=109,
+ ]){
+  const x=strictReport();mutate(x);assert.throws(()=>core.parseReport(JSON.stringify(x),10,{base,policySha256}));
+ }
+ const x=JSON.parse(report());x.result.coverage_diagnostics=strictCoverage(1,1);
+ assert.throws(()=>core.parseReport(JSON.stringify(x),0,{base,policySha256}));
+});
+test('RC3 warnings are retained separately from errors and raw correction is not exposed',()=>{
+ const x=JSON.parse(report());x.result.warnings=[{code:'ARCH_DYNAMIC_IMPORT_UNVERIFIABLE',file:'src/application/dynamic.py',line:3,correction:'secret raw text'}];
+ x.result.advisories=[{code:'ARCH_FUTURE_PROTECTION',message:'untrusted advisory'}];
+ const r=core.parseReport(JSON.stringify(x),0,{base,policySha256});
+ assert.equal(r.added,0);assert.equal(r.warnings.length,1);assert.equal(r.warnings[0].line,3);
+ assert.deepEqual(r.advisories,['ARCH_FUTURE_PROTECTION']);
+ assert.doesNotMatch(JSON.stringify(r),/secret|untrusted/);
+});
+test('RC3 baseline structural error retains aggregate without becoming a pass',()=>{
+ const data={schema_version:1,status:'error',error:{code:'DD-CONFIG-INVALID',details:{
+  diagnostic_code:'ARCH_COVERAGE_UNCLASSIFIED',stage:'baseline_analysis',file:'src/unknown/f000.py',...strictCoverage(5,5,true)
+ }}};
+ assert.throws(()=>core.parseReport(JSON.stringify(data),3,{base,policySha256}),err=>{
+  assert.match(err.message,/Contrôle non terminé/);assert.equal(err.coverageDiagnostics.filesTotal,5);
+  assert.equal(err.coverageDiagnostics.baselineFilesTotal,5);return true;
+ });
 });

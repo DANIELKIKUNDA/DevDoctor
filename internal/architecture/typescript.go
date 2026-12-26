@@ -21,9 +21,10 @@ type jsImport struct {
 	Line int    `json:"line"`
 }
 type jsResult struct {
-	Imports []jsImport `json:"imports"`
-	HTTP    []jsHTTP   `json:"http"`
-	Error   string     `json:"error"`
+	Imports             []jsImport           `json:"imports"`
+	UnverifiableImports []unverifiableImport `json:"unverifiable_imports"`
+	HTTP                []jsHTTP             `json:"http"`
+	Error               string               `json:"error"`
 }
 
 type jsHTTP struct {
@@ -59,7 +60,7 @@ func trustedTypeScriptProvider(root string) (string, error) {
 	return provider, nil
 }
 
-func scanTypeScript(ctx context.Context, root string, files []string, httpFiles []string) (map[string]jsResult, error) {
+func scanTypeScript(ctx context.Context, root string, files []string, httpFiles []string, dynamicImports ...bool) (map[string]jsResult, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
@@ -89,14 +90,16 @@ func scanTypeScript(ctx context.Context, root string, files []string, httpFiles 
 		sources[rel] = data
 	}
 	payload, err := json.Marshal(struct {
-		Sources   map[string][]byte `json:"sources"`
-		HTTPFiles []string          `json:"http_files"`
-	}{sources, httpFiles})
+		Sources        map[string][]byte `json:"sources"`
+		HTTPFiles      []string          `json:"http_files"`
+		DynamicImports bool              `json:"dynamic_imports"`
+	}{sources, httpFiles, len(dynamicImports) > 0 && dynamicImports[0]})
 	if err != nil {
 		return nil, err
 	}
 	sub, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+	countTiming(ctx, "typescript_ast_attempts")
 	cmd := exec.CommandContext(sub, node, "-e", typescriptAST, provider)
 	cmd.Dir = filepath.Dir(provider)
 	// In particular, never inherit NODE_OPTIONS/NODE_PATH, which could preload project code.

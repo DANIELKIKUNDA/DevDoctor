@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
 )
 
 const maxStudioProjects = 12
@@ -30,15 +32,16 @@ type projectLink struct {
 }
 
 type projectCatalog struct {
-	stateMu   sync.Mutex
-	roots     []projectRoot
-	mu        sync.Mutex // one inventory at a time; only the most recent snapshot is retained.
-	cachedID  int
-	cached    Snapshot
-	approved  map[int]approval
-	history   map[int][]reviewSummary
-	latest    map[int]*reviewResult
-	graphical *graphicalOwner
+	stateMu          sync.Mutex
+	roots            []projectRoot
+	mu               sync.Mutex // one inventory at a time; only the most recent snapshot is retained.
+	cachedID         int
+	cached           Snapshot
+	approved         map[int]approval
+	history          map[int][]reviewSummary
+	latest           map[int]*reviewResult
+	graphical        *graphicalOwner
+	upgradeProposals map[int]architecture.PolicyUpgradePreview
 }
 
 func newCatalog(paths []string) (*projectCatalog, error) {
@@ -164,6 +167,10 @@ func (c *projectCatalog) handler(host, prefix string) http.Handler {
 		}
 		if path == "self-test" {
 			c.selfTest(w, r, host)
+			return
+		}
+		if path == "policy-upgrade-preview" || path == "policy-upgrade-save" {
+			c.policyUpgrade(w, r, id, host, path)
 			return
 		}
 		if path == "review" || path == "review-state" {

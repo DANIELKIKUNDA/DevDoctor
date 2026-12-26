@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const ts = require(process.argv[1]);
 const crypto = require("node:crypto");
-const {sources, http_files} = JSON.parse(fs.readFileSync(0, "utf8"));
+const {sources, http_files, dynamic_imports} = JSON.parse(fs.readFileSync(0, "utf8"));
 const httpFiles = new Set(http_files || []);
 const result = Object.create(null);
 for (const [name, encoded] of Object.entries(sources)) {
@@ -16,12 +16,12 @@ for (const [name, encoded] of Object.entries(sources)) {
     result[name] = { error: "TypeScript syntax diagnostic TS" + d.code + " at line " + line };
     continue;
   }
-  const imports = [], http = [];
+  const imports = [], http = [], unverifiable_imports = [];
   // Bind only this source in memory, with no libraries, module resolution,
   // project configuration, filesystem lookups or type-check diagnostics.
   // An actual local declaration (including a parameter/import) shadows a global.
   let checker;
-  if (httpFiles.has(name)) {
+  if (httpFiles.has(name) || dynamic_imports) {
     const opts = {noLib: true, noResolve: true, types: [], allowJs: true, target: ts.ScriptTarget.Latest};
     const host = {
       getSourceFile: file => file === name ? sf : undefined,
@@ -71,8 +71,14 @@ for (const [name, encoded] of Object.entries(sources)) {
       && (node.expression.kind === ts.SyntaxKind.ImportKeyword
         || (node.arguments.length === 1 && ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
       add(node.arguments[0]);
+      if (dynamic_imports && !(ts.isStringLiteral(node.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]))
+          && (node.expression.kind === ts.SyntaxKind.ImportKeyword
+              || globalIdentifier(node.expression))) {
+        unverifiable_imports.push({line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+          fingerprint: crypto.createHash("sha256").update(node.getText(sf)).digest("hex")});
+      }
     }
-    if (checker && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
+    if (httpFiles.has(name) && checker && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
       const api = apiName(node.expression);
       if ((ts.isCallExpression(node) && api === "fetch") ||
           (ts.isNewExpression(node) && api === "XMLHttpRequest")) {
@@ -84,6 +90,7 @@ for (const [name, encoded] of Object.entries(sources)) {
   };
   visit(sf);
   imports.sort((a, b) => a.line - b.line || (a.spec < b.spec ? -1 : a.spec > b.spec ? 1 : 0));
-  result[name] = {imports, http};
+  unverifiable_imports.sort((a, b) => a.line - b.line || a.fingerprint.localeCompare(b.fingerprint));
+  result[name] = {imports, http, unverifiable_imports};
 }
 process.stdout.write(JSON.stringify(result));

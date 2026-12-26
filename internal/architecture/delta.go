@@ -37,6 +37,7 @@ type DeltaReport struct {
 	New          []Finding            `json:"new"`
 	Resolved     []Finding            `json:"resolved"`
 	Advisories   []ComparisonAdvisory `json:"advisories,omitempty"`
+	Coverage     *CoverageDiagnostics `json:"coverage_diagnostics,omitempty"`
 }
 
 // ComparisonAdvisory is informational only. It cannot replace a scan.
@@ -56,7 +57,7 @@ func findingIdentity(f Finding) (identity, bool) {
 		if f.Import == "" {
 			return identity{}, false
 		}
-	case "ARCH_SQL_FORBIDDEN", "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN", "ARCH_HTTP_FORBIDDEN":
+	case "ARCH_SQL_FORBIDDEN", "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN", "ARCH_HTTP_FORBIDDEN", "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE":
 		if !sha256Hash.MatchString(f.Fingerprint) {
 			return identity{}, false
 		}
@@ -141,46 +142,91 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 			return d, deltaStage("provider", "ARCH_TYPESCRIPT_PROVIDER", "Configure a trusted TypeScript provider outside the project.", err)
 		}
 	}
+	finishReference := stopTiming(ctx, "git_reference")
 	head, err := validateReference(ctx, root, base)
+	finishReference()
 	if err != nil {
 		return d, err
 	}
+	finishPreparation := stopTiming(ctx, "baseline_preparation")
 	tmp, err := os.MkdirTemp("", "devdoctor-architecture-base-")
 	if err != nil {
+		finishPreparation()
 		return d, deltaStage("baseline_archive", "ARCH_TEMP_UNAVAILABLE", "Cannot create temporary baseline directory.", err)
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { finishCleanup := stopTiming(ctx, "cleanup"); _ = os.RemoveAll(tmp); finishCleanup() }()
 	verified, err := materializeVerifiedBaseline(ctx, root, base, tmp)
+	finishPreparation()
 	if err != nil {
 		return d, deltaStage("baseline_integrity", "ARCH_BASE_INTEGRITY_FAILED", "The approved Git baseline could not be materialized and verified against its source objects.", err)
 	}
 	// The baseline is scanned with the exact same policy as the checkout.
-	prior, err := Check(ctx, tmp, policy)
+	prior, err := Check(timingScope(ctx, "baseline"), tmp, policy)
 	if err != nil {
-		return d, deltaStage("baseline_analysis", "ARCH_BASE_ANALYSIS_FAILED", "Baseline source analysis could not complete; check the language providers and configured roots.", fmt.Errorf("base analysis: %w", err))
+		d.Coverage = aggregateCoverage(policy, prior, Report{}, false, false)
+		failure := deltaStage("baseline_analysis", "ARCH_BASE_ANALYSIS_FAILED", "Baseline source analysis could not complete; check the language providers and configured roots.", fmt.Errorf("base analysis: %w", err))
+		return d, attachCoverageDiagnostic(failure, d.Coverage)
 	}
-	// Unverifiable baseline coverage or structural errors must not be accepted as debt.
+	// Unverifiable baseline coverage or structural errors must not be
+	// accepted as debt. Preserve the first legacy error as the primary
+	// diagnostic. Only the explicit strict coverage scope benefits from a
+	// second scan here, so old policies retain their short-circuit behavior.
+	var baselineFailure error
 	for _, f := range prior.Findings {
 		if f.Severity == "error" {
 			if _, ok := findingIdentity(f); !ok {
-				return d, deltaStage("baseline_analysis", "ARCH_BASE_STRUCTURE", "The baseline contains non-inheritable structural findings.", baselineFinding(f))
+				baselineFailure = deltaStage("baseline_analysis", "ARCH_BASE_STRUCTURE", "The baseline contains non-inheritable structural findings.", baselineFinding(f))
+				break
 			}
 		}
 	}
-	if err = verifyWorktree(root); err != nil {
+	if baselineFailure != nil {
+		d.Coverage = aggregateCoverage(policy, prior, Report{}, true, false)
+		if d.Coverage == nil {
+			return d, baselineFailure
+		}
+	}
+	finishWorktree := stopTiming(ctx, "worktree_validation")
+	err = verifyWorktree(root)
+	finishWorktree()
+	if err != nil {
+		if baselineFailure != nil {
+			return d, attachCoverageDiagnostic(baselineFailure, d.Coverage)
+		}
 		return d, deltaStage("worktree", "ARCH_WORKTREE_FAILED", "The current worktree contains an unsupported or unreadable entry.", err)
 	}
-	now, err := Check(ctx, root, policy)
+	now, err := Check(timingScope(ctx, "current"), root, policy)
 	if err != nil {
-		return d, deltaStage("current_analysis", "ARCH_CURRENT_ANALYSIS_FAILED", "Current source analysis failed; check the language providers and configured roots.", fmt.Errorf("current analysis: %w", err))
+		d.Coverage = aggregateCoverage(policy, prior, now, true, false)
+		if baselineFailure != nil {
+			return d, attachCoverageDiagnostic(baselineFailure, d.Coverage)
+		}
+		failure := deltaStage("current_analysis", "ARCH_CURRENT_ANALYSIS_FAILED", "Current source analysis failed; check the language providers and configured roots.", fmt.Errorf("current analysis: %w", err))
+		return d, attachCoverageDiagnostic(failure, d.Coverage)
 	}
+	finishEndGit := stopTiming(ctx, "git_end_head")
 	endHead, err := gitOutput(ctx, root, "rev-parse", "HEAD")
+	finishEndGit()
 	if err != nil || strings.TrimSpace(endHead) != head {
+		// Do not mix paths from a changing worktree into the aggregate.
+		if baselineFailure != nil {
+			return d, attachCoverageDiagnostic(baselineFailure, d.Coverage)
+		}
 		return d, deltaStage("git", "ARCH_HEAD_CHANGED", "HEAD changed during scan or became unavailable.", nil)
 	}
+	if baselineFailure != nil {
+		d.Coverage = aggregateCoverage(policy, prior, now, true, true)
+		return d, attachCoverageDiagnostic(baselineFailure, d.Coverage)
+	}
+	finishCompare := stopTiming(ctx, "comparison")
+	defer finishCompare()
 	d = Compare(prior, now)
+	d.Coverage = aggregateCoverage(policy, prior, now, true, true)
 	d.CurrentTree = "working-tree"
 	d.Base, d.Head, d.PolicySHA256 = base, head, digest
+	for _, gap := range config.PolicyProtectionGaps(policy, now.Inventory.UnclassifiedPaths) {
+		d.Advisories = append(d.Advisories, ComparisonAdvisory{Code: gap.Code, Message: gap.Message})
+	}
 	// Do not infer a clean worktree from base==HEAD or Git status alone:
 	// ignored/assume-unchanged source files can still be analyzed.
 	if base == head && len(d.New) == 0 && len(d.Resolved) == 0 &&
@@ -330,6 +376,7 @@ func validateReference(ctx context.Context, root, base string) (string, error) {
 }
 
 func gitCommand(ctx context.Context, root string, args ...string) *exec.Cmd {
+	countTiming(ctx, "git_commands_prepared")
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = root
 	// Do not let replace refs or repository-selection environment redirect the base.
@@ -338,7 +385,7 @@ func gitCommand(ctx context.Context, root string, args ...string) *exec.Cmd {
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
-	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull)
+	cmd.Env = append(cmd.Env, "GIT_NO_REPLACE_OBJECTS=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=")
 	return cmd
 }
 
@@ -510,6 +557,7 @@ func materializeProjectedTree(ctx context.Context, root, dst string, entries []b
 			if err := os.Mkdir(target, 0700); err != nil {
 				return nil, err
 			}
+			countTiming(ctx, "baseline_directories_created")
 			continue
 		}
 		if SourceLanguage(entry.name) != "" || filepath.Base(entry.name) == "go.mod" || filepath.Base(entry.name) == "go.sum" {
@@ -523,6 +571,7 @@ func materializeProjectedTree(ctx context.Context, root, dst string, entries []b
 		if err != nil {
 			return nil, err
 		}
+		countTiming(ctx, "baseline_files_created")
 		if err = f.Close(); err != nil {
 			return nil, err
 		}
@@ -558,6 +607,8 @@ func materializeProjectedTree(ctx context.Context, root, dst string, entries []b
 		if e != nil {
 			return nil, e
 		}
+		countTiming(ctx, "baseline_files_created")
+		countTiming(ctx, "baseline_source_files_created")
 		digest, e := readVerifiedBlob(reader, f, entry)
 		closeErr := f.Close()
 		if e != nil {
@@ -669,6 +720,7 @@ func materializeTree(ctx context.Context, root, base, dst string) error {
 			if e != nil {
 				return e
 			}
+			countTiming(ctx, "baseline_files_created")
 			_, copyErr := io.CopyN(f, tr, h.Size)
 			closeErr := f.Close()
 			if copyErr != nil {

@@ -7,6 +7,7 @@ type RepairBrief struct {
 	Head                 string               `json:"head_commit"`
 	PolicySHA256         string               `json:"policy_sha256"`
 	CurrentTree          string               `json:"current_tree"`
+	Coverage             *CoverageDiagnostics `json:"coverage_diagnostics,omitempty"`
 	Inventory            SourceInventory      `json:"inventory"`
 	Advisories           []ComparisonAdvisory `json:"advisories,omitempty"`
 	ContextCheckedFiles  int                  `json:"context_checked_files,omitempty"`
@@ -15,7 +16,9 @@ type RepairBrief struct {
 	ExistingCount        int                  `json:"existing_count"`
 	NewCount             int                  `json:"new_count"`
 	ResolvedCount        int                  `json:"resolved_count"`
+	ActionsOmitted       int                  `json:"actions_omitted,omitempty"`
 	Actions              []RepairItem         `json:"actions"`
+	Warnings             []RepairItem         `json:"warnings,omitempty"`
 	Verification         []string             `json:"verification"`
 }
 
@@ -31,7 +34,7 @@ type RepairItem struct {
 
 func Brief(d DeltaReport) RepairBrief {
 	b := RepairBrief{
-		Base: d.Base, Head: d.Head, PolicySHA256: d.PolicySHA256, CurrentTree: d.CurrentTree, Inventory: d.Current.Inventory.CountsOnly(), Advisories: d.Advisories,
+		Base: d.Base, Head: d.Head, PolicySHA256: d.PolicySHA256, CurrentTree: d.CurrentTree, Coverage: d.Coverage, Inventory: d.Current.Inventory.CountsOnly(), Advisories: d.Advisories,
 		ContextCheckedFiles: d.Current.ContextCheckedFiles, CheckedFiles: d.Current.CheckedFiles, ReadOnlyCheckedFiles: d.Current.ReadOnlyCheckedFiles, ExistingCount: len(d.Existing), NewCount: len(d.New),
 		ResolvedCount: len(d.Resolved), Actions: make([]RepairItem, 0, len(d.New)),
 		Verification: []string{
@@ -40,11 +43,29 @@ func Brief(d DeltaReport) RepairBrief {
 			"Do not change the policy, baseline, waivers or gate to suppress a finding.",
 		},
 	}
+	visibleUnclassified := map[string]bool{}
+	if d.Coverage != nil {
+		for _, rel := range d.Coverage.Files {
+			visibleUnclassified[rel] = true
+		}
+	}
 	for _, f := range d.New {
+		if d.Coverage != nil && f.Code == "ARCH_COVERAGE_UNCLASSIFIED" && !visibleUnclassified[f.File] {
+			b.ActionsOmitted++
+			continue
+		}
 		b.Actions = append(b.Actions, RepairItem{
 			Code: f.Code, File: f.File, Line: f.Line, From: f.From, To: f.To,
 			Import: f.Import, Correction: correction(f.Code),
 		})
+	}
+	for _, f := range d.Current.Findings {
+		if f.Severity == "warning" {
+			b.Warnings = append(b.Warnings, RepairItem{
+				Code: f.Code, File: f.File, Line: f.Line, From: f.From, To: f.To,
+				Import: f.Import, Correction: correction(f.Code),
+			})
+		}
 	}
 	return b
 }
@@ -53,6 +74,8 @@ func correction(code string) string {
 	switch code {
 	case "ARCH_DEPENDENCY_FORBIDDEN", "ARCH_IMPORT_FORBIDDEN":
 		return "Depend on an allowed port or domain abstraction; put technical implementation and wiring in the authorized outer layer."
+	case "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE":
+		return "Use a literal import target or an explicit reviewed dependency mapping; the analyzer cannot infer a computed target."
 	case "ARCH_HTTP_FORBIDDEN":
 		return "Move direct HTTP calls into an authorized network adapter behind a port; preserve authorization, errors and timeouts."
 	case "ARCH_SQL_FORBIDDEN":

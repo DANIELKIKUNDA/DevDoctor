@@ -10,20 +10,22 @@ import (
 )
 
 type ArchitecturePolicy struct {
-	Version             int
-	RequireCoverage     bool
-	CoverageScope       []string
-	CoverageExclude     []string
-	RecursivePatterns   bool
-	PythonRoots         []string
-	TypeScriptAST       bool
-	ReadOnlyPythonPaths []string
-	ContextScope        []string
-	BoundedContexts     map[string]BoundedContext
-	ImportAliases       map[string]string
-	Groups              map[string]ArchitectureGroup
-	Rules               map[string]ArchitectureRule
-	Waivers             map[string]ArchitectureWaiver
+	Version                        int
+	RequireCoverage                bool
+	CoverageScope                  []string
+	CoverageExclude                []string
+	RecursivePatterns              bool
+	PythonRoots                    []string
+	TypeScriptAST                  bool
+	DynamicImports                 bool
+	DenyUnverifiableDynamicImports bool
+	ReadOnlyPythonPaths            []string
+	ContextScope                   []string
+	BoundedContexts                map[string]BoundedContext
+	ImportAliases                  map[string]string
+	Groups                         map[string]ArchitectureGroup
+	Rules                          map[string]ArchitectureRule
+	Waivers                        map[string]ArchitectureWaiver
 }
 type ArchitectureGroup struct{ Paths []string }
 type ArchitectureRule struct {
@@ -58,7 +60,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast", "coverage_scope", "coverage_exclude", "recursive_patterns"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast", "coverage_scope", "coverage_exclude", "recursive_patterns", "dynamic_imports", "deny_unverifiable_dynamic_imports"); err != nil {
 		return ArchitecturePolicy{}, err
 	}
 	p := ArchitecturePolicy{Groups: map[string]ArchitectureGroup{}, Rules: map[string]ArchitectureRule{}, Waivers: map[string]ArchitectureWaiver{}}
@@ -107,6 +109,21 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 		p.TypeScriptAST, err = expectBool(x, "typescript_ast")
 		if err != nil {
 			return p, err
+		}
+	}
+	if x := m["dynamic_imports"]; x != nil {
+		p.DynamicImports, err = expectBool(x, "dynamic_imports")
+		if err != nil {
+			return p, err
+		}
+	}
+	if x := m["deny_unverifiable_dynamic_imports"]; x != nil {
+		p.DenyUnverifiableDynamicImports, err = expectBool(x, "deny_unverifiable_dynamic_imports")
+		if err != nil {
+			return p, err
+		}
+		if p.DenyUnverifiableDynamicImports && !p.DynamicImports {
+			return p, fmt.Errorf("deny_unverifiable_dynamic_imports requires dynamic_imports: true")
 		}
 	}
 	if x := m["python_roots"]; x != nil {

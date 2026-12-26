@@ -3,6 +3,8 @@ package architecture
 // FrenchFinding describes a finding without reproducing its source code.
 func FrenchFinding(code string) (string, string) {
 	switch code {
+	case "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE":
+		return "Import dynamique non vérifiable.", "Utiliser un nom de module littéral ou une dépendance explicite validée ; le moteur ne peut pas deviner une cible calculée."
 	case "ARCH_HTTP_FORBIDDEN":
 		return "Appel HTTP direct dans une couche interdite.", "Déplacer l’appel dans un adaptateur réseau derrière un port ; conserver les autorisations, les erreurs et les délais."
 	case "ARCH_SQL_FORBIDDEN":

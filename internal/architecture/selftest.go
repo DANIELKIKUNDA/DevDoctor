@@ -2,9 +2,12 @@ package architecture
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"time"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
@@ -24,6 +27,7 @@ type SelfTestReport struct {
 	After     int                `json:"after"`
 	Passed    bool               `json:"passed"`
 	ElapsedMS int64              `json:"elapsed_ms"`
+	Warnings  int                `json:"warnings,omitempty"`
 }
 
 func SelfTest(ctx context.Context) (SelfTestReport, error) {
@@ -34,8 +38,9 @@ func SelfTest(ctx context.Context) (SelfTestReport, error) {
 		return report, err
 	}
 	defer os.RemoveAll(root)
-	policy, err := config.ParseArchitecturePolicy([]byte(`version: 1
+	policyBytes := []byte(`version: 1
 require_coverage: true
+dynamic_imports: true
 recursive_patterns: true
 coverage_scope: ["src/modules/**"]
 python_roots: ["src"]
@@ -60,7 +65,8 @@ rules:
   interfaces:
     deny_python_sql: true
     deny_imports: ["sqlalchemy"]
-`))
+`)
+	policy, err := config.ParseArchitecturePolicy(policyBytes)
 	if err != nil {
 		return report, err
 	}
@@ -72,6 +78,8 @@ rules:
 		module + "infrastructure/db.py":         "def connect(): pass\n",
 		module + "infrastructure/read_model.py": "query='SELECT id FROM students'\n",
 		module + "api/routes.py":                "def endpoint(): pass\n",
+		module + "application/legit_import.py":  "from importlib import import_module as load\nmodel=load('modules.registration.domain.entity')\n",
+		module + "application/text_only.py":     "label = 'importlib.import_module(\"sqlalchemy\")'\n# __import__('sqlalchemy')\n",
 	}
 	write := func(rel, code string) error {
 		path := filepath.Join(root, filepath.FromSlash(rel))
@@ -104,6 +112,10 @@ rules:
 		{"Écriture dans un modèle de lecture", module + "infrastructure/sub/read_model.py", "query='DELETE FROM students'\n", "ARCH_CQRS_WRITE_FORBIDDEN"},
 		{"HTTP dans Application", module + "application/direct_http.py", "import httpx\n", "ARCH_IMPORT_FORBIDDEN"},
 		{"Source non classée sous périmètre strict", module + "unknown/file.py", "raise RuntimeError('never run')\n", "ARCH_COVERAGE_UNCLASSIFIED"},
+		{"Import caché via importlib", module + "application/dynamic_literal.py", "import importlib as i\ndb=i.import_module('modules.registration.infrastructure.db')\n", "ARCH_DEPENDENCY_FORBIDDEN"},
+		{"Import dynamique calculé (avertissement)", module + "application/dynamic_unknown.py", "from importlib import import_module\ndb=import_module(module_name)\n", "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE"},
+		{"SQL dans une f-string", module + "application/sql_fstring.py", "query=f'SELECT id FROM {table}'\n", "ARCH_SQL_FORBIDDEN"},
+		{"Import dans une fonction", module + "application/nested_import.py", "def connect():\n    import sqlalchemy\n", "ARCH_IMPORT_FORBIDDEN"},
 	}
 	for _, x := range traps {
 		if err = write(x.rel, x.code); err != nil {
@@ -116,10 +128,15 @@ rules:
 	}
 	report.Injected = injected.Violations
 	all := true
+	for _, f := range injected.Findings {
+		if f.Severity == "warning" {
+			report.Warnings++
+		}
+	}
 	for _, x := range traps {
 		detected := false
 		for _, f := range injected.Findings {
-			if f.File == x.rel && f.Code == x.expected && f.Severity == "error" {
+			if f.File == x.rel && f.Code == x.expected && (f.Severity == "error" && x.expected != "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE" || f.Severity == "warning" && x.expected == "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE") {
 				detected = true
 				break
 			}
@@ -135,9 +152,53 @@ rules:
 		return report, err
 	}
 	report.After = after.Violations
-	report.Passed = all && report.Before == 0 && report.After == 0
+	negative := []struct{ name, path string }{
+		{"Import dynamique littéral autorisé", module + "application/legit_import.py"},
+		{"Texte et commentaire sans import réel", module + "application/text_only.py"},
+	}
+	for _, x := range negative {
+		clean := true
+		for _, r := range []Report{before, injected, after} {
+			for _, f := range r.Findings {
+				if f.File == x.path {
+					clean = false
+				}
+			}
+		}
+		report.Scenarios = append(report.Scenarios, SelfTestScenario{Name: x.name, Expected: "aucun signalement", Detected: clean})
+		all = all && clean
+	}
+	// A second built-in scenario exercises the real pinned delta entry point,
+	// not merely individual findings from Check. All Git operations are local.
+	paths := []string{module + "unknown_a/a.py", module + "unknown_a/b.py", module + "unknown_b/a.py", module + "unknown_b/b.py", module + "unknown_c/c.py"}
+	for _, rel := range paths {
+		if err = write(rel, "value = 1\n"); err != nil {
+			return report, err
+		}
+	}
+	for _, args := range [][]string{
+		{"-c", "init.templateDir=", "init", "-q"},
+		{"add", "."},
+		{"-c", "user.name=DevDoctor Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.DevNull, "commit", "-qm", "self-test baseline"},
+	} {
+		if _, err = gitOutput(ctx, root, args...); err != nil {
+			return report, err
+		}
+	}
+	base, err := gitOutput(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return report, err
+	}
+	delta, deltaErr := PinnedDelta(ctx, root, strings.TrimSpace(base), policyBytes, fmt.Sprintf("%x", sha256.Sum256(policyBytes)))
+	diag := DeltaDiagnostic(deltaErr)
+	aggregateOK := deltaErr != nil && diag.Code == "ARCH_COVERAGE_UNCLASSIFIED" && delta.Coverage != nil &&
+		delta.Coverage.FilesTotal == 5 && delta.Coverage.DirectoriesTotal == 3 && delta.Coverage.FilesOmitted == 0 &&
+		delta.Coverage.BaselineScanComplete && delta.Coverage.CurrentScanComplete && reflect.DeepEqual(delta.Coverage.Files, paths)
+	report.Scenarios = append(report.Scenarios, SelfTestScenario{Name: "Cinq fichiers non classés en trois dossiers, signalés ensemble", Expected: "ARCH_COVERAGE_UNCLASSIFIED : 5 fichiers / 3 dossiers", Detected: aggregateOK})
+	all = all && aggregateOK
+	report.Passed = all && report.Before == 0 && report.After == 0 && report.Warnings == 1 && len(before.Findings) == 0 && len(after.Findings) == 0
 	report.ElapsedMS = time.Since(start).Milliseconds()
-	if len(report.Scenarios) != len(traps) {
+	if len(report.Scenarios) != len(traps)+len(negative)+1 {
 		return report, fmt.Errorf("self-test incomplete")
 	}
 	return report, nil

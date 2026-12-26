@@ -18,6 +18,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23.x'
@@ -38,7 +40,7 @@ jobs:
         run: |
           python -B scripts/test-package-windows.py
           if ($LASTEXITCODE -ne 0) { throw 'Package regression failed' }
-          $temp = Join-Path $env:RUNNER_TEMP ('devdoctor-package-' + [Guid]::NewGuid().ToString('N'))
+          $temp = Join-Path $env:RUNNER_TEMP ('DevDoctor essai été ' + [Guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $temp | Out-Null
           python -B scripts/package-windows.py devdoctor.exe "$temp\package.zip"
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
@@ -56,6 +58,25 @@ jobs:
           $refused = $false
           try { & "$temp\unpacked\install-windows.ps1" -InstallDir "$temp\refused" } catch { $refused = $true }
           if (-not $refused -or (Test-Path "$temp\refused")) { throw 'Tampering not refused' }
+      - name: Native Windows RC1 and RC2 approval compatibility
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          $old = Join-Path $env:RUNNER_TEMP "dd-compat"
+          New-Item -ItemType Directory -Path $old | Out-Null
+          $rc1 = 'f4883065013de4c37dc8d023127af52d259cc4fc'
+          $rc2 = '927a81b533570192858e9d96a972ec651375a660'
+          foreach ($pair in @(@($rc1,'rc1'), @($rc2,'rc2'))) {
+            $checkout = Join-Path $old $pair[1]
+            git worktree add --detach $checkout $pair[0]
+            if ($LASTEXITCODE -ne 0) { throw 'Legacy checkout failed' }
+            Push-Location $checkout
+            go build -trimpath -o (Join-Path $old ($pair[1]+'.exe')) ./cmd/devdoctor
+            if ($LASTEXITCODE -ne 0) { throw 'Legacy build failed' }
+            Pop-Location
+          }
+          python -B scripts/validate-rc3-legacy.py "$old\rc1.exe" "$old\rc2.exe" "./devdoctor.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Legacy policy/approval compatibility failed' }
       - name: Linux portable package smoke test
         if: matrix.os == 'ubuntu-latest'
         shell: bash
@@ -114,6 +135,10 @@ jobs:
         run: npm install --global typescript@5.8.3
       - name: Validate a real TypeScript project through DevDoctor
         run: ./scripts/validate-typescript-fixture.sh
+      - name: RC3 dynamic import regressions with real TypeScript AST
+        run: |
+          export DEVDOCTOR_TYPESCRIPT_MODULE="$(npm root -g)/typescript/lib/typescript.js"
+          go test ./internal/architecture -run '^TestRC3TypeScriptCalculatedDynamicImports$' -count=1 -v
 
 
   studio-browser:
@@ -139,7 +164,7 @@ jobs:
           export DEVDOCTOR_PLAYWRIGHT_MODULE="$RUNNER_TEMP/devdoctor-browser/node_modules/playwright-core"
           go build -o "$RUNNER_TEMP/devdoctor" ./cmd/devdoctor
           node scripts/test-studio-browser.cjs "$RUNNER_TEMP/devdoctor"
-          go test ./internal/studio -run 'Graphical|LegacyBrowser' -count=1 -v
+          go test ./internal/studio -run 'Graphical|LegacyBrowser|PolicyUpgradeBrowser' -count=1 -v
 
   premium-acceptance:
     name: premium-acceptance

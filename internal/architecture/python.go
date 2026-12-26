@@ -29,16 +29,18 @@ type pythonSQL struct {
 }
 
 type pythonResult struct {
-	Imports   []pythonImport `json:"imports"`
-	SQL       []pythonSQL    `json:"sql"`
-	Writes    []pythonSQL    `json:"writes"`
-	ORMWrites []pythonSQL    `json:"orm_writes"`
-	Error     string         `json:"error"`
+	Imports             []pythonImport       `json:"imports"`
+	DynamicImports      []pythonImport       `json:"dynamic_imports"`
+	UnverifiableImports []unverifiableImport `json:"unverifiable_imports"`
+	SQL                 []pythonSQL          `json:"sql"`
+	Writes              []pythonSQL          `json:"writes"`
+	ORMWrites           []pythonSQL          `json:"orm_writes"`
+	Error               string               `json:"error"`
 }
 
 // Read only explicitly classified source. -I -S excludes project modules,
 // PYTHONPATH and site customizations. No project code is imported or executed.
-func scanPython(ctx context.Context, root string, paths []string, readOnly map[string][]string) (map[string]pythonResult, error) {
+func scanPython(ctx context.Context, root string, paths []string, readOnly map[string][]string, dynamicImports ...bool) (map[string]pythonResult, error) {
 	if len(paths) == 0 {
 		return nil, nil
 	}
@@ -75,14 +77,16 @@ func scanPython(ctx context.Context, root string, paths []string, readOnly map[s
 		}
 	}
 	payload, err := json.Marshal(struct {
-		Sources  map[string][]byte `json:"sources"`
-		ReadOnly []string          `json:"read_only"`
-	}{sources, marked})
+		Sources        map[string][]byte `json:"sources"`
+		ReadOnly       []string          `json:"read_only"`
+		DynamicImports bool              `json:"dynamic_imports"`
+	}{sources, marked, len(dynamicImports) > 0 && dynamicImports[0]})
 	if err != nil {
 		return nil, err
 	}
 	deadline, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
+	countTiming(ctx, "python_ast_attempts")
 	cmd := exec.CommandContext(deadline, interpreter, "-I", "-S", "-c", pythonAST)
 	cmd.Stdin = bytes.NewReader(payload)
 	cmd.Dir = root
@@ -121,6 +125,7 @@ func pythonInterpreter(ctx context.Context) (string, error) {
 			continue
 		}
 		sub, cancel := context.WithTimeout(ctx, 5*time.Second)
+		countTiming(ctx, "python_probe_attempts")
 		cmd := exec.CommandContext(sub, p, "-I", "-S", "-c", "import sys, ast; print('devdoctor-python3' if sys.version_info.major == 3 else 'unsupported')")
 		out, err := cmd.Output()
 		cancel()

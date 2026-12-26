@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Diagnostic contains only a stable category, fixed explanation and optional
@@ -12,6 +13,7 @@ import (
 // policy values or Python source in the agent-facing error.
 type Diagnostic struct {
 	Stage, Code, Reason, File string
+	Coverage                  *CoverageDiagnostics
 }
 
 type diagnosticError struct {
@@ -27,8 +29,12 @@ func (e *diagnosticError) Error() string {
 }
 func (e *diagnosticError) Unwrap() error { return e.cause }
 
+func safeDiagnosticPath(file string) bool {
+	return len(file) <= 512 && utf8.ValidString(file) && safeTreePath(file) && strings.IndexFunc(file, unicode.IsControl) < 0
+}
+
 func diagnostic(code, reason, file string, cause error) error {
-	if len(file) > 512 || !safeTreePath(file) || strings.IndexFunc(file, unicode.IsControl) >= 0 {
+	if !safeDiagnosticPath(file) {
 		file = ""
 	}
 	return &diagnosticError{Diagnostic: Diagnostic{Code: code, Reason: reason, File: file}, cause: cause}
@@ -56,4 +62,15 @@ func DeltaDiagnostic(err error) Diagnostic {
 func baselineFinding(f Finding) error {
 	return diagnostic(f.Code, "The approved baseline contains a structural finding that cannot be inherited; review coverage or source classification.", f.File,
 		fmt.Errorf("base has non-inheritable finding %s (%s)", f.Code, f.File))
+}
+
+// Preserve the exact legacy code, single file and safe explanation while
+// attaching a bounded aggregate of independently observed coverage findings.
+func attachCoverageDiagnostic(err error, coverage *CoverageDiagnostics) error {
+	if coverage == nil {
+		return err
+	}
+	d := DeltaDiagnostic(err)
+	d.Coverage = coverage
+	return &diagnosticError{Diagnostic: d, cause: err}
 }
