@@ -148,3 +148,54 @@ loadProjects();
  roots=new Set(inventory.python_roots);
  $('python-section').hidden=inventory.python_files.length===0;render();renderRoots();renderReads();renderQuality();for(const id of ['home-architecture','home-quality','tab-architecture','tab-quality'])$(id).disabled=false;
  }catch(e){$('notice').textContent=e.message;$('preview').disabled=true;$('quality-preview').disabled=true;}})();
+
+// The browser can request a fresh scan only against the pins selected at
+// startup. Never send a proposed YAML, filesystem path, or baseline as input.
+let reviewBusy=false, reviewApproved=false;
+const statusText={pass:'Aucune nouvelle violation',failed:'Nouvelles violations',error:'Contrôle non terminé'};
+function displayReview(result) {
+ $('review-result').hidden=!result;
+ if(!result)return;
+ $('review-message').className='review-message '+(result.status==='pass'?'ok':'error');
+ $('review-message').textContent=result.message;
+ for(const [key,id] of [['checked_files','checked'],['existing_count','existing'],['new_count','new'],['resolved_count','resolved']])$('review-'+id).textContent=result.status==='error'?'—':String(result[key]);
+ $('review-debt').hidden=!result.existing_count || result.status==='error';
+ $('review-actions').replaceChildren(...(result.actions||[]).map(action=>{
+  const li=node('li');li.append(node('strong',action.title));
+  if(action.file)li.append(node('p',action.file+(action.line?' · ligne '+action.line:'')));
+  li.append(node('p',action.correction));return li;
+ }));
+ $('review-truncated').hidden=!result.truncated;
+}
+async function loadReview(){
+ if(reviewBusy)return;
+ $('review-refresh').disabled=true;
+ try{
+  const r=await fetch('review-state');if(!r.ok)throw Error('Résultats indisponibles. Actualisez après la fin du contrôle.');
+  const data=await r.json();reviewApproved=data.approved;
+  $('review-approval').textContent=data.approved?'Référence approuvée':'Non configuré';
+  $('review-setup').textContent=data.approved?'La politique et la référence sont fixées au démarrage. L’empreinte est vérifiée à chaque contrôle.':'Demandez au responsable de sélectionner une politique externe et un commit Git approuvés au démarrage (voir le guide). Une proposition exportée ne vaut pas approbation.';
+  $('review-pins').hidden=!data.approved;
+  $('review-base').textContent=data.base_commit||'';$('review-digest').textContent=data.policy_sha256||'';
+  displayReview(data.latest);
+  $('review-history').replaceChildren(...(data.history||[]).map(h=>node('li',new Date(h.time).toLocaleString('fr-FR')+' · '+(statusText[h.status]||h.status)+(h.status==='error'?'':' · '+h.new_count+' nouvelle(s), '+h.existing_count+' préexistante(s)'))));
+  if(!data.history?.length)$('review-history').append(node('li','Aucun contrôle réalisé.'));
+  $('review-status').textContent='';
+ }catch(e){$('review-status').textContent=e.message;}
+ finally{$('review-refresh').disabled=false;$('review-run').disabled=!reviewApproved||reviewBusy;}
+}
+$('review-refresh').onclick=loadReview;
+$('review-run').onclick=async()=>{
+ if(reviewBusy||!reviewApproved)return;
+ reviewBusy=true;$('review-run').disabled=true;$('review-refresh').disabled=true;
+ $('review-status').textContent='Analyse des sources et de la référence approuvée…';
+ $('review-result').hidden=true;
+ try{
+  const r=await fetch('review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});
+  if(!r.ok)throw Error('Contrôle non lancé. Vérifiez la configuration ou réessayez après la fin du contrôle en cours.');
+  displayReview(await r.json());
+  reviewBusy=false;await loadReview();
+ }catch(e){$('review-status').textContent=e.message;}
+ finally{reviewBusy=false;$('review-run').disabled=!reviewApproved;$('review-refresh').disabled=false;}
+};
+loadReview();

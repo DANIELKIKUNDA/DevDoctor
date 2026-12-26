@@ -30,10 +30,14 @@ type projectLink struct {
 }
 
 type projectCatalog struct {
+	stateMu  sync.Mutex
 	roots    []projectRoot
 	mu       sync.Mutex // one inventory at a time; only the most recent snapshot is retained.
 	cachedID int
 	cached   Snapshot
+	approved map[int]approval
+	history  map[int][]reviewSummary
+	latest   map[int]*reviewResult
 }
 
 func newCatalog(paths []string) (*projectCatalog, error) {
@@ -153,6 +157,10 @@ func (c *projectCatalog) handler(host, prefix string) http.Handler {
 			_ = json.NewEncoder(w).Encode(links)
 			return
 		}
+		if path == "review" || path == "review-state" {
+			c.review(w, r, id, host, path)
+			return
+		}
 		var s Snapshot
 		if (path == "inventory" && r.Method == "GET") || ((path == "preview" || path == "quality-preview") && validStudioPost(r, host)) {
 			var e error
@@ -172,6 +180,9 @@ func ServeProjects(ctx context.Context, paths []string, output io.Writer) error 
 	c, e := newCatalog(paths)
 	if e != nil {
 		return e
+	}
+	if e = c.loadApprovals(os.Getenv("DEVDOCTOR_STUDIO_APPROVALS")); e != nil {
+		return fmt.Errorf("invalid Studio approvals")
 	}
 	return serveStudio(ctx, c.handler, output)
 }

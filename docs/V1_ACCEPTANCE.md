@@ -57,3 +57,30 @@ script du projet exécuté, aucune écriture. Tests ciblés : catalogue lazy,
 routes invalides, origine interdite, proposition d'un autre projet, concurrence,
 doublon, dossier déplacé/remplacé avant ou après le premier inventaire. Le
 contrôle de l'architecture depuis l'UI et l'historique restent à réaliser.
+
+## Lot 3 — contrôle graphique et historique de session
+
+Contrôle statique depuis la vue d'ensemble avec le même moteur de
+comparaison Git/politique épinglée que le CLI ; fichier d'approbation JSON
+hors de toutes les racines candidates, sélection au lancement uniquement,
+politique et empreinte vérifiées à chaque analyse, sans exécution de
+scripts candidat. Validation explicite HTTP, refus d'une configuration
+non approuvée ou altérée, contrôle sérialisé et délai maximal 90 s.
+Rapport français avec nombre de nouvelles violations, dette héritée,
+résolution, maximum 40 corrections et historique en mémoire (8 par projet).
+Les résultats ne sont pas une certification métier ni une preuve durable
+après modification des sources. Le navigateur ne choisit ni la politique
+ni la référence.
+
+Validation réelle : fixture Git dans Chromium, résultat conforme, injection
+d'une dépendance interdite, diagnostic français puis retour à zéro après
+suppression ; politique modifiée refusée, reprise avec octets approuvés,
+historique isolé d'un autre projet sans approbation. Tests Go de refus
+origine externe, paramètres d'approbation transmis par navigateur, concurrence,
+mauvaise empreinte, doublons et fichier de politique dans un autre candidat,
+historique borné. Aucun projet réel ou production modifié.
+
+Banc Linux : 309 tests Go, zéro échec/skip ; vet Linux/Windows et
+compilation Windows amd64 ; 8 tests extension VS Code avec le binaire réel.
+Contrôle visuel du rapport dans Chromium 140 et régression de la navigation,
+des exports, de la largeur mobile et des deux projets.

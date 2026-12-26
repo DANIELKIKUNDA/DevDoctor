@@ -23,12 +23,23 @@
 <section class="hero"><p class="eyebrow">ESPACE DE TRAVAIL LOCAL</p><h1>Votre qualité, sous contrôle.</h1><p>Configurez les vérifications de votre projet sans modifier son code.</p><div class="stats"><div><small>PROJET</small><strong id="project">Chargement…</strong></div><div><small>SOURCES INVENTORIÉES</small><strong id="sources">—</strong></div><div><small>DOSSIERS CLASSÉS</small><strong id="selected">0</strong></div></div></section>
 <div id="notice" class="notice" role="status">La politique générée est une proposition. Vous devrez la vérifier et l'approuver séparément.</div>
 <section id="home-panel" aria-labelledby="home-title">
-<div class="home-header"><div><p class="eyebrow">DÉMARRAGE</p><h2 id="home-title">Préparez votre premier contrôle</h2></div><span class="status-chip">Configuration non approuvée</span></div>
+<div class="home-header"><div><p class="eyebrow">DÉMARRAGE</p><h2 id="home-title">Préparez votre premier contrôle</h2></div><span class="status-chip">Propositions à valider</span></div>
 <div class="dashboard-grid">
 <article class="dashboard-card"><span class="card-index">01 · ARCHITECTURE</span><h3>Protégez les couches</h3><p>Choisissez votre modèle, confirmez les dossiers et préparez la politique.</p><p id="architecture-state" class="state-text" role="status">À configurer</p><button id="home-architecture" type="button" disabled>Configurer l’architecture <span aria-hidden="true">→</span></button></article>
 <article class="dashboard-card"><span class="card-index">02 · QUALITÉ</span><h3>Choisissez vos tests</h3><p>Construisez une configuration adaptée aux outils et aux ressources du projet.</p><p id="quality-state" class="state-text" role="status">À configurer</p><button id="home-quality" type="button" disabled>Configurer les tests <span aria-hidden="true">→</span></button></article>
 </div>
-<section class="panel next-card"><div><p class="eyebrow">AVANT LA LIVRAISON</p><h3>Un contrôle indépendant</h3><p>La configuration est une proposition. Les règles et les références doivent être approuvées avant tout contrôle. Les résultats ne constituent pas une certification à eux seuls.</p></div><span class="status-chip">Non exécuté</span></section>
+<section class="panel review-card" aria-labelledby="review-title">
+<div class="workflow-head"><div><p class="eyebrow">AVANT LA LIVRAISON</p><h3 id="review-title">Contrôle d’architecture</h3><p>Comparez le code actuel à une référence Git et à des règles approuvées. Aucun script du projet n’est lancé.</p></div><span class="status-chip" id="review-approval">Chargement…</span></div>
+<p id="review-setup" class="muted">Lecture de la configuration de confiance…</p>
+<details id="review-pins" hidden><summary>Référence et empreinte approuvées</summary><p>Commit : <code id="review-base"></code></p><p>SHA-256 : <code id="review-digest"></code></p></details>
+<div class="toolbar"><button type="button" id="review-run" disabled>Vérifier les nouvelles violations</button><button type="button" id="review-refresh" class="secondary">Actualiser les résultats</button></div>
+<p id="review-status" role="status" aria-live="polite"></p>
+<div id="review-result" hidden><p id="review-message" class="review-message"></p><div class="stats review-stats"><div><small>FICHIERS</small><strong id="review-checked"></strong></div><div><small>PRÉEXISTANTS</small><strong id="review-existing"></strong></div><div><small>NOUVEAUX</small><strong id="review-new"></strong></div><div><small>RÉSOLUS</small><strong id="review-resolved"></strong></div></div>
+<p id="review-debt" class="muted" hidden>Les signalements préexistants restent à examiner ; ils ne bloquent pas ce contrôle des nouvelles modifications.</p>
+<ol id="review-actions" class="review-actions"></ol><p id="review-truncated" class="muted" hidden>Seules les 40 premières corrections sont affichées. Les nombres sont complets ; consulter le rapport CLI pour le détail.</p>
+<p class="muted">Résultat ponctuel : relancer après chaque lot modifié. Le contrôle statique ne certifie pas les règles métier, la sécurité ou la persistance.</p></div>
+<h4>Historique de cette session</h4><p class="muted">8 derniers contrôles pour ce projet, conservés en mémoire jusqu’à l’arrêt du Studio.</p><ol id="review-history" class="review-history"><li>Aucun contrôle réalisé.</li></ol>
+</section>
 </section>
 <div id="architecture-panel" hidden>
 <div class="workflow-head"><div><p class="eyebrow">ASSISTANT · ARCHITECTURE</p><h2>Configurer l’architecture</h2></div><span id="architecture-step-label" class="status-chip" aria-live="polite">Étape 1 / 4</span></div>

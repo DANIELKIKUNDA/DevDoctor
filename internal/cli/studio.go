@@ -9,7 +9,7 @@ import (
 
 func (r *Runner) runStudio(opts globalOptions, args []string) int {
 	if opts.Help {
-		fmt.Fprintln(r.deps.Stdout, "devdoctor --project PATH studio [AUTRES_PROJETS...]\nAssistant graphique local ; prépare une proposition de politique, sans écrire dans le dépôt.")
+		fmt.Fprintln(r.deps.Stdout, "devdoctor --project PATH studio [AUTRES_PROJETS...]\nAssistant graphique local ; propose des règles et peut vérifier l’architecture avec DEVDOCTOR_STUDIO_APPROVALS, sans écrire dans le dépôt.")
 		return ExitOK
 	}
 	if opts.Format != "human" || opts.Base != "" || opts.Scope != "" || opts.Profile != "" {

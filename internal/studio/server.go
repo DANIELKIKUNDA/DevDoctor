@@ -18,7 +18,7 @@ import (
 //go:embed index.html app.js style.css
 var assets embed.FS
 
-// Serve binds only an ephemeral IPv4 loopback port. No writes or code execution.
+// Serve binds only an ephemeral IPv4 loopback port. No writes to the candidate or execution of project scripts.
 func Serve(ctx context.Context, s Snapshot, output io.Writer) error {
 	return serveStudio(ctx, func(host, prefix string) http.Handler { return handler(s, host, prefix) }, output)
 }
@@ -35,7 +35,7 @@ func serveStudio(ctx context.Context, makeHandler func(string, string) http.Hand
 	}
 	prefix := "/" + hex.EncodeToString(secret[:]) + "/"
 	host := ln.Addr().String()
-	srv := &http.Server{Handler: makeHandler(host, prefix), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
+	srv := &http.Server{Handler: makeHandler(host, prefix), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 105 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	fmt.Fprintf(output, "DevDoctor Studio — ouvrir dans votre navigateur : http://%s%s\nArrêt : Ctrl+C. Aucun fichier du projet ne sera modifié.\n", host, prefix)
 	done := make(chan struct{})
 	defer close(done)

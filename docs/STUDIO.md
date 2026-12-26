@@ -151,7 +151,7 @@ automatique via npm exec.
   `impact` / `smart-run`. Les scripts de projet peuvent exécuter du code ;
   ne pas lancer de tests inconnus avec des identifiants de production.
 
-Le Studio ne lance aucun de ces contrôles, ne crée aucun fichier et ne
+Le Studio ne lance aucun de ces contrôles de qualité proposés, ne crée aucun fichier dans le dépôt et ne
 prétend pas certifier le projet. Il rappelle les contrôles indépendants
 obligatoires avant livraison : architecture, sécurité, tests métier et
 persistance. Le gate complet nécessite un manifeste approuvé à part.
@@ -179,3 +179,53 @@ temps de vérification intégrale ni d'une mesure Windows.
 Reproduction : `node scripts/pilots/studio_quality.cjs edusync|scpt
 /path/to/copy /path/to/devdoctor /path/to/metrics.json [screenshot.png]`
 avec les références Git exactes du script et le module Playwright approuvé.
+
+## Vérification graphique avec règles approuvées
+
+Le responsable choisit le commit Git de référence (ne jamais utiliser
+automatiquement HEAD du code candidat) et relit la politique proposée.
+Enregistrer la politique hors **tous** les dépôts sélectionnés. Calculer son
+SHA-256 (PowerShell : `(Get-FileHash -Algorithm SHA256 -LiteralPath $policy).Hash.ToLower()`).
+Créer dans un dossier de confiance hors des dépôts un fichier JSON, par exemple
+`approvals.json` :
+
+```json
+[
+  {
+    "project": "C:\\Users\\Moi\\dev\\mon-projet",
+    "base_commit": "<commit Git complet approuvé, 40 ou 64 caractères minuscules>",
+    "policy": "C:\\Users\\Moi\\devdoctor-trust\\architecture.yaml",
+    "policy_sha256": "<empreinte SHA-256 de 64 caractères minuscules>"
+  }
+]
+```
+
+Remplacer les exemples par les valeurs réellement approuvées. Les chemins
+absolus canoniques doivent correspondre aux dossiers choisis au démarrage
+(pas de liens symboliques). En PowerShell :
+
+```powershell
+$env:DEVDOCTOR_STUDIO_APPROVALS = "C:\Users\Moi\devdoctor-trust\approvals.json"
+.\devdoctor.exe --project "C:\Users\Moi\dev\mon-projet" studio
+```
+
+Linux : même variable d'environnement avec des chemins absolus Linux.
+Le Studio refuse les entrées inconnues, doublons, fichiers trop grands,
+liés ou internes à un projet, et empreintes incorrectes. Le fichier de
+confiance est chargé au démarrage ; seul le responsable peut modifier les
+approbations et redémarrer le Studio. La politique est relue et vérifiée
+avant et après chaque analyse. Installer Git/Python/Node/TypeScript depuis
+des sources de confiance hors des projets. Ce mécanisme ne protège pas
+contre un processus hostile ayant accès au compte utilisateur.
+
+Dans **Vue d'ensemble**, le bouton « Vérifier les nouvelles violations »
+lance la même comparaison de référence que le CLI `architecture review`.
+Une analyse à la fois (limite 90 s), aucune exécution de script candidat.
+Le résultat indique les fichiers analysés, nouvelles violations,
+signalements historiques et résolus, et les corrections en français.
+Aucune nouvelle violation ne signifie pas que le projet entier est certifié.
+Un contrôle incomplet bloque la livraison ; les modifications suivantes
+nécessitent un nouveau contrôle. 40 premières corrections visibles,
+8 derniers résultats par projet en mémoire pendant la session.
+Les autres contrôles (tests, sécurité, persistance) utilisent toujours
+le gate indépendant ; le navigateur ne les exécute pas.

@@ -1,5 +1,5 @@
 const {chromium}=require(process.env.DEVDOCTOR_PLAYWRIGHT_MODULE || 'playwright-core');
-const {spawn}=require('child_process');
+const {spawn,execFileSync}=require('child_process');
 const fs=require('fs/promises');const os=require('os');const path=require('path');const crypto=require('crypto');const assert=require('assert/strict');
 (async()=>{
  if(!process.argv[2])throw Error('Usage: node scripts/test-studio-browser.cjs BINARY [SCREENSHOT]');
@@ -12,7 +12,15 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
  const second=await fs.mkdtemp(path.join(os.tmpdir(),'devdoctor-second-project-'));
  await fs.mkdir(path.join(second,'other','domain'),{recursive:true});
  await fs.writeFile(path.join(second,'other','domain','item.py'),'class Item: pass\n');
- const child=spawn(path.resolve(process.argv[2]),['--project',root,'studio',second],{stdio:['ignore','pipe','pipe']});
+ const trusted=await fs.mkdtemp(path.join(os.tmpdir(),'devdoctor-owner-'));
+ const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8'}).trim();
+ git('init','-q');git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','base');
+ const policy=path.join(await fs.realpath(trusted),'policy.yaml');
+ const policyData='version: 1\nrequire_coverage: true\ngroups:\n  domain:\n    paths: ["src/domain/**"]\n  infra:\n    paths: ["src/infra/**"]\nrules:\n  domain:\n    deny: ["infra"]\n';
+ await fs.writeFile(policy,policyData);
+ const manifest=path.join(await fs.realpath(trusted),'approvals.json');
+ await fs.writeFile(manifest,JSON.stringify([{project:await fs.realpath(root),base_commit:git('rev-parse','HEAD'),policy,policy_sha256:crypto.createHash('sha256').update(policyData).digest('hex')}]));
+ const child=spawn(path.resolve(process.argv[2]),['--project',root,'studio',second],{stdio:['ignore','pipe','pipe'],env:{...process.env,DEVDOCTOR_STUDIO_APPROVALS:manifest}});
  let browser;
  try{
   const url=await new Promise((resolve,reject)=>{let s='';const timer=setTimeout(()=>reject(Error('server timed out')),5000);child.stdout.on('data',b=>{s+=b;const m=s.match(/http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]+\//);if(m){clearTimeout(timer);resolve(m[0]);}});child.on('error',reject);child.on('exit',c=>reject(Error('server exit '+c)));});
@@ -24,6 +32,23 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.equal(await page.locator('#selected').textContent(),'4');
   assert.equal(await page.locator('#home-panel').isVisible(),true);
   assert.equal(await page.locator('#architecture-panel').isVisible(),false);
+  await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Aucune nouvelle'));
+  await page.waitForFunction(()=>!document.getElementById('review-run').disabled);
+  const probe=path.join(root,'src/domain/probe.py');
+  await fs.writeFile(probe,'from infra import read_model\n');
+  await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Livraison bloquée'));
+  assert.equal(await page.locator('#review-new').textContent(),'1');
+  assert.match(await page.locator('#review-actions').textContent(),/Dépendance interdite/);
+  assert.match(await page.locator('#review-actions').textContent(),/src\/domain\/probe.py/);
+  if(process.env.DEVDOCTOR_REVIEW_SCREENSHOT){await page.evaluate(()=>window.scrollTo(0,0));await page.screenshot({path:process.env.DEVDOCTOR_REVIEW_SCREENSHOT,fullPage:true});}
+  await fs.unlink(probe);await page.locator('#review-run').click();
+  await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Aucune nouvelle'));
+  await fs.writeFile(policy,policyData+'\n');
+  await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('empreinte'));
+  assert.equal(await page.locator('#review-new').textContent(),'—');
+  await fs.writeFile(policy,policyData);
+  await page.locator('#review-run').click();await page.waitForFunction(()=>document.getElementById('review-message').textContent.includes('Aucune nouvelle'));
+  assert.equal(await page.locator('#review-history li').count(),5);
   if(process.env.DEVDOCTOR_DASHBOARD_SCREENSHOT)await page.screenshot({path:process.env.DEVDOCTOR_DASHBOARD_SCREENSHOT,fullPage:true});
   await page.locator('#home-architecture').click();
   assert.equal(await page.locator('#architecture-step-label').textContent(),'Étape 1 / 4');
@@ -86,6 +111,9 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   await page.locator('#project-open').click();
   await page.waitForFunction(()=>document.getElementById('sources').textContent==='1');
   assert.equal(await page.locator('#project').textContent(),path.basename(second));
+  await page.waitForFunction(()=>document.getElementById('review-approval').textContent==='Non configuré');
+  assert.equal(await page.locator('#review-run').isDisabled(),true);
+  assert.equal(await page.locator('#review-history').textContent(),'Aucun contrôle réalisé.');
   assert.match(await page.locator('#architecture-state').textContent(),/À configurer/);
   assert.match(await page.locator('#quality-state').textContent(),/À configurer/);
   assert.equal(await old.locator('#sources').textContent(),'4');
@@ -102,6 +130,6 @@ const fs=require('fs/promises');const os=require('os');const path=require('path'
   assert.deepEqual(errors,[]);
   await assert.rejects(fs.access(path.join(root,'executed')));
   await assert.rejects(fs.access(path.join(root,'.devdoctor')));
-  console.log('BROWSER PASS: detection, 4 mapped, preview, exact checksum download, CQRS refusal/selection, stale download invalidation; quality selection, checksum, resource limit, no execution/writes; two explicit projects and old-tab isolated proposal; no JS errors.');
- }finally{if(browser)await browser.close();child.kill('SIGINT');await fs.rm(root,{recursive:true,force:true});await fs.rm(second,{recursive:true,force:true});}
+  console.log('BROWSER PASS: detection, 4 mapped, preview, exact checksum download, CQRS refusal/selection, stale download invalidation; quality selection, checksum, resource limit, no execution/writes; two explicit projects and old-tab isolated proposal; approved architecture 0→1→0, tampered policy refused, project-scoped session history; no JS errors.');
+ }finally{if(browser)await browser.close();child.kill('SIGINT');await fs.rm(root,{recursive:true,force:true});await fs.rm(second,{recursive:true,force:true});await fs.rm(trusted,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

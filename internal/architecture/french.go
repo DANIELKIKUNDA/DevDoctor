@@ -1,0 +1,29 @@
+package architecture
+
+// FrenchFinding describes a finding without reproducing its source code.
+func FrenchFinding(code string) (string, string) {
+	switch code {
+	case "ARCH_HTTP_FORBIDDEN":
+		return "Appel HTTP direct dans une couche interdite.", "Déplacer l’appel dans un adaptateur réseau derrière un port ; conserver les autorisations, les erreurs et les délais."
+	case "ARCH_SQL_FORBIDDEN":
+		return "Requête SQL dans une couche interdite.", "Déplacer le SQL dans un adaptateur de persistance derrière un port ; conserver les paramètres, les transactions et l'isolation des clients."
+	case "ARCH_IMPORT_FORBIDDEN", "ARCH_DEPENDENCY_FORBIDDEN":
+		return "Dépendance interdite entre couches.", "Utiliser un port ou une abstraction autorisée ; déplacer la mise en œuvre technique dans la couche autorisée."
+	case "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN":
+		return "Écriture interdite dans le côté lecture CQRS.", "Déplacer l'écriture dans un adaptateur de commandes derrière un port, en conservant les règles de transaction et d'isolation."
+	case "ARCH_CONTEXT_EDGE_FORBIDDEN":
+		return "Dépendance interdite entre contextes métier.", "Utiliser un contrat d'intégration approuvé ou faire valider la carte des contextes."
+	case "ARCH_CONTEXT_PRIVATE_IMPORT":
+		return "Accès à un élément privé d'un autre contexte.", "Passer par le contrat public déclaré du contexte cible."
+	case "ARCH_IMPORT_CYCLE":
+		return "Dépendance circulaire.", "Examiner le cycle dans le rapport détaillé et le rompre avec une abstraction autorisée."
+	case "ARCH_AMBIGUOUS_GROUP", "ARCH_AMBIGUOUS_TARGET", "ARCH_CONTEXT_UNCLASSIFIED", "ARCH_CONTEXT_AMBIGUOUS", "ARCH_CONTEXT_OUTSIDE_SCOPE", "ARCH_CONTEXT_UNCLASSIFIED_TARGET", "ARCH_CONTEXT_AMBIGUOUS_TARGET", "ARCH_CQRS_UNCLASSIFIED":
+		return "Classement architectural absent ou ambigu.", "Rétablir le classement prévu ou demander une validation du responsable de l'architecture."
+	case "ARCH_EMPTY_COVERAGE", "ARCH_CONTEXT_EMPTY_COVERAGE", "ARCH_CONTEXT_PUBLIC_EMPTY", "ARCH_CQRS_EMPTY_COVERAGE":
+		return "Périmètre d'analyse incomplet.", "Rétablir les sources et contrats attendus ; ne pas contourner les règles."
+	case "ARCH_NONREGULAR_SOURCE":
+		return "Fichier source non analysable.", "Rétablir un fichier source ordinaire dans le projet."
+	default:
+		return "Violation à examiner (" + code + ").", "Vérifier le rapport détaillé avant de modifier le code."
+	}
+}
