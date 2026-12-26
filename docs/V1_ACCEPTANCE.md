@@ -257,3 +257,24 @@ Preuves et scripts reproductibles : scripts/pilots/v1_*_metrics.json,
 http_guard.py --measure-rss, edusync_sql_cqrs_v1.py et scpt_architecture.py.
 La preuve réelle PostgreSQL du lot précédent et la preuve SQLite V2 sur
 fixture ne certifient pas chaque parcours métier de ces deux logiciels.
+
+## Lot 9 — préparation de la distribution privée
+
+Deux archives portables AMD64 avec une liste de fichiers autorisée
+(Windows ZIP et Linux tar.gz), empreinte SHA-256 du binaire, guide français,
+laboratoire fictif d'inscription, documentation V1 et modèle CI avec son
+lanceur. Les tests d'archive hors réseau vérifient le format machine,
+l'intégrité, les chemins relatifs de documentation, l'absence de
+remplacement involontaire et le refus d'un binaire invalide. Le pipeline
+de validation de la branche comporte désormais un vrai test du paquet
+Windows : extraction, exécution, installation dans un dossier temporaire,
+vérification du hash, relance et refus d'un manifeste altéré. Le paquet
+Linux est également extrait, vérifié et lancé. Attendre les résultats
+du pipeline du commit exact avant de compter ces validations.
+
+L'extension VS Code 0.2.1 reste facultative et en préversion. Le code de
+l'extension est identique au candidat précédent. Le candidat privé n'est
+pas signé et le dépôt ne définit pas encore de licence publique.
+Ne contourner aucune protection Windows. La publication sur le site
+Volcano Tech, la signature et le test sur son PC 8 Go restent distincts
+de cette construction. Pas de tag ou de release publique à ce stade.

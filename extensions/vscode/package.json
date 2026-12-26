@@ -2,7 +2,7 @@
   "name": "devdoctor",
   "displayName": "DevDoctor — Architecture et qualité",
   "description": "Contrôle local des nouvelles violations d'architecture, à la demande, avec le binaire DevDoctor approuvé.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "volcano-tech",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Linters", "Other"],

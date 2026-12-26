@@ -39,7 +39,7 @@ Avec un outil VSCE approuvé (version de validation 3.2.2) installé dans un
 environnement de construction externe :
 
 ```sh
-vsce package --no-dependencies --out /absolute/path/DevDoctor-VSCode-0.2.0.vsix
+vsce package --no-dependencies --out /absolute/path/DevDoctor-VSCode-0.2.1.vsix
 ```
 
 Le paquet ne contient ni dépendance tierce, ni exécutable, ni clé ni

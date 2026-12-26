@@ -10,7 +10,7 @@ Dans PowerShell, depuis le dossier où se trouve le ZIP, comparez son SHA-256
 avec celui communiqué séparément par le distributeur :
 
 ```powershell
-Get-FileHash .\DevDoctor-Windows-x64.zip -Algorithm SHA256
+Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.1.zip -Algorithm SHA256
 ```
 
 Adaptez le nom au fichier téléchargé. Extrayez seulement après comparaison,
@@ -41,6 +41,11 @@ Pour une autre version, choisissez un nouveau dossier avec `-InstallDir`.
 Pour désinstaller, supprimez uniquement le dossier de l'installation choisie
 après avoir vérifié son contenu. Vous pouvez ajouter le dossier à votre PATH
 utilisateur via les paramètres Windows, mais ce n'est pas obligatoire.
+
+## Premier exercice (conseillé)
+
+Pour découvrir le contrôle sans toucher à vos logiciels, suivez
+[le laboratoire fictif de cinq minutes](DEMO_5_MIN.md).
 
 ## 3. Préparer les contrôles avec le Studio (facultatif)
 
@@ -106,7 +111,7 @@ approuvés hors du dépôt candidat :
 
 Le manifeste doit être réellement configuré pour le projet ; ne copiez pas
 les valeurs fictives dans un pipeline de production. Tout code de sortie
-non nul bloque la livraison. Le contrôle PostgreSQL crée une base isolée ;
+non nul bloque la livraison. Les contrôles PostgreSQL et SQLite créent une base isolée ;
 ne fournissez jamais les accès de production. Python, Node/TypeScript,
 Git, Gitleaks et PostgreSQL sont des prérequis selon les contrôles activés,
 pas pour démarrer le binaire. Les tests métier restent nécessaires.
