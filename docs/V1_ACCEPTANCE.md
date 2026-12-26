@@ -214,3 +214,46 @@ puisque l'asset n'est pas publié ; l'activation et le provisionnement
 du runner restent une configuration spécifique au projet. Le guide
 français précise la protection indépendante du workflow et les limites
 d'isolation ; le nom du job seul ne prouve pas cette protection.
+
+## Lot 8 — retour sur deux logiciels réels
+
+Reconstruction du moteur au commit fa64f8b2bfecf6624970faced8f28ef8842f7c12
+et réexécution sur deux copies Git jetables aux références de test déjà
+identifiées : EduSync cf47fa76636367d8d513d4fb29b21650b51e7ef5 et SCPT
+e1a849dae23ff2b389db03e720dc48757d0d509c. Ces snapshots, et non les
+applications en production, ont servi aux tests ; aucun code métier ni
+réseau, aucune base réelle n'a été exécuté/utilisé.
+
+| Banc | Fichiers initiaux | Alertes historiques | Nouvelles alertes introduites, puis corrigées |
+| --- | --- | --- | --- |
+| EduSync, HTTP dans Application | 402 | 96 | 2 → 0 |
+| EduSync, SQL et ORM CQRS | 402 | 96 | 4 → 0 |
+| SCPT, HTTP dans Application | 333 | 4 | 3 → 0 |
+| SCPT, isolation des couches et contextes (TS 5.9.3) | 333 | 4 | 5 → 0 |
+
+SCPT a aussi refusé un fichier avec erreur de syntaxe (code 3). Les
+contrôles de l'application corrigée sont redevenus code 0, les alertes
+historiques ont été conservées, les fichiers fictifs détruits, Git
+propre. Aucun changement sur les dépôts distants de ces applications.
+
+Pour les contrôles HTTP, rapport complet et rapport compact agent :
+EduSync 91 137 → 1 298 octets (-98,58 %), SCPT 6 413 → 1 539 octets
+(-76 %). Le résultat compact négatif a pris 4,291 s (EduSync)
+et 4,409 s (SCPT). Le rapport français, testé avec les mêmes pins,
+contient l'état bloqué, les lignes et les corrections, et distingue
+la dette historique des nouvelles alertes.
+
+Mesure indicative Linux (psutil, somme des RSS de l'arbre des processus
+échantillonnée toutes les 30 ms, pages partagées potentiellement comptées
+plusieurs fois, pics brefs possiblement manqués) : maximum observé sur
+ces scans de 84,95 Mio EduSync et 211,41 Mio SCPT. Mémoire visible du
+banc environ 9,7 Gio, sans contrainte de 8 Gio vérifiée. Cela ne constitue
+ni un test du PC Windows de Daniel, ni une mesure du gate complet.
+Les fournisseurs AST TypeScript 5.8.3 (HTTP) et 5.9.3 (contexte SCPT)
+proviennent de l'installation indépendante. Aucune mesure des quotas IA
+n'est déduite des octets économisés.
+
+Preuves et scripts reproductibles : scripts/pilots/v1_*_metrics.json,
+http_guard.py --measure-rss, edusync_sql_cqrs_v1.py et scpt_architecture.py.
+La preuve réelle PostgreSQL du lot précédent et la preuve SQLite V2 sur
+fixture ne certifient pas chaque parcours métier de ces deux logiciels.

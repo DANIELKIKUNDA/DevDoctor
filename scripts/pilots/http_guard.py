@@ -31,6 +31,7 @@ def main():
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--devdoctor", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--measure-rss", action="store_true", help="Sample the process tree RSS using externally installed psutil")
     args = parser.parse_args()
     root, binary = (p.resolve(strict=True) for p in (args.project, args.devdoctor))
     out = args.output.resolve()
@@ -50,17 +51,45 @@ def main():
         parser.error("unsafe probe path")
     out.mkdir(parents=True, exist_ok=False)
     measurements = {}
-    def scan(stage, kind, expected_exit):
+    def scan(stage, kind, expected_exit, human=False):
         start = time.monotonic()
-        result = subprocess.run([str(binary), "--project", str(root), "--base", spec["base"],
-                                 "--format", "agent-json", "architecture", kind, str(policy), digest],
-                                capture_output=True, cwd=root)
+        argv = [str(binary), "--project", str(root), "--base", spec["base"],
+                "--format", "human" if human else "agent-json", "architecture", kind, str(policy), digest]
+        if args.measure_rss:
+            import psutil
+            # Temporary files avoid pipe deadlocks while sampling. RSS sums
+            # may double-count shared pages and miss shorter-lived children.
+            with (out / (stage + ".stdout")).open("wb") as stdout, (out / (stage + ".stderr")).open("wb") as stderr:
+                proc = subprocess.Popen(argv, stdout=stdout, stderr=stderr, cwd=root)
+                peak = 0
+                while proc.poll() is None:
+                    try:
+                        p = psutil.Process(proc.pid)
+                        processes = [p] + p.children(recursive=True)
+                        total = 0
+                        for child in processes:
+                            try:
+                                total += child.memory_info().rss
+                            except (psutil.NoSuchProcess, psutil.AccessDenied):
+                                pass
+                        peak = max(peak, total)
+                    except (psutil.NoSuchProcess, psutil.AccessDenied):
+                        pass
+                    time.sleep(0.03)
+                code = proc.wait()
+            result = subprocess.CompletedProcess(argv, code, (out / (stage + ".stdout")).read_bytes())
+            (out / (stage + ".stdout")).unlink()
+            (out / (stage + ".stderr")).unlink()
+        else:
+            result = subprocess.run(argv, capture_output=True, cwd=root)
         elapsed = round(time.monotonic() - start, 3)
-        (out / (stage + ".json")).write_bytes(result.stdout)
+        (out / (stage + (".txt" if human else ".json"))).write_bytes(result.stdout)
         if result.returncode != expected_exit:
             raise RuntimeError(f"{stage}: exit {result.returncode}, expected {expected_exit}")
         measurements[stage] = {"seconds": elapsed, "stdout_bytes": len(result.stdout), "exit": result.returncode}
-        return json.loads(result.stdout)["result"]
+        if args.measure_rss:
+            measurements[stage]["sampled_tree_peak_rss_mib"] = round(peak / 1048576, 2)
+        return result.stdout.decode("utf-8") if human else json.loads(result.stdout)["result"]
     clean = scan("clean", "repair", 0)
     created = False
     try:
@@ -69,6 +98,9 @@ def main():
             f.write(spec["bad"])
         full = scan("bad-full", "delta", 10)
         bad = scan("bad-brief", "repair", 10)
+        french = scan("bad-french", "review", 10, human=True)
+        assert "Nouvelle" in french or "nouvelle" in french, french
+        assert spec["probe"] in french, french
         actual = {code: sum(x["code"] == code for x in bad["actions"]) for code in spec["expected"]}
         assert actual == spec["expected"] and bad["new_count"] == len(full["new"]) == sum(actual.values())
         assert all(x["file"] == spec["probe"] for x in bad["actions"])
@@ -87,7 +119,9 @@ def main():
             "compact_reduction_percent": round(100 * (1 - measurements["bad-brief"]["stdout_bytes"] /
                                                        measurements["bad-full"]["stdout_bytes"]), 2),
             "project_code_executed": False, "network_calls_executed": False, "ai_tokens_measured": False,
-            "clean_after": True}
+            "clean_after": True,
+            "rss_sampling_interval_ms": 30 if args.measure_rss else None,
+            "rss_note": "Sum of sampled process-tree RSS; shared pages may be counted twice; not a Windows or 8GB acceptance test." if args.measure_rss else None}
     (out / "metrics.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(data, indent=2))
 

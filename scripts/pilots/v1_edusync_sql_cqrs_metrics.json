@@ -1,0 +1,35 @@
+{
+  "base": "cf47fa76636367d8d513d4fb29b21650b51e7ef5",
+  "policy_sha256": "4b4b972c94e93365996f1774ff001f4b90aba4e3e355f19663d101f4055eb4ae",
+  "cases": [
+    {
+      "case": "initial",
+      "exit": 0,
+      "new": 0,
+      "old": 96,
+      "actions": []
+    },
+    {
+      "case": "injected",
+      "exit": 10,
+      "new": 4,
+      "old": 96,
+      "actions": [
+        "ARCH_CQRS_ORM_WRITE_FORBIDDEN",
+        "ARCH_CQRS_ORM_WRITE_FORBIDDEN",
+        "ARCH_SQL_FORBIDDEN",
+        "ARCH_IMPORT_FORBIDDEN"
+      ]
+    },
+    {
+      "case": "corrected",
+      "exit": 0,
+      "new": 0,
+      "old": 96,
+      "actions": []
+    }
+  ],
+  "fixture_only": true,
+  "project_code_executed": false,
+  "clean_after": true
+}
