@@ -8,6 +8,15 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
+# Explicit allowlist: do not accidentally bundle private project files.
+GUIDES = (
+    "DEMARRAGE_WINDOWS.md", "STUDIO.md", "EXTENSION_VSCODE.md",
+    "ARCHITECTURE_DELTA.md", "FLUX_AGENT.md", "UNIFIED_GATE.md",
+    "INTEGRATION_GITHUB.md", "PREMIUM_AUTOMATION.md", "PERSISTENCE.md",
+    "CONFIGURATION_V1.md", "EXIT_CODES.md", "SECURITY.md",
+)
+EXAMPLES = ("extensions/vscode/README.md", "examples/github-actions/devdoctor-gate.yml")
+
 
 def require_amd64_pe(data: bytes) -> None:
     if len(data) < 64 or data[:2] != b"MZ":
@@ -25,12 +34,17 @@ def package(binary: pathlib.Path, output: pathlib.Path) -> str:
     data = binary.read_bytes()
     require_amd64_pe(data)
     checksum = hashlib.sha256(data).hexdigest()
+    guide = (ROOT / "docs/DEMARRAGE_WINDOWS.md").read_text(encoding="utf-8")
+    for filename in GUIDES:
+        guide = guide.replace(f"]({filename}", f"](docs/{filename}")
     entries = {
         "devdoctor.exe": data,
         "SHA256SUMS.txt": f"{checksum}  devdoctor.exe\n".encode("ascii"),
         "install-windows.ps1": (ROOT / "scripts/install-windows.ps1").read_bytes(),
-        "LISEZ-MOI.md": (ROOT / "docs/DEMARRAGE_WINDOWS.md").read_bytes(),
+        "LISEZ-MOI.md": guide.encode("utf-8"),
     }
+    for filename in [*(f"docs/{name}" for name in GUIDES), *EXAMPLES]:
+        entries[filename] = (ROOT / filename).read_bytes()
     # Exclusive creation prevents accidentally replacing an earlier candidate.
     with output.open("xb") as stream, zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for name, content in entries.items():
