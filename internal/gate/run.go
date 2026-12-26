@@ -37,13 +37,14 @@ type Stage struct {
 	Findings     []Signal `json:"findings,omitempty"`
 }
 type Report struct {
-	Status         string                    `json:"status"`
-	ManifestSHA256 string                    `json:"manifest_sha256"`
-	BaseCommit     string                    `json:"base_commit"`
-	WorktreeSHA256 string                    `json:"worktree_sha256,omitempty"`
-	Architecture   *architecture.RepairBrief `json:"architecture,omitempty"`
-	Persistence    *persistence.Report       `json:"persistence,omitempty"`
-	Stages         []Stage                   `json:"stages"`
+	Status          string                    `json:"status"`
+	ManifestVersion int                       `json:"manifest_version"`
+	ManifestSHA256  string                    `json:"manifest_sha256"`
+	BaseCommit      string                    `json:"base_commit"`
+	WorktreeSHA256  string                    `json:"worktree_sha256,omitempty"`
+	Architecture    *architecture.RepairBrief `json:"architecture,omitempty"`
+	Persistence     *persistence.Report       `json:"persistence,omitempty"`
+	Stages          []Stage                   `json:"stages"`
 }
 
 func (r *Report) add(id, category, status, detail string) {
@@ -75,13 +76,15 @@ func (r *Report) finish() {
 // explicitly blocked rather than executed against an unsafe checkout.
 func Run(ctx context.Context, plan Plan) (rep Report) {
 	m := plan.Manifest
-	rep = Report{Status: "blocked", ManifestSHA256: plan.ManifestSHA256, BaseCommit: m.BaseCommit, Stages: []Stage{}}
+	rep = Report{Status: "blocked", ManifestVersion: m.Version, ManifestSHA256: plan.ManifestSHA256, BaseCommit: m.BaseCommit, Stages: []Stage{}}
 	defer rep.finish()
 	snapshot, err := fingerprintWorktree(ctx, plan.Root)
 	if err != nil {
 		rep.add("workspace", "integrity", "BLOCKED", "cannot fingerprint Git checkout")
 	}
 	rep.WorktreeSHA256 = snapshot.digest
+	knownDependencies := false
+	knownMigrations := false
 	verifyStable := func() bool {
 		for _, input := range plan.Inputs {
 			if _, err := pinnedFile(input.Path, input.SHA256, 1<<20); err != nil {
@@ -121,11 +124,21 @@ func Run(ctx context.Context, plan Plan) (rep Report) {
 	if snapshot.digest != "" {
 		s := Stage{ID: "supply-chain", Category: "security", Status: "PASS"}
 		inv, e := supplychain.Analyze(ctx, plan.Root)
+		knownDependencies = len(inv.Components) > 0 || len(inv.Lockfiles) > 0
 		if e != nil {
 			s.Status = "BLOCKED"
 			s.Detail = "dependency inventory could not be completed"
 		}
 		for _, p := range snapshot.paths {
+			name := strings.ToLower(filepath.Base(p))
+			if strings.HasPrefix(name, "requirements") && strings.HasSuffix(name, ".txt") || name == "pyproject.toml" || name == "pom.xml" || name == "build.gradle" || name == "build.gradle.kts" || name == "cargo.toml" || name == "composer.json" || name == "gemfile" || name == "pipfile" {
+				knownDependencies = true
+			}
+			for _, part := range strings.Split(strings.ToLower(filepath.ToSlash(p)), "/") {
+				if part == "migrations" || part == "alembic" {
+					knownMigrations = true
+				}
+			}
 			if supplychain.SensitivePath(p) {
 				s.FindingCount++
 				if len(s.Findings) < 30 {
@@ -166,7 +179,21 @@ func Run(ctx context.Context, plan Plan) (rep Report) {
 	if rep.good() {
 		verifyStable()
 	}
-	for _, category := range []string{"security", "quality"} {
+	categories := []string{"security", "quality"}
+	if m.Version == 2 {
+		categories = []string{"security", "dependencies", "quality", "migrations", "business"}
+	}
+	for _, category := range categories {
+		if reason, absent := m.NotApplicable[category]; absent {
+			if category == "dependencies" && knownDependencies {
+				rep.add(category, category, "FAIL", "dependency declarations found; scanner required")
+			} else if category == "migrations" && knownMigrations {
+				rep.add(category, category, "FAIL", "migration paths found; acceptance check required")
+			} else {
+				rep.add(category, category, "NOT_APPLICABLE", safeText(reason))
+			}
+			continue
+		}
 		for _, check := range m.Checks {
 			if check.Category != category {
 				continue
@@ -292,6 +319,10 @@ func runCheck(ctx context.Context, root, temp string, c Check) Stage {
 		s.Detail = "check did not complete successfully: " + string(r.Status)
 	}
 	if r.StdoutPath == "" || r.StderrPath == "" {
+		if s.Status == "PASS" && (c.Category == "security" || c.Category == "dependencies") && c.Adapter != "generic" {
+			s.Status = "BLOCKED"
+			s.Detail = "required scanner JSON missing, invalid or incomplete"
+		}
 		return s
 	}
 	reg := adapters.NewRegistry()
@@ -307,15 +338,18 @@ func runCheck(ctx context.Context, root, temp string, c Check) Stage {
 		s.Detail = "diagnostic parsing failed"
 	}
 	for _, d := range ds {
-		if d.Severity == diagnostics.SeverityError || d.Severity == diagnostics.SeverityCritical || s.Category == "security" {
+		if d.Severity == diagnostics.SeverityError || d.Severity == diagnostics.SeverityCritical || s.Category == "security" || s.Category == "dependencies" {
 			s.FindingCount++
 			if len(s.Findings) < 30 {
 				s.Findings = append(s.Findings, Signal{Code: safeText(d.Code), File: safeFile(root, d.File), Line: d.Line, Severity: string(d.Severity)})
 			}
 		}
 	}
-	if c.Category == "security" && c.Adapter != "generic" && r.Status == domain.CheckPass {
+	if (c.Category == "security" || c.Category == "dependencies") && c.Adapter != "generic" && r.Status == domain.CheckPass {
 		n, e := securityCount(c.Adapter, r.StdoutPath)
+		if e == nil && c.Category == "dependencies" {
+			e = requirePackageEvidence(r.StdoutPath)
+		}
 		if e != nil {
 			s.Status = "BLOCKED"
 			s.Detail = "required scanner JSON missing, invalid or incomplete"
@@ -397,4 +431,47 @@ func securityCount(adapter, path string) (int, error) {
 		return n, nil
 	}
 	return 0, fmt.Errorf("unsupported security provider")
+}
+
+// A clean dependency scan must show actual package evidence, not an empty
+// Results array (for example a scanner with the wrong target or empty scope).
+func requirePackageEvidence(path string) error {
+	f, e := os.Open(path)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, (8<<20)+1))
+	if e != nil || len(b) > 8<<20 {
+		return fmt.Errorf("dependency evidence unavailable")
+	}
+	var report struct {
+		SchemaVersion int
+		Results       []struct {
+			Target, Class, Type string
+			Packages            []struct{ Name, Version string }
+		}
+	}
+	if json.Unmarshal(b, &report) != nil || report.SchemaVersion != 2 {
+		return fmt.Errorf("invalid dependency report")
+	}
+	n := 0
+	for _, result := range report.Results {
+		if result.Class != "lang-pkgs" && result.Class != "os-pkgs" {
+			continue
+		}
+		if result.Target == "" || result.Type == "" {
+			return fmt.Errorf("incomplete dependency target")
+		}
+		for _, pkg := range result.Packages {
+			if pkg.Name == "" || pkg.Version == "" {
+				return fmt.Errorf("incomplete package evidence")
+			}
+			n++
+		}
+	}
+	if n == 0 {
+		return fmt.Errorf("no package evidence from dependency scanner")
+	}
+	return nil
 }

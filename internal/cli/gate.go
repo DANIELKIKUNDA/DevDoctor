@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/apperr"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/gate"
+	"io"
+	"strings"
 )
 
 func (r *Runner) runGate(opts globalOptions, args []string) int {
@@ -31,18 +34,88 @@ func (r *Runner) runGate(opts globalOptions, args []string) int {
 			return ExitInternal
 		}
 	} else {
-		fmt.Fprintf(r.deps.Stdout, "DevDoctor gate: %s\n", rep.Status)
-		for _, s := range rep.Stages {
-			fmt.Fprintf(r.deps.Stdout, "  %s %s (%s) %s\n", s.Status, s.ID, s.Category, s.Detail)
-			for _, f := range s.Findings {
-				fmt.Fprintf(r.deps.Stdout, "    %s %s:%d\n", f.Code, f.File, f.Line)
-			}
-		}
-		if rep.Architecture != nil {
-			for _, a := range rep.Architecture.Actions {
-				fmt.Fprintf(r.deps.Stdout, "  %s %s:%d %s\n", a.Code, a.File, a.Line, a.Correction)
-			}
-		}
+		printFrenchGate(r.deps.Stdout, rep)
 	}
 	return code
+}
+
+func printFrenchGate(w io.Writer, rep gate.Report) {
+	labels := map[string]string{"pass": "AUTORISÉE selon les contrôles configurés", "failed": "BLOQUÉE : anomalie détectée", "blocked": "BLOQUÉE : preuve manquante"}
+	states := map[string]string{"PASS": "Réussi", "FAIL": "Échec", "BLOCKED": "Non validé", "NOT_APPLICABLE": "Non applicable"}
+	cats := map[string]string{"architecture": "Architecture", "security": "Sécurité", "dependencies": "Dépendances", "quality": "Qualité et tests", "migrations": "Migrations", "business": "Scénarios métier", "persistence": "Persistance", "integrity": "Intégrité"}
+	fmt.Fprintf(w, "DevDoctor | Contrôle de livraison\nRÉSULTAT : %s\n", labels[rep.Status])
+	if rep.ManifestVersion == 1 {
+		fmt.Fprintln(w, "Contrat historique : les dépendances, migrations et scénarios métier ne sont pas des étapes obligatoires distinctes.")
+	}
+	for _, s := range rep.Stages {
+		fmt.Fprintf(w, "  %s | %s (%s)", states[s.Status], cats[s.Category], s.ID)
+		if s.FindingCount > 0 {
+			fmt.Fprintf(w, " : %d signalement(s)", s.FindingCount)
+		}
+		if s.Detail != "" {
+			fmt.Fprintf(w, " — %s", frenchGateDetail(s.Detail, s.Status))
+		}
+		fmt.Fprintln(w)
+		for _, f := range s.Findings {
+			fmt.Fprintf(w, "    %s", f.Code)
+			if f.File != "" {
+				fmt.Fprintf(w, " — %q", f.File)
+			}
+			if f.Line > 0 {
+				fmt.Fprintf(w, " (ligne %d)", f.Line)
+			}
+			fmt.Fprintln(w)
+		}
+	}
+	if rep.Architecture != nil {
+		fmt.Fprintf(w, "\nArchitecture : %d fichier(s), %d signalement(s) hérité(s), %d nouvelle(s) violation(s).\n", rep.Architecture.CheckedFiles, rep.Architecture.ExistingCount, rep.Architecture.NewCount)
+		for _, a := range rep.Architecture.Actions {
+			title, advice := architecture.FrenchFinding(a.Code)
+			fmt.Fprintf(w, "  %s — %q (ligne %d)\n    Correction : %s\n", title, a.File, a.Line, advice)
+		}
+	}
+	if rep.Status != "pass" {
+		fmt.Fprintln(w, "Après correction, relancer avec les mêmes règles et la même référence approuvées.")
+	}
+	fmt.Fprintln(w, "Ce résultat couvre uniquement les vérifications configurées ; il ne certifie pas tout le métier ni les conditions de production.")
+}
+
+func frenchGateDetail(s, status string) string {
+	if status == "NOT_APPLICABLE" {
+		return "Justification approuvée : " + s
+	}
+	fixed := map[string]string{
+		"cannot fingerprint Git checkout":                                          "Impossible de vérifier l’état Git.",
+		"trusted gate input changed during validation":                             "Un fichier approuvé a changé pendant le contrôle.",
+		"tracked or nonignored workspace changed during validation":                "Les sources ou l’index Git ont changé pendant le contrôle.",
+		"pinned architecture analysis could not be completed":                      "Analyse d’architecture incomplète.",
+		"workspace unavailable":                                                    "Dossier du projet indisponible.",
+		"dependency inventory could not be completed":                              "Inventaire des dépendances incomplet.",
+		"credential-like files present; use a disposable checkout without secrets": "Fichiers potentiellement sensibles ; utiliser une copie isolée sans secrets.",
+		"cannot create isolated artifact directory":                                "Dossier temporaire indisponible.",
+		"temporary evidence cleanup failed":                                        "Nettoyage des preuves temporaires incomplet.",
+		"earlier required stage not passed":                                        "Étape précédente non validée ; ce contrôle n’a pas été exécuté.",
+		"dependency declarations found; scanner required":                          "Dépendances détectées ; analyse de vulnérabilités requise.",
+		"migration paths found; acceptance check required":                         "Migrations détectées ; test de validation requis.",
+		"disposable PostgreSQL contract":                                           "Test sur une base PostgreSQL temporaire.",
+		"final architecture analysis could not be completed":                       "Analyse finale d’architecture incomplète.",
+		"configured executable unavailable":                                        "Outil configuré introuvable.",
+		"executable must be trusted and outside checkout":                          "Outil approuvé requis hors du projet.",
+		"cannot prepare private check directory":                                   "Préparation du dossier privé impossible.",
+		"check returned nonzero":                                                   "Le test a échoué.",
+		"unknown adapter":                                                          "Adaptateur inconnu.",
+		"diagnostic parsing failed":                                                "Résultat de l’outil illisible.",
+		"required scanner JSON missing, invalid or incomplete":                     "Preuve du scanner manquante, invalide ou incomplète.",
+		"blocking tool findings":                                                   "Anomalies bloquantes signalées par l’outil.",
+	}
+	if translated, ok := fixed[s]; ok {
+		return translated
+	}
+	if strings.HasPrefix(s, "partial declaration inventory:") {
+		return "Inventaire partiel des déclarations, pas une analyse de vulnérabilités."
+	}
+	if strings.HasPrefix(s, "check did not complete successfully:") {
+		return "Le contrôle n’a pas abouti."
+	}
+	return "Consulter le rapport technique pour le détail."
 }

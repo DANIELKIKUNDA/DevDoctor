@@ -1,0 +1,143 @@
+"""Real independent acceptance harnesses; optionally exercise a real Trivy DB."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+
+def sha(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--devdoctor", required=True, type=Path)
+    parser.add_argument("--gitleaks", required=True, type=Path)
+    parser.add_argument("--trivy", type=Path)
+    parser.add_argument("--trivy-cache", type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    args = parser.parse_args()
+    binary, scanner = (x.resolve(strict=True) for x in (args.devdoctor, args.gitleaks))
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    results = []
+    with tempfile.TemporaryDirectory(prefix="devdoctor-v2-") as directory:
+        root = Path(directory) / "candidate"
+        trusted = Path(directory) / "trusted"
+        root.mkdir()
+        trusted.mkdir()
+
+        def put(rel, content):
+            p = root / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content, encoding="utf-8")
+
+        model = "def eligible(name):\n    return bool(name.strip())\n"
+        app = "from src.domain.model import eligible\nimport sys\nprint('accepted' if eligible(sys.argv[1]) else 'refused')\n"
+        migration = "CREATE TABLE students(id INTEGER PRIMARY KEY, name TEXT NOT NULL);\n"
+        put("src/domain/model.py", model)
+        put("src/infra/db.py", "class Repo: pass\n")
+        put("application.py", app)
+        put("migrations/001.sql", migration)
+        put(".gitignore", "__pycache__/\n")
+        put("tests/test_model.py", "import unittest\nfrom src.domain.model import eligible\nclass TestModel(unittest.TestCase):\n def test_name(self):\n  self.assertTrue(eligible('Daniel fictif'))\n")
+        def git(*a):
+            return subprocess.check_output(["git", *a], cwd=root, text=True).strip()
+        git("init", "-q")
+        git("add", ".")
+        git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "baseline")
+        policy = trusted / "policy.yaml"
+        policy.write_text('version: 1\nrequire_coverage: true\npython_roots: ["src"]\ngroups:\n  domain:\n    paths: ["src/domain/**"]\n  infra:\n    paths: ["src/infra/**"]\nrules:\n  domain:\n    deny: ["infra"]\n', encoding="utf-8")
+        cfg = trusted / "gitleaks.toml"
+        cfg.write_text('title = "Synthetic test"\n[extend]\nuseDefault = true\n[[rules]]\nid = "devdoctor-synthetic-marker"\ndescription = "Not a real secret"\nregex = \'\'\'DEVDOCTOR_SYNTHETIC_[0-9a-f]{32}\'\'\'\n', encoding="utf-8")
+        ignore = trusted / "gitleaks.ignore"
+        ignore.touch()
+        business = trusted / "business.py"
+        business.write_text("import subprocess, sys\nfor name, expected in [('Daniel fictif','accepted'),('   ','refused')]:\n output=subprocess.check_output([sys.executable,'-B','application.py',name],text=True).strip()\n assert output==expected\n", encoding="utf-8")
+        migrate = trusted / "migration.py"
+        migrate.write_text("import sqlite3, pathlib\nwith sqlite3.connect(':memory:') as db:\n db.executescript(pathlib.Path('migrations/001.sql').read_text())\n assert db.execute('PRAGMA table_info(students)').fetchall()[1][1:4]==('name','TEXT',1)\n db.execute('INSERT INTO students(name) VALUES (?)', ('Fictif',))\n assert db.execute('SELECT name FROM students').fetchone()==('Fictif',)\n", encoding="utf-8")
+        python = str(Path(sys.executable).resolve())
+        manifest = trusted / "gate.json"
+        m = {"version":2, "base_commit":git("rev-parse","HEAD"), "architecture_policy":policy.name,
+             "architecture_sha256":sha(policy), "trusted_inputs":[{"path":x.name,"sha256":sha(x)} for x in (cfg,ignore,business,migrate)],
+             "not_applicable":{"dependencies":"Fictitious fixture uses Python standard library only."},
+             "persistence_not_applicable":"Fixture has a schema migration, but no persistent application data; not a persistence certification.",
+             "checks":[
+                {"id":"secrets","category":"security","adapter":"gitleaks","argv":[str(scanner),"dir","--config",str(cfg),"--gitleaks-ignore-path",str(ignore),"--ignore-gitleaks-allow","--redact=100","--no-banner","--report-format","json","--report-path","-","--exit-code","0","."],"timeout_seconds":30},
+                {"id":"unit","category":"quality","adapter":"generic","argv":[python,"-B","-m","unittest","discover","-s","tests"],"timeout_seconds":30},
+                {"id":"migration-proof","category":"migrations","adapter":"generic","argv":[python,str(migrate)],"timeout_seconds":30},
+                {"id":"business-proof","category":"business","adapter":"generic","argv":[python,str(business)],"timeout_seconds":30}]}
+        def approve():
+            manifest.write_text(json.dumps(m, indent=2)+"\n", encoding="utf-8")
+            return sha(manifest)
+        pin = approve()
+        def run(label, code, stage, state, digest=None):
+            r = subprocess.run([str(binary),"--project",str(root),"--format","agent-json","gate",str(manifest),digest or pin],capture_output=True)
+            (output/(label+".json")).write_bytes(r.stdout)
+            assert r.returncode == code, (label,r.returncode,r.stdout[:300])
+            data=json.loads(r.stdout)
+            stages={s["id"]:s for s in data.get("result",{}).get("stages",[])}
+            if stage:
+                assert stages[stage]["status"]==state,(label,stages)
+            results.append({"case":label,"exit_code":code,"stage":stage,"status":state})
+            print(label, code, stage, state, flush=True)
+            return stages
+        stages=run("pass",0,"business-proof","PASS")
+        assert stages["dependencies"]["status"]=="NOT_APPLICABLE"
+        assert stages["migration-proof"]["status"]=="PASS"
+        assert stages["persistence"]["status"]=="NOT_APPLICABLE"
+        put("application.py",app.replace("'refused'","'accepted'"))
+        run("business-regression",10,"business-proof","FAIL")
+        put("application.py",app)
+        put("migrations/001.sql","CREATE TABLE students(id INTEGER PRIMARY KEY, name TEXT);\n")
+        stages=run("migration-regression",10,"migration-proof","FAIL")
+        assert stages["business-proof"]["status"]=="BLOCKED"
+        put("migrations/001.sql",migration)
+        put("probe.txt","DEVDOCTOR_SYNTHETIC_"+"a"*32+"\n")
+        stages=run("secret",10,"secrets","FAIL")
+        assert stages["secrets"]["exit_code"]==0
+        (root/"probe.txt").unlink()
+        put("requirements.txt","urllib3==1.24.1\n")
+        run("dependency-omission",10,"dependencies","FAIL")
+        (root/"requirements.txt").unlink()
+        business.write_text("pass\n",encoding="utf-8")
+        run("altered-acceptance",3,None,None)
+        business.write_text("import subprocess, sys\nfor name, expected in [('Daniel fictif','accepted'),('   ','refused')]:\n output=subprocess.check_output([sys.executable,'-B','application.py',name],text=True).strip()\n assert output==expected\n",encoding="utf-8")
+        run("restored",0,"business-proof","PASS")
+        french=subprocess.check_output([str(binary),"--project",str(root),"gate",str(manifest),pin], text=True)
+        assert "RÉSULTAT : AUTORISÉE" in french and "Scénarios métier" in french and "Non applicable" in french
+        (output/"rapport-fr.txt").write_text(french, encoding="utf-8")
+        if args.trivy:
+            assert args.trivy_cache
+            trivy=str(args.trivy.resolve(strict=True))
+            cache=str(args.trivy_cache.resolve(strict=True))
+            # This explicitly approved separate test fixture has dependencies.
+            del m["not_applicable"]["dependencies"]
+            emptyignore=trusted/"trivy.ignore";emptyignore.touch()
+            trivyconfig=trusted/"trivy.yaml";trivyconfig.write_text("{}\n",encoding="utf-8")
+            m["trusted_inputs"].extend({"path":x.name,"sha256":sha(x)} for x in (emptyignore,trivyconfig))
+            m["checks"].append({"id":"vulnerabilities","category":"dependencies","adapter":"trivy","argv":[trivy,"fs","--scanners","vuln","--format","json","--list-all-pkgs","--cache-dir",cache,"--skip-db-update","--offline-scan","--ignorefile",str(emptyignore),"--config",str(trivyconfig),"--exit-code","0","."],"timeout_seconds":90})
+            pin=approve()
+            put("requirements.txt","urllib3==1.24.1\n")
+            put(".trivyignore","CVE-2019-11324\n")
+            stages=run("real-vulnerability",10,"vulnerabilities","FAIL")
+            (root/".trivyignore").unlink()
+            assert stages["vulnerabilities"]["exit_code"]==0
+            assert "CVE-2019-11324" in {f["code"] for f in stages["vulnerabilities"]["findings"]}
+            # is-number 7.0.0 is a minimal npm dependency fixture; the result
+            # depends on the vulnerability DB used on the date of testing.
+            (root/"requirements.txt").unlink()
+            put("package.json",'{"name":"sample","version":"1.0.0","dependencies":{"is-number":"7.0.0"}}\n')
+            put("package-lock.json",'{"name":"sample","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"sample","version":"1.0.0","dependencies":{"is-number":"7.0.0"}},"node_modules/is-number":{"version":"7.0.0","resolved":"https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz"}}}\n')
+            run("real-dependency-clean",0,"vulnerabilities","PASS")
+            (root/"package.json").unlink()
+            (root/"package-lock.json").unlink()
+        assert not git("status","--short")
+    (output/"metrics.json").write_text(json.dumps({"gitleaks":subprocess.check_output([str(scanner),"version"],text=True).strip(),"trivy_real":bool(args.trivy),"cases":results},indent=2)+"\n",encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()

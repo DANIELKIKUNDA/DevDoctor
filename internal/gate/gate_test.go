@@ -170,3 +170,168 @@ func TestGateFinalArchitectureChecksIgnoredOutput(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 }
+
+// This helper emits a synthetic protocol fixture; it is not a real scanner.
+func TestGateScannerProtocolHelper(t *testing.T) {
+	if !contains(os.Args, "devdoctor-test-scanner") {
+		return
+	}
+	fmt.Print("[]")
+	os.Exit(0)
+}
+
+func TestV2IndependentAcceptance(t *testing.T) {
+	root, path, _ := fixture(t)
+	original, e := os.ReadFile(path)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var m Manifest
+	if e = json.Unmarshal(original, &m); e != nil {
+		t.Fatal(e)
+	}
+	m.Version = 2
+	m.NotApplicable = map[string]string{"dependencies": "fixture has no external packages"}
+	python, e := exec.LookPath("python")
+	if e != nil {
+		python, e = exec.LookPath("python3")
+	}
+	if e != nil {
+		t.Fatal("Python 3 required for independent acceptance fixture")
+	}
+	python, e = realAbs(python)
+	if e != nil {
+		t.Fatal(e)
+	}
+	exe, e := os.Executable()
+	if e != nil {
+		t.Fatal(e)
+	}
+	m.Checks[0].Adapter = "gitleaks"
+	m.Checks[0].Argv = []string{exe, "-test.run=^TestGateScannerProtocolHelper$", "--", "devdoctor-test-scanner"}
+	business := "import subprocess, sys\nout = subprocess.check_output([sys.executable, '-I', '-B', 'app.py'], text=True).strip()\nassert out == 'accepted'\n"
+	migration := "import sqlite3, pathlib\nwith sqlite3.connect(':memory:') as conn:\n conn.executescript(pathlib.Path('migrations/001.sql').read_text())\n assert conn.execute('select name from sqlite_master where name = ?', ('students',)).fetchone() == ('students',)\n"
+	trusted, e := realAbs(filepath.Dir(path))
+	if e != nil {
+		t.Fatal(e)
+	}
+	write(t, filepath.Join(trusted, "scanner.ignore"), "")
+	m.TrustedInputs = append(m.TrustedInputs, PinnedInput{Path: "scanner.ignore", SHA256: digest(nil)})
+	m.Checks[0].Argv = append(m.Checks[0].Argv, "--config", filepath.Join(trusted, "scanner.conf"), "--gitleaks-ignore-path", filepath.Join(trusted, "scanner.ignore"))
+	for _, tc := range []struct{ category, file, content string }{{"business", "business.py", business}, {"migrations", "migration.py", migration}} {
+		script := filepath.Join(trusted, tc.file)
+		write(t, script, tc.content)
+		m.TrustedInputs = append(m.TrustedInputs, PinnedInput{Path: tc.file, SHA256: digest([]byte(tc.content))})
+		m.Checks = append(m.Checks, Check{ID: tc.category + "-proof", Category: tc.category, Adapter: "generic", Argv: []string{python, script}, TimeoutSeconds: 20})
+	}
+	write(t, filepath.Join(root, "app.py"), "print('accepted')\n")
+	write(t, filepath.Join(root, "migrations/001.sql"), "CREATE TABLE students(id INTEGER PRIMARY KEY);\n")
+	save := func(m Manifest) string {
+		b, e := json.Marshal(m)
+		if e != nil {
+			t.Fatal(e)
+		}
+		write(t, path, string(b))
+		return digest(b)
+	}
+	run := func() Report {
+		t.Helper()
+		plan, e := Load(root, path, save(m))
+		if e != nil {
+			t.Fatal(e)
+		}
+		return Run(context.Background(), plan)
+	}
+	r := run()
+	if r.Status != "pass" || r.ManifestVersion != 2 || status(r, "dependencies") != "NOT_APPLICABLE" || status(r, "business-proof") != "PASS" || status(r, "migrations-proof") != "PASS" {
+		t.Fatalf("valid evidence: %+v", r)
+	}
+	write(t, filepath.Join(root, "app.py"), "print('declined')\n")
+	r = run()
+	if r.Status != "failed" || status(r, "business-proof") != "FAIL" || status(r, "architecture-final") != "BLOCKED" {
+		t.Fatalf("business regression: %+v", r)
+	}
+	write(t, filepath.Join(root, "app.py"), "print('accepted')\n")
+	write(t, filepath.Join(root, "migrations/001.sql"), "CREATE TABLE wrong(id INTEGER PRIMARY KEY);\n")
+	r = run()
+	if r.Status != "failed" || status(r, "migrations-proof") != "FAIL" || status(r, "business-proof") != "BLOCKED" {
+		t.Fatalf("migration regression: %+v", r)
+	}
+	write(t, filepath.Join(root, "migrations/001.sql"), "CREATE TABLE students(id INTEGER PRIMARY KEY);\n")
+	write(t, filepath.Join(root, "package.json"), `{"dependencies":{"example":"1.0.0"}}`)
+	r = run()
+	if r.Status != "failed" || status(r, "dependencies") != "FAIL" || status(r, "unit") != "BLOCKED" {
+		t.Fatalf("dependency omission: %+v", r)
+	}
+	if e = os.Remove(filepath.Join(root, "package.json")); e != nil {
+		t.Fatal(e)
+	}
+	last := m.Checks[len(m.Checks)-1]
+	m.Checks = m.Checks[:len(m.Checks)-1]
+	m.NotApplicable["migrations"] = "claimed absent"
+	r = run()
+	if r.Status != "failed" || status(r, "migrations") != "FAIL" {
+		t.Fatalf("migration omission: %+v", r)
+	}
+	delete(m.NotApplicable, "migrations")
+	m.Checks = append(m.Checks, last)
+	m.TrustedInputs = m.TrustedInputs[:len(m.TrustedInputs)-1]
+	if _, e = Load(root, path, save(m)); e == nil {
+		t.Fatal("unpinned migration script accepted")
+	}
+	m.TrustedInputs = append(m.TrustedInputs, PinnedInput{Path: "migration.py", SHA256: digest([]byte(migration))})
+	m.Checks[len(m.Checks)-1].Argv[1] = filepath.Join(root, "migrations/001.sql")
+	if _, e = Load(root, path, save(m)); e == nil {
+		t.Fatal("candidate script accepted")
+	}
+	m.Checks[len(m.Checks)-1].Argv[1] = filepath.Join(trusted, "migration.py")
+	m.Checks[0].Adapter = "generic"
+	if _, e = Load(root, path, save(m)); e == nil {
+		t.Fatal("generic security accepted in v2")
+	}
+	m.Checks[0].Adapter = "gitleaks"
+	delete(m.NotApplicable, "dependencies")
+	m.Checks = append(m.Checks, Check{ID: "vulns", Category: "dependencies", Adapter: "trivy", Argv: []string{"trivy", "fs", "--scanners", "vuln", "--format", "json", "--list-all-pkgs", "."}, TimeoutSeconds: 10})
+	if _, e = Load(root, path, save(m)); e == nil {
+		t.Fatal("candidate-default scanner configuration accepted")
+	}
+	m.Checks[len(m.Checks)-1].Argv = []string{"trivy", "fs", "--scanners", "vuln", "--format", "json", "--list-all-pkgs", "--config", filepath.Join(trusted, "scanner.conf"), "--ignorefile", filepath.Join(trusted, "scanner.ignore"), "."}
+	if _, e = Load(root, path, save(m)); e != nil {
+		t.Fatalf("pinned dependency configuration refused: %v", e)
+	}
+}
+
+func TestV2DependencyEvidence(t *testing.T) {
+	args := []string{"trivy", "fs", "--scanners", "vuln", "--format", "json", "--list-all-pkgs", "."}
+	if !vulnerabilityArgs(args) {
+		t.Fatal("valid approved argument rejected")
+	}
+	for _, bad := range [][]string{
+		{"trivy", "fs", "--scanners", "secret", "--format", "json", "--list-all-pkgs", "."},
+		{"trivy", "fs", "--scanners", "vuln", "--format", "json", "--list-all-pkgs=false", "."},
+		{"trivy", "fs", "--scanners", "vuln", "--format", "json", "--list-all-pkgs", "--scanners=secret", "."},
+		{"trivy", "fs", "--scanners", "vuln", "--format", "json", "--list-all-pkgs", "other"},
+		{"trivy", "fs", "--scanners", "vuln", "--format", "json", "."},
+	} {
+		if vulnerabilityArgs(bad) {
+			t.Fatalf("accepted %v", bad)
+		}
+	}
+	for _, tc := range []struct {
+		json  string
+		valid bool
+	}{
+		{`{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Packages":[{"Name":"example","Version":"1.0.0"}]}]}`, true},
+		{`{"SchemaVersion":2,"Results":[]}`, false},
+		{`{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm"}]}`, false},
+		{`{"SchemaVersion":2,"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Packages":[{"Name":"example"}]}]}`, false},
+		{`{"SchemaVersion":2,"Results":[{"Target":"config","Class":"config","Type":"npm","Packages":[{"Name":"example","Version":"1.0.0"}]}]}`, false},
+		{`{"Results":[{"Target":"package-lock.json","Class":"lang-pkgs","Type":"npm","Packages":[{"Name":"example","Version":"1.0.0"}]}]}`, false},
+	} {
+		path := filepath.Join(t.TempDir(), "report.json")
+		write(t, path, tc.json)
+		if (requirePackageEvidence(path) == nil) != tc.valid {
+			t.Fatalf("incorrect evidence classification: %s", tc.json)
+		}
+	}
+}

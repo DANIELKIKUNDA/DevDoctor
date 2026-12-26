@@ -117,3 +117,42 @@ Banc Linux : 310 tests Go sans échec/skip (TypeScript fourni), vet Linux
 et Windows, compilation Windows amd64, 8 tests de l'extension avec le
 binaire réel, régression réelle de l'interface Chromium 140. La commande
 imprimée de réouverture a été réutilisée textuellement pendant le test PTY.
+
+## Lot 5 — contrôle de livraison V2
+
+Contrat version 2 rétrocompatible avec le manifeste historique : contrôles
+de sécurité JSON natif, vulnérabilités des dépendances avec Trivy, qualité,
+migrations et scénario métier, persistance et architecture finale. Les
+vérifications de migrations et métier requièrent un script indépendant,
+hors du checkout, dont le chemin canonique et l'empreinte sont approuvés.
+La configuration et les exclusions du scanner Trivy et de Gitleaks sont
+également épinglées hors du candidat. En V2, une déclaration N/A couvrant
+des dépendances ou migrations reconnues échoue ; sinon elle est affichée
+distinctement et ne compte jamais comme test réussi. Les preuves Trivy
+doivent contenir des paquets effectifs, même en l'absence de vulnérabilités.
+Le rapport destiné à Daniel est en français ; le contrat JSON agent
+reste version 1 avec le numéro de manifeste en supplément.
+
+Banc réel Linux (`scripts/validate-gate-v2.py`) : Gitleaks 8.24.3,
+Trivy 0.77.0, base de vulnérabilités actualisée le 26 décembre 2026 à
+07:15 UTC ; archives des scanners vérifiées par SHA-256 officiel.
+Neuf scénarios : succès, régression métier malgré tests unitaires sains,
+migration invalide, marqueur secret fictif, dépendance cachée par N/A,
+script d'acceptation modifié, retour à la conformité, dépendance vulnérable
+(13 signaux avec cette base, sortie scanner 0), puis dépendance saine
+réellement inventoriée. Une exclusion placée dans le dépôt candidat
+n'a pas supprimé le CVE de la liste configurée par le responsable.
+Rapport humain en français et code de sortie vérifiés. Voir
+`scripts/pilots/gate_v2_metrics.json`. Les assertions métier invoquent
+une vraie application Python, celles de migration exécutent SQLite sur
+une base éphémère ; cela ne constitue pas encore un test de persistance
+SQLite après fermeture. Noeud suivant : durabilité SQLite indépendante.
+L'inventaire reste partiel et un propriétaire doit définir le périmètre
+et les cas attendus, ainsi que protéger les outils et preuves contre les
+changements. Aucun code des logiciels réels ni données réelles utilisés.
+
+313 tests Go sans échec/skip, vet Linux et Windows, compilation Windows
+amd64 et 8 tests VS Code avec le binaire réel. Le contrôle complet peut
+mobiliser des dépendances externes plus lourdes (la base Trivy téléchargée
+pour ce banc représente environ 149 MiB compressés et 1,9 Gio sur disque), mais le Studio et
+les contrôles rapides ne les installent ni ne les lancent automatiquement.

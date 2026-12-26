@@ -132,3 +132,75 @@ cover missing check tools, referenced pin mutation, index/worktree mutation,
 and newly generated ignored architecture source. All data is fictitious
 and all PostgreSQL clusters are disposed. See
 `scripts/pilots/unified_gate_metrics.json`.
+
+## Contrat de livraison V2 (DevDoctor V1)
+
+Le manifeste historique `version: 1` reste compatible. La version 2 exige
+des étapes distinctes, dans l’ordre : sécurité, dépendances, qualité,
+migrations, scénarios métier et persistance, entre les contrôles Git et
+d’architecture initiaux et finaux. Le rapport français est affiché par
+défaut ; `--format agent-json` conserve le schéma machine 1 et ajoute
+`manifest_version`. Un contrôle bloqué n’est pas un contrôle réussi.
+
+Pour passer à la version 2, conserver le manifeste, les références et les
+contrôles approuvés, puis effectuer ces changements sous la responsabilité
+du propriétaire :
+
+- Sécurité : au moins un scanner reconnu (Gitleaks, Semgrep ou Trivy)
+  produisant son JSON natif, pas un simple test de code retour. Avec Gitleaks,
+  `--config` et `--gitleaks-ignore-path` doivent référencer des fichiers
+  canoniques externes épinglés dans `trusted_inputs`.
+- Dépendances : `category: "dependencies"`, `adapter: "trivy"`, avec
+  les arguments `fs --scanners vuln --format json --list-all-pkgs`, la
+  cible `.`, une configuration et une liste d’exclusions externes épinglées
+  (`--config /trusted/trivy.yaml --ignorefile /trusted/trivy.ignore`).
+  Le JSON v2 doit présenter au moins un paquet réellement inventorié
+  dans un résultat de type paquet. Un résultat vide ne prouve pas que le
+  projet est sûr. La base de vulnérabilités doit être préparée et maintenue
+  à jour indépendamment, conformément à la politique de l'équipe.
+- Qualité : tests, compilateurs et analyseurs adaptés au projet.
+- Migrations et métier : `category: "migrations"` ou `"business"`,
+  `adapter: "generic"`. Le premier argument de l'exécutable externe doit
+  être le chemin absolu et canonique du script de validation indépendant,
+  dont le SHA-256 est épinglé dans `trusted_inputs`. Exemple :
+
+  ```json
+  {"id":"inscription","category":"business","adapter":"generic",
+   "argv":["/trusted/bin/python","/trusted/inscription_acceptance.py"],
+   "timeout_seconds":120}
+  ```
+
+  Le script approuvé par le responsable lance l'application sur une copie
+  isolée et contrôle les résultats attendus. Il ne doit pas exécuter
+  des données ou des scripts arbitraires non approuvés ni se contenter de
+  vérifier un test généré par le candidat. Il doit échouer si la règle
+  attendue n'est plus vraie. Le SHA-256 prouve l'intégrité du script, pas
+  la qualité de ses assertions : la revue humaine et un environnement
+  isolé restent nécessaires. Les commandes s'exécutent localement avec
+  les droits du processus, pas dans un bac à sable de sécurité.
+- Une absence légitime de dépendances ou de migrations peut être documentée
+  avec `"not_applicable":{"dependencies":"raison","migrations":"raison"}`.
+  Ce choix est incompatible avec un contrôle de la même catégorie. Si
+  l'inventaire partiel ou les chemins reconnus contredisent ce choix, le
+  contrôle échoue. Un projet atypique exige toujours une revue du
+  périmètre : l'inventaire ne couvre pas tous les formats. Sécurité,
+  qualité et scénario métier ne peuvent pas être omis.
+- La persistance PostgreSQL reste distincte : déclarer un scénario métier
+  ou tester une migration en mémoire ne prouve pas la durabilité d'une
+  écriture. Une justification N/A ne devient jamais un résultat réussi.
+
+Par exemple, reproduire le banc indépendant avec Gitleaks 8.24.3 et
+Trivy 0.77.0, après téléchargement et vérification des archives officielles
+et préparation de la base Trivy dans un cache externe :
+
+```sh
+python scripts/validate-gate-v2.py --devdoctor /path/to/devdoctor \
+  --gitleaks /trusted/bin/gitleaks --trivy /trusted/bin/trivy \
+  --trivy-cache /trusted/trivy-cache --output /path/to/new-evidence-dir
+```
+
+La fixture peut être exécutée sans Trivy pour tester le cas sans
+dépendances, mais cette variante ne teste pas le scanner de vulnérabilités.
+Le profil du scanner, ses exclusions et la couverture des fichiers doivent
+être examinés par le responsable et adaptés à chaque dépôt. Voir la
+[documentation des paramètres Trivy](https://www.trivy.dev/docs/latest/guide/references/configuration/cli/trivy_filesystem/).
