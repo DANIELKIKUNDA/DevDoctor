@@ -54,10 +54,25 @@ $dd = "$env:LOCALAPPDATA\VolcanoTech\DevDoctor\devdoctor.exe"
 Ouvrez l’adresse locale affichée. Onglet Architecture : choisissez les
 couches et contrôles, générez le YAML et relisez-le. Onglet Qualité et tests :
 sélectionnez les contrôles détectés ; pour 8 Go, choisissez un seul contrôle
-à la fois. Les fichiers proposés sont distincts. Aucun contrôle n’est
-exécuté et aucun fichier du projet n’est modifié par le Studio. Ne remplacez
+à la fois. Les fichiers proposés sont distincts. Aucun test ni script du projet n’est
+exécuté par le Studio, qui peut contrôler l’architecture en lecture seule
+avec des règles approuvées. Aucun fichier du projet n’est modifié. Ne remplacez
 pas une configuration déjà approuvée sans revue. Consultez
 [STUDIO.md](STUDIO.md) pour les étapes d'approbation et la configuration locale.
+Après avoir exporté et relu les règles, placez le YAML dans un dossier privé
+extérieur au projet. Arrêtez le Studio (Ctrl+C) et lancez :
+
+```powershell
+& $dd studio-setup
+```
+
+L'assistant vous guide pour choisir les projets, les règles et le commit
+Git que vous avez réellement approuvé. Tapez `APPROUVER` seulement après
+lecture du récapitulatif. Conservez la commande `studio-open` imprimée :
+elle rouvre ensuite tous les projets avec leurs règles, sans reconfigurer.
+Claude et Codex peuvent utiliser la commande `architecture review-approved`
+imprimée pour recevoir exactement les mêmes résultats en JSON.
+
 L’extension VS Code est facultative ; voir [EXTENSION_VSCODE.md](EXTENSION_VSCODE.md).
 
 ## 4. Développer sans ralentir chaque frappe

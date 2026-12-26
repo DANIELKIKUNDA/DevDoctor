@@ -130,30 +130,9 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 			return d, deltaStage("provider", "ARCH_TYPESCRIPT_PROVIDER", "Configure a trusted TypeScript provider outside the project.", err)
 		}
 	}
-	top, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel")
+	head, err := validateReference(ctx, root, base)
 	if err != nil {
-		return d, deltaStage("git", "ARCH_GIT_ROOT_UNAVAILABLE", "Git could not resolve the worktree root.", err)
-	}
-	top, err = filepath.EvalSymlinks(strings.TrimSpace(top))
-	if err != nil {
-		return d, deltaStage("git", "ARCH_GIT_ROOT_UNAVAILABLE", "Git worktree root is unavailable.", err)
-	}
-	rootInfo, rootErr := os.Stat(root)
-	topInfo, topErr := os.Stat(top)
-	if rootErr != nil || topErr != nil || !os.SameFile(rootInfo, topInfo) {
-		return d, deltaStage("git", "ARCH_PROJECT_NOT_GIT_ROOT", "The project must be the Git worktree root.", nil)
-	}
-	head, err := gitOutput(ctx, root, "rev-parse", "HEAD")
-	if err != nil {
-		return d, deltaStage("git", "ARCH_HEAD_UNAVAILABLE", "Git HEAD is unavailable.", err)
-	}
-	head = strings.TrimSpace(head)
-	kind, err := gitOutput(ctx, root, "cat-file", "-t", base)
-	if err != nil || strings.TrimSpace(kind) != "commit" {
-		return d, deltaStage("git", "ARCH_BASE_UNAVAILABLE", "The approved base commit is unavailable in this repository.", nil)
-	}
-	if _, err = gitOutput(ctx, root, "merge-base", "--is-ancestor", base, head); err != nil {
-		return d, deltaStage("git", "ARCH_BASE_NOT_ANCESTOR", "The approved base must be an ancestor of HEAD; fetch history if shallow.", nil)
+		return d, err
 	}
 	tmp, err := os.MkdirTemp("", "devdoctor-architecture-base-")
 	if err != nil {
@@ -194,6 +173,45 @@ func PinnedDelta(ctx context.Context, root, base string, policyData []byte, expe
 	d.CurrentTree = "working-tree"
 	d.Base, d.Head, d.PolicySHA256 = base, head, digest
 	return d, nil
+}
+
+// ValidateReference confirms an explicitly supplied commit is an ancestor
+// in this exact Git worktree. It never chooses a baseline or runs project code.
+func ValidateReference(ctx context.Context, root, base string) error {
+	_, err := validateReference(ctx, root, base)
+	return err
+}
+
+func validateReference(ctx context.Context, root, base string) (string, error) {
+	if !fullHash.MatchString(base) {
+		return "", deltaStage("input", "ARCH_BASE_INVALID", "Provide a full lowercase Git commit hash.", nil)
+	}
+	top, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", deltaStage("git", "ARCH_GIT_ROOT_UNAVAILABLE", "Git could not resolve the worktree root.", err)
+	}
+	top, err = filepath.EvalSymlinks(strings.TrimSpace(top))
+	if err != nil {
+		return "", deltaStage("git", "ARCH_GIT_ROOT_UNAVAILABLE", "Git worktree root is unavailable.", err)
+	}
+	rootInfo, rootErr := os.Stat(root)
+	topInfo, topErr := os.Stat(top)
+	if rootErr != nil || topErr != nil || !os.SameFile(rootInfo, topInfo) {
+		return "", deltaStage("git", "ARCH_PROJECT_NOT_GIT_ROOT", "The project must be the Git worktree root.", nil)
+	}
+	head, err := gitOutput(ctx, root, "rev-parse", "HEAD")
+	if err != nil {
+		return "", deltaStage("git", "ARCH_HEAD_UNAVAILABLE", "Git HEAD is unavailable.", err)
+	}
+	head = strings.TrimSpace(head)
+	kind, err := gitOutput(ctx, root, "cat-file", "-t", base)
+	if err != nil || strings.TrimSpace(kind) != "commit" {
+		return "", deltaStage("git", "ARCH_BASE_UNAVAILABLE", "The approved base commit is unavailable in this repository.", nil)
+	}
+	if _, err = gitOutput(ctx, root, "merge-base", "--is-ancestor", base, head); err != nil {
+		return "", deltaStage("git", "ARCH_BASE_NOT_ANCESTOR", "The approved base must be an ancestor of HEAD; fetch history if shallow.", nil)
+	}
+	return head, nil
 }
 
 func gitCommand(ctx context.Context, root string, args ...string) *exec.Cmd {

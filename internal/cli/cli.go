@@ -37,19 +37,21 @@ import (
 type Dependencies struct {
 	Context context.Context
 	FS      ports.FileSystem
+	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
 }
 
 type globalOptions struct {
-	Project    string
-	Profile    string
-	Base       string
-	Scope      string
-	Format     string
-	ReportKind string
-	Verbose    bool
-	Help       bool
+	Project         string
+	ProjectExplicit bool
+	Profile         string
+	Base            string
+	Scope           string
+	Format          string
+	ReportKind      string
+	Verbose         bool
+	Help            bool
 }
 
 type Runner struct {
@@ -170,6 +172,10 @@ func (r *Runner) Run(args []string) int {
 		return r.runPreflight(opts)
 	case "gate":
 		return r.runGate(opts, commandArgs[1:])
+	case "studio-setup":
+		return r.runStudioSetup(opts, commandArgs[1:])
+	case "studio-open":
+		return r.runStudioOpen(opts, commandArgs[1:])
 	case "studio":
 		return r.runStudio(opts, commandArgs[1:])
 	case "architecture":
@@ -963,6 +969,7 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 			continue
 		}
 		if strings.HasPrefix(arg, "--project=") {
+			opts.ProjectExplicit = true
 			opts.Project = strings.TrimPrefix(arg, "--project=")
 			continue
 		}
@@ -971,6 +978,7 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 				return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--project requires a path")
 			}
 			i++
+			opts.ProjectExplicit = true
 			opts.Project = args[i]
 			continue
 		}

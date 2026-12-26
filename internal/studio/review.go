@@ -1,6 +1,7 @@
 package studio
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -95,13 +96,28 @@ func (c *projectCatalog) loadApprovals(manifest string) error {
 	if err != nil {
 		return err
 	}
-	var entries []approval
-	dec := json.NewDecoder(strings.NewReader(string(data)))
-	dec.DisallowUnknownFields()
-	if err = dec.Decode(&entries); err != nil {
+	entries, err := decodeApprovals(data)
+	if err != nil {
 		return err
 	}
-	if dec.Decode(new(any)) != io.EOF || len(entries) == 0 || len(entries) > len(c.roots) {
+	return c.applyApprovals(entries)
+}
+
+func decodeApprovals(data []byte) ([]approval, error) {
+	var entries []approval
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&entries); err != nil {
+		return nil, err
+	}
+	if dec.Decode(new(any)) != io.EOF || len(entries) == 0 || len(entries) > maxStudioProjects {
+		return nil, fmt.Errorf("invalid approval list")
+	}
+	return entries, nil
+}
+
+func (c *projectCatalog) applyApprovals(entries []approval) error {
+	if len(entries) > len(c.roots) {
 		return fmt.Errorf("invalid approval list")
 	}
 	pins := make(map[int]approval)

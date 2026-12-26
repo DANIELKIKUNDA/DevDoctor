@@ -44,6 +44,8 @@ Commands:
   architecture repair Generate a compact correction brief from a fresh pinned delta
   architecture review French human summary or identical agent JSON; uses approved pins
   studio            Local visual assistant for architecture policy proposals
+  studio-setup      Guided approval of external architecture rules
+  studio-open       Open saved approved project list with SHA-256
   inspect           Inventory the repository; 'inspect database' inspects PostgreSQL
   certify           Evaluate claims against fresh evidence
   report [run-id]   Render the versioned agent JSON or human Markdown report

@@ -11,14 +11,18 @@ projet. Les limites et les décisions métier restent humaines.
    conserve le YAML, son empreinte, le binaire et les paramètres de contrôle
    hors des modifications libres de l'agent. L'extension VS Code est
    facultative.
-2. Pour les premiers travaux, l'agent reçoit le chemin du projet et les trois
-   valeurs approuvées décrites dans [ARCHITECTURE_DELTA.md](ARCHITECTURE_DELTA.md).
-   Il lance DevDoctor avec la commande suivante après chaque lot cohérent
-   de modifications, pas après chaque frappe ou fichier :
+2. Le responsable peut utiliser `studio-setup` (voir [STUDIO.md](STUDIO.md))
+   pour préparer le fichier d’approbation, puis transmettre à l'agent la
+   commande imprimée. Après chaque lot cohérent de modifications, pas après
+   chaque frappe ou fichier :
 
    ```powershell
-   & $dd --project $project --format agent-json architecture review
+   & $dd --project $project --format agent-json architecture review-approved $manifest $approvedManifestSha
    ```
+
+   Variante pour une configuration existante : les trois variables
+   approuvées décrites dans [ARCHITECTURE_DELTA.md](ARCHITECTURE_DELTA.md)
+   restent compatibles avec `architecture review`.
 
    Le rapport destiné à l'agent garde les violations nouvelles, les lignes,
    les conseils et les compteurs ; il ne recopiera pas tous les signalements

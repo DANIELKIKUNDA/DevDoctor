@@ -84,3 +84,36 @@ Banc Linux : 309 tests Go, zéro échec/skip ; vet Linux/Windows et
 compilation Windows amd64 ; 8 tests extension VS Code avec le binaire réel.
 Contrôle visuel du rapport dans Chromium 140 et régression de la navigation,
 des exports, de la largeur mobile et des deux projets.
+
+## Lot 4 — assistant d'approbation et ouverture simple
+
+Un assistant interactif français `studio-setup` évite la composition
+manuelle du JSON. Il choisit explicitement jusqu'à 12 projets, prend le
+YAML relu hors de chaque projet et un commit complet donné par le
+responsable, vérifie sa présence et son ascendance avec Git (aucun choix
+automatique de HEAD), valide la politique et calcule le SHA-256. Récapitulatif
+avant consentement écrit `APPROUVER`, relecture et comparaison des empreintes
+après consentement, création exclusive du manifeste hors des projets ;
+aucun écrasement. Le fichier n'est pas créé si l'utilisateur refuse.
+L'empreinte du manifeste est imprimée avec la commande `studio-open`
+réutilisable. Le fichier ou les règles altérés sont refusés. Les dossiers
+et règles ne sont pas proposés par le navigateur. Le contrôle
+`architecture review-approved` réutilise exactement les mêmes pins
+et le JSON agent existant. Le propriétaire garde la maîtrise de ces fichiers
+et du choix de la référence. Aucun script de projet n'est exécuté.
+
+Validation Linux sur terminal PTY réel via `scripts/test-studio-setup.py` :
+deux projets Git avec espaces dans leurs chemins, annulation puis consentement,
+fichier privé, ouverture réelle du serveur local, contrôle 0→10→0,
+isolation du deuxième projet, égalité JSON entre agent et CLI explicite,
+refus d'un manifeste altéré. Entrée redirigée refusée. Les projets Git
+restent propres. Tests Go également pour approbation manquante, commit
+non complet et inexistant, fichiers internes, changement de politique
+pendant la confirmation, refus d'écrasement, mauvais hash et projet
+non approuvé. Cette preuve n'est pas encore une utilisation sur Windows
+natif de Daniel.
+
+Banc Linux : 310 tests Go sans échec/skip (TypeScript fourni), vet Linux
+et Windows, compilation Windows amd64, 8 tests de l'extension avec le
+binaire réel, régression réelle de l'interface Chromium 140. La commande
+imprimée de réouverture a été réutilisée textuellement pendant le test PTY.

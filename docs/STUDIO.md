@@ -229,3 +229,50 @@ nécessitent un nouveau contrôle. 40 premières corrections visibles,
 8 derniers résultats par projet en mémoire pendant la session.
 Les autres contrôles (tests, sécurité, persistance) utilisent toujours
 le gate indépendant ; le navigateur ne les exécute pas.
+
+## Assistant de confiance simplifié (recommandé)
+
+Ne rédigez pas le JSON à la main. Une fois les propositions YAML préparées
+et relues, mettez-les dans un dossier privé **hors de tous les projets**.
+Le responsable doit connaître le commit Git complet qu'il a réellement
+examiné et approuvé. Ouvrez PowerShell dans le dossier DevDoctor :
+
+```powershell
+.\devdoctor.exe studio-setup
+```
+
+1. Indiquez le chemin complet de chaque projet (jusqu'à 12), puis laissez
+   une ligne vide pour terminer la liste.
+2. Pour chaque projet, indiquez le fichier YAML approuvé et le commit complet.
+   L'assistant vérifie la politique, le SHA-256 et l'existence du commit dans
+   l'historique Git de ce projet. Il n'invente jamais la référence.
+3. Indiquez le chemin d'un **nouveau** fichier `approvals.json` dans votre
+   dossier privé existant. Relisez le récapitulatif, puis tapez `APPROUVER`.
+   Refuser ou fermer le terminal avant ce mot n'écrit rien.
+4. Copiez la commande `studio-open` affichée (chemin + empreinte).
+   Elle ouvre vos projets déjà configurés lors des prochaines sessions.
+   Dans PowerShell, la flèche ↑ permet de la retrouver sans tout ressaisir.
+   Ouvrez l'adresse locale affichée dans votre navigateur.
+
+Sur Linux, utilisez `./devdoctor studio-setup`. Le même assistant est
+disponible uniquement dans un terminal interactif, pas par une entrée
+redirigée. L'approbation reste une décision humaine, pas une preuve que
+le commit choisi est exempt de défauts. Aucun fichier existant n'est
+écrasé. Un fichier d'approbation modifié, ou une politique différente, est
+refusé au lancement. Conservez son empreinte hors des dépôts (sur Windows
+choisissez un dossier utilisateur privé ; les ACL du dossier s'appliquent).
+Toute nouvelle approbation donne un nouveau fichier et une nouvelle
+empreinte plutôt que d'écraser l'ancienne.
+
+Pour Claude, Codex ou un autre agent, la commande proposée lors de
+l'enregistrement est :
+
+```powershell
+.\devdoctor.exe --project "C:\projets\copie-test" --format agent-json architecture review-approved "C:\trusted\approvals.json" "<SHA256_APPROUVE>"
+```
+
+Le mode humain omet `--format agent-json` et donne le rapport français.
+Le projet doit figurer dans le fichier validé. Il s'agit exactement du
+même moteur et des mêmes références que dans le Studio. Un fichier
+d'approbation ne doit jamais être modifié pour faire passer une correction.
+Aucun contrôle de livraison complet n'est implicite.

@@ -10,9 +10,25 @@ import (
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/apperr"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/studio"
 )
 
 func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
+	if len(args) > 0 && args[0] == "review-approved" {
+		if opts.Help {
+			fmt.Fprintln(r.deps.Stdout, "devdoctor --project PATH [--format agent-json] architecture review-approved MANIFESTE_JSON SHA256_APPROUVE")
+			return ExitOK
+		}
+		if len(args) != 3 || opts.Base != "" || opts.Scope != "" || opts.Profile != "" {
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.architecture.review-approved", "fichier d'approbation et empreinte requis"))
+		}
+		base, policy, digest, e := studio.ApprovedArchitecture(opts.Project, args[1], args[2])
+		if e != nil {
+			return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.architecture.review-approved", "projet ou fichier d'approbation non vérifiable"))
+		}
+		opts.Base = base
+		args = []string{"review", policy, digest}
+	}
 	// Review is the same pinned repair check, with a French human projection
 	// and an optional owner-configured environment shortcut. Never derive pins
 	// from the candidate directory or its HEAD.
