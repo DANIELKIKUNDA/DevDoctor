@@ -24,6 +24,9 @@ jobs:
         with:
           go-version: '1.23.x'
           cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Format
         run: go fmt ./...
       - name: Ensure formatting produced no diff
@@ -178,6 +181,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Premium deterministic certification
         env:
           DEVDOCTOR_SKIP_RACE: '1'
