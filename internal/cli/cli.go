@@ -184,6 +184,8 @@ func (r *Runner) Run(args []string) int {
 		return r.runStudioOpen(opts, commandArgs[1:])
 	case "studio":
 		return r.runStudio(opts, commandArgs[1:])
+	case "audit":
+		return r.runAudit(opts, commandArgs[1:])
 	case "architecture":
 		return r.runArchitectureDelta(opts, commandArgs[1:])
 	case "check":

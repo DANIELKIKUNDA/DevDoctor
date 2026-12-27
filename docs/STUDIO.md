@@ -401,3 +401,14 @@ sans exécution ni installation. Les versions, dépendances du projet et
 configurations de tests restent à vérifier. Le Studio ne lance jamais de
 scripts projet arbitraires ; les contrôles d'intégration réels restent dans
 le flux CLI/agent approuvé et la CI, idéalement en environnement isolé.
+
+## Audits complémentaires (RC5)
+
+Le menu **Audits complémentaires** permet de lancer trois analyses statiques
+indépendantes, avec un résumé français et une couverture explicite :
+routes HTTP, indices de règles métier, et séparation des données sur les
+tables explicitement choisies. Les réglages d'architecture approuvés restent
+inchangés. Aucun script du projet, aucune connexion à la base. Le contrôle
+avant/après exécuté utilise un contrat et un environnement local Docker
+approuvés ; le Studio ne déclenche pas cette exécution. Voir le
+[guide utilisateur RC5](AUDITS_RC5.md).

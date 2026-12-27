@@ -78,3 +78,12 @@ The optional [VS Code extension](docs/EXTENSION_VSCODE.md) displays
 architecture findings using an explicitly approved local binary, policy and
 Git reference. DevDoctor remains independent of the editor and coding agent.
 For a bounded, practical agent workflow, see [Flux agent](docs/FLUX_AGENT.md).
+
+### RC5 complementary reviews
+
+The local Studio and CLI expose optional advisory HTTP route matching,
+tenant-scope review, and misplaced business-rule heuristics. These never
+substitute for a required architecture gate or behavior tests. The explicit
+approved behavior comparator uses independently isolated local Docker
+scenarios. See the [French end-user guide](docs/AUDITS_RC5.md) and the
+[independent multi-project robot](docs/RC5_PILOT.md).

@@ -50,15 +50,16 @@ function showStep(name,index,focus=false){
 function switchTab(name,focus=false){
  if(name!=='home'&&!inventory)return;
  $('workspace').dataset.view=name;
- for(const id of ['home','architecture','quality']){
+ for(const id of ['home','architecture','quality','audits']){
   $(id+'-panel').hidden=name!==id;const b=$('tab-'+id);
   if(name===id)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
   if(id!=='home')b.setAttribute('aria-pressed',String(name===id));
  }
- if(name!=='home')showStep(name,activeSteps[name],focus);
- else if(focus){$('home-title').tabIndex=-1;$('home-title').focus();}
+ if(name==='architecture'||name==='quality')showStep(name,activeSteps[name],focus);
+ else if(focus&&name==='home'){$('home-title').tabIndex=-1;$('home-title').focus();}
+ else if(focus){$('audits-panel').querySelector('h2').tabIndex=-1;$('audits-panel').querySelector('h2').focus();}
 }
-for(const name of ['home','architecture','quality'])$('tab-'+name).onclick=()=>switchTab(name,true);
+for(const name of ['home','architecture','quality','audits'])$('tab-'+name).onclick=()=>switchTab(name,true);
 for(const name of ['architecture','quality']){
  $('home-'+name).onclick=()=>switchTab(name,true);
  for(const btn of $(name+'-steps').querySelectorAll('button'))btn.onclick=()=>showStep(name,Number(btn.dataset.step),true);
@@ -197,7 +198,7 @@ loadProjects();
  $('notice').textContent+=' '+inventory.excluded_directories+' dossier(s) techniques ou masqués exclus de l’inventaire.';
  for(const d of inventory.directories){if(d.suggested && ![...assignments.keys()].some(parent=>d.path.startsWith(parent+'/')))assignments.set(d.path,d.suggested);}
  roots=new Set(inventory.python_roots);
- $('python-section').hidden=inventory.python_files.length===0;render();renderRoots();renderReads();renderQuality();for(const id of ['home-architecture','home-quality','tab-architecture','tab-quality'])$(id).disabled=false;
+ $('python-section').hidden=inventory.python_files.length===0;render();renderRoots();renderReads();renderQuality();for(const id of ['home-architecture','home-quality','tab-architecture','tab-quality','tab-audits'])$(id).disabled=false;
  }catch(e){$('notice').textContent=e.message;$('preview').disabled=true;$('quality-preview').disabled=true;}})();
 
 // The browser can request a fresh scan only against the pins selected at
@@ -338,4 +339,40 @@ $('policy-upgrade-save').onclick=async()=>{
   $('policy-upgrade-confirm').checked=false;
  }catch(e){$('policy-upgrade-saved').textContent=e.message;}
  finally{upgradeBusy=false;upgradeSaveState();}
+};
+
+let auditBusy=false,auditRevision=0;
+const auditLines=id=>$(id).value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);
+function resetAudit(){
+ auditRevision++;const kind=$('audit-kind').value;
+ for(const n of ['routes','business','tenant'])$('audit-'+n+'-options').hidden=n!==(kind==='tenants'?'tenant':kind);
+ $('audit-result').hidden=true;$('audit-feedback').textContent='';
+}
+$('audit-kind').onchange=resetAudit;
+for(const id of ['audit-backend','audit-frontend','audit-external','audit-business-roots','audit-tenant-roots','audit-tenant-tables'])$(id).oninput=()=>{auditRevision++;$('audit-result').hidden=true;$('audit-feedback').textContent='';};
+$('audit-run').onclick=async()=>{
+ if(auditBusy)return;const kind=$('audit-kind').value;const policy={};
+ try{
+ if(kind==='routes'){
+   policy.backend_roots=auditLines('audit-backend');policy.frontend_roots=auditLines('audit-frontend');
+   policy.external_uses=auditLines('audit-external').map(x=>{const a=x.match(/^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|CONNECT|TRACE)\s+(\S+)\s+(.+)$/i);if(!a)throw Error('Chaque route externe doit préciser une méthode, un chemin et une raison.');return {method:a[1].toUpperCase(),path:a[2],reason:a[3]};});
+ }else if(kind==='business'){policy.roots=auditLines('audit-business-roots');}
+ else{
+   policy.roots=auditLines('audit-tenant-roots');policy.tables=auditLines('audit-tenant-tables').map(x=>{const a=x.match(/^([A-Za-z_][A-Za-z0-9_.]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)$/);if(!a)throw Error('Format requis : table : colonne (une par ligne).');return {name:a[1],tenant_column:a[2]};});
+   if(!policy.roots.length||!policy.tables.length)throw Error('Indiquez au moins un dossier et une table réellement isolée.');
+ }
+ }catch(e){$('audit-feedback').textContent=e.message;return;}
+ const requested=++auditRevision;auditBusy=true;$('audit-run').disabled=true;$('audit-result').hidden=true;$('audit-feedback').textContent='Analyse locale en cours…';
+ try{
+   const r=await fetch('audit-static',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,policy})});
+   if(!r.ok)throw Error(await r.text()||'Audit non établi');
+   const summary=await r.json();if(requested!==auditRevision)return;
+   $('audit-title').textContent=summary.title;
+   $('audit-metrics').replaceChildren(...summary.metrics.map(m=>{const c=node('div');c.append(node('small',m.label),node('strong',String(m.count)));return c;}));
+   $('audit-notes').replaceChildren(...summary.notes.map(x=>node('li',x)));
+   $('audit-observations').replaceChildren(...summary.observations.map(o=>{const c=node('li');c.append(node('strong',o.label),node('p',[o.file,o.line?'ligne '+o.line:'',o.detail].filter(Boolean).join(' · ')));return c;}));
+   $('audit-omitted').textContent=summary.omitted?summary.omitted+' détail(s) non affichés. Utilisez le rapport complet de l’agent.':'';
+   $('audit-feedback').textContent='Analyse terminée. Examinez les avis et la couverture.';$('audit-result').hidden=false;
+ }catch(e){if(requested===auditRevision)$('audit-feedback').textContent=e.message;}
+ finally{auditBusy=false;$('audit-run').disabled=false;}
 };

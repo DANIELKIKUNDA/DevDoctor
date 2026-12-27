@@ -91,6 +91,11 @@ jobs:
           go test ./internal/studio -run '^TestPolicyUpgradeBrowserScale$' -count=1 -v
           if ($LASTEXITCODE -ne 0) { throw 'Studio scale browser test failed' }
           Pop-Location
+      - name: Native Windows Studio complementary audit tab
+        shell: pwsh
+        run: |
+          node candidate/scripts/test-studio-audits-browser.cjs "$env:RUNNER_TEMP\dd-candidate.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Studio RC5 audit browser test failed' }
       - uses: actions/upload-artifact@v4
         if: success()
         with:

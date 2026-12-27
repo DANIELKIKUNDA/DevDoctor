@@ -27,3 +27,6 @@ Pour paramétrer les règles avancées, consultez le
 Candidat de validation privé, pas une version publique ni une signature
 d'éditeur. Voir le [bilan RC4](RC4_ACCEPTANCE.md). Les empreintes vérifient l'intégrité ; ne désactivez aucune
 protection système.
+
+Pour les nouveaux audits statiques et la comparaison approuvée avant/après,
+consultez [AUDITS_RC5.md](AUDITS_RC5.md).

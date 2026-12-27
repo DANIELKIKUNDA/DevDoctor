@@ -4,7 +4,8 @@ Candidat privé Windows 64 bits (x64), non signé. Aucun abonnement, serveur
 ni clé d'IA nécessaires. Ne désactivez pas les protections Windows ; si
 Windows bloque le candidat, arrêtez-vous et demandez une version signée.
 
-Pour les changements et les limites de cette version : [bilan RC4](RC4_ACCEPTANCE.md).
+Pour les audits complémentaires, consultez [le guide RC5](AUDITS_RC5.md).
+Les résultats et limites du moteur RC4 restent décrits dans [bilan RC4](RC4_ACCEPTANCE.md).
 
 ## Démarrer en deux clics (sans terminal)
 
@@ -45,6 +46,13 @@ dans Windows. Vos règles, votre fichier et votre commit restent inchangés.
 La commande terminal `studio-open` avec le fichier et l’empreinte
 d'origine reste aussi utilisable. Voir [STUDIO.md](STUDIO.md).
 
+### Audits complémentaires RC5
+
+Dans le Studio, ouvrez **Audits complémentaires** pour analyser les routes,
+les portées d'isolation ou les indices de règles métier, sans aucune commande.
+Le mode agent reste disponible pour l'analyse du comportement sur un environnement
+isolé approuvé. Voir [AUDITS_RC5.md](AUDITS_RC5.md).
+
 ### Mesure de rapidité facultative
 
 Pour comparer la RC3 (ou la RC2) et la RC4 sur votre propre PC sans saisir de commandes,
@@ -62,7 +70,7 @@ Dans PowerShell, depuis le dossier où se trouve le ZIP, comparez son SHA-256
 avec celui communiqué séparément par le distributeur :
 
 ```powershell
-Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.4.zip -Algorithm SHA256
+Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.5.zip -Algorithm SHA256
 ```
 
 Adaptez le nom au fichier téléchargé. Extrayez seulement après comparaison,
@@ -86,6 +94,7 @@ contenue seulement dans le ZIP n'authentifie pas le distributeur.
 ```
 
 Le script copie uniquement le binaire vérifié dans votre espace utilisateur.
+Pour utiliser le fournisseur TypeScript livré, privilégiez le dossier portable complet.
 Il refuse d'écraser une autre version, ne requiert pas d'administrateur et
 ne modifie ni le registre, ni PATH, ni la politique d'exécution. Si PowerShell
 refuse le script, utilisez la version portable sans modifier sa politique.

@@ -40,6 +40,8 @@ Commands:
   diagnose <id>     Show a normalized diagnostic and raw-artifact reference
   check             Analyze Git changes and configured architecture policies
   gate               Run a pinned unified architecture, security, quality and persistence gate
+  audit routes|tenants|business  Independent static advisories (not certification)
+  audit behavior CONTRACT SHA256  Compare explicitly approved isolated behavior scenarios
   architecture self-test  Test built-in isolated architecture traps
   architecture delta Compare architecture debt against a pinned Git commit and policy
   architecture repair Generate a compact correction brief from a fresh pinned delta

@@ -173,6 +173,10 @@ func (c *projectCatalog) handler(host, prefix string) http.Handler {
 			c.graphicalApproval(w, r, id, host, path)
 			return
 		}
+		if path == "audit-static" {
+			c.staticAudit(w, r, id, host)
+			return
+		}
 		if path == "self-test" {
 			c.selfTest(w, r, host)
 			return

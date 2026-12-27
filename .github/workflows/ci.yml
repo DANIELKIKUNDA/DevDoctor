@@ -27,6 +27,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Format
         run: go fmt ./...
       - name: Ensure formatting produced no diff
@@ -45,6 +48,25 @@ jobs:
           go test ./internal/studio -run '^TestStudioScaleInitialInventory$' -count=1 -v
       - name: Build
         run: go build -trimpath ./cmd/devdoctor
+      - name: RC5 static audit acceptance with official TypeScript AST provider
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/devdoctor-rc5-ts" --ignore-scripts --no-audit --no-fund typescript@5.8.3
+          export DEVDOCTOR_TYPESCRIPT_MODULE="$(python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$RUNNER_TEMP/devdoctor-rc5-ts/node_modules/typescript/lib/typescript.js")"
+          go test ./internal/routeaudit ./internal/businessaudit ./internal/tenantaudit ./internal/audit -count=1 -v
+          case "${RUNNER_OS}" in
+            Windows) bin=./devdoctor.exe ;;
+            *) bin=./devdoctor ;;
+          esac
+          python -B scripts/validate-rc5.py --static-fixture-only --devdoctor "$bin" --output "$RUNNER_TEMP/devdoctor-rc5-static.json"
+      - name: Upload RC5 static fixture evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdoctor-rc5-static-${{ matrix.os }}
+          path: ${{ runner.temp }}/devdoctor-rc5-static.json
+          if-no-files-found: ignore
       - name: Run the packaged French architecture policy example
         shell: bash
         run: |
@@ -60,12 +82,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Package regression failed' }
           $temp = Join-Path $env:RUNNER_TEMP ('DevDoctor essai été ' + [Guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $temp | Out-Null
-          python -B scripts/package-windows.py devdoctor.exe "$temp\package.zip"
+          python -B scripts/package-windows.py devdoctor.exe "$temp\package.zip" --typescript-package "$env:RUNNER_TEMP\devdoctor-rc5-ts\node_modules\typescript"
           if ($LASTEXITCODE -ne 0) { throw 'Packaging failed' }
           Expand-Archive "$temp\package.zip" "$temp\unpacked"
           $bin = "$temp\unpacked\devdoctor.exe"
           & $bin version
           if ($LASTEXITCODE -ne 0) { throw 'Portable execution failed' }
+          # No TypeScript environment pin: verify the bundled provider path with real CLI.
+          Remove-Item Env:DEVDOCTOR_TYPESCRIPT_MODULE -ErrorAction SilentlyContinue
+          python -B scripts/validate-rc5.py --static-fixture-only --devdoctor $bin --output "$temp\bundled-rc5-static.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled TypeScript acceptance failed' }
           & "$temp\unpacked\install-windows.ps1" -InstallDir "$temp\installed"
           $installed = "$temp\installed\devdoctor.exe"
           if ((Get-FileHash $installed).Hash -ne (Get-FileHash $bin).Hash) { throw 'Invalid installed copy' }
@@ -102,7 +128,7 @@ jobs:
           set -euo pipefail
           python3 -B scripts/test-package-linux.py
           tmp="$(mktemp -d)"
-          python3 -B scripts/package-linux.py devdoctor "$tmp/package.tar.gz"
+          python3 -B scripts/package-linux.py devdoctor "$tmp/package.tar.gz" --typescript-package "$RUNNER_TEMP/devdoctor-rc5-ts/node_modules/typescript"
           mkdir "$tmp/unpacked"
           tar -xzf "$tmp/package.tar.gz" -C "$tmp/unpacked"
           cd "$tmp/unpacked"
@@ -182,6 +208,7 @@ jobs:
           export DEVDOCTOR_PLAYWRIGHT_MODULE="$RUNNER_TEMP/devdoctor-browser/node_modules/playwright-core"
           go build -o "$RUNNER_TEMP/devdoctor" ./cmd/devdoctor
           node scripts/test-studio-browser.cjs "$RUNNER_TEMP/devdoctor"
+          node scripts/test-studio-audits-browser.cjs "$RUNNER_TEMP/devdoctor"
           go test ./internal/studio -run 'Graphical|LegacyBrowser|PolicyUpgradeBrowser' -count=1 -v
 
   premium-acceptance:
@@ -212,4 +239,35 @@ jobs:
             .devdoctor-state/runs/*/report-*
             .devdoctor-state/handoff/*.zip
             .devdoctor-state/release/*
+          if-no-files-found: ignore
+
+  rc5-behavior-acceptance:
+    name: rc5-behavior-acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Provision official fixture image explicitly (engine never pulls)
+        run: docker pull busybox:1.37.0
+      - name: Execute real isolated before/after acceptance
+        run: |
+          set -euo pipefail
+          image="$(docker image inspect --format '{{.Id}}' busybox:1.37.0)"
+          export DEVDOCTOR_BEHAVIOR_DOCKER_IMAGE_ID="$image"
+          export DEVDOCTOR_RC5_BEHAVIOR_IMAGE="$image"
+          go test ./internal/behavioraudit -run '^TestDockerBehaviorIntegration$' -count=1 -v
+          go build -o "$RUNNER_TEMP/devdoctor-rc5" ./cmd/devdoctor
+          python3 -B scripts/validate-rc5.py --behavior-only --devdoctor "$RUNNER_TEMP/devdoctor-rc5" --output "$RUNNER_TEMP/devdoctor-rc5-behavior.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: devdoctor-rc5-behavior
+          path: ${{ runner.temp }}/devdoctor-rc5-behavior.json
           if-no-files-found: ignore

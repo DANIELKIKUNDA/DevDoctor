@@ -66,6 +66,17 @@ class PackageTests(unittest.TestCase):
                 PKG.package(binary, folder / "invalid.zip")
             self.assertFalse((folder / "invalid.zip").exists())
 
+    def test_unverified_provider_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            folder = pathlib.Path(temp)
+            (folder / "lib").mkdir()
+            (folder / "lib/typescript.js").write_text("untrusted code")
+            (folder / "LICENSE.txt").write_text("not a license")
+            (folder / "ThirdPartyNoticeText.txt").write_text("not notices")
+            with self.assertRaises(ValueError):
+                PKG.provider_entries(folder)
+            self.assertEqual(PKG.provider_entries(None), {})
+
 
 if __name__ == "__main__":
     unittest.main()

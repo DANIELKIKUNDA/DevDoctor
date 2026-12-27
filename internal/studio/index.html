@@ -15,6 +15,7 @@
 <nav class="navigation" aria-label="Sections">
 <button id="tab-home" type="button" aria-current="page"><span class="nav-icon" aria-hidden="true">⌂</span> Vue d'ensemble</button>
 <button id="tab-architecture" type="button" aria-pressed="false" disabled><span class="nav-icon" aria-hidden="true">◇</span> Architecture</button>
+<button id="tab-audits" type="button" aria-pressed="false" disabled><span class="nav-icon" aria-hidden="true">◎</span> Audits complémentaires</button>
 <button id="tab-quality" type="button" aria-pressed="false" disabled><span class="nav-icon" aria-hidden="true">✓</span> Qualité et tests</button>
 </nav>
 <div class="side-footer"><span class="local-dot"></span><strong>Local et indépendant</strong><p>Vos sources restent sur votre ordinateur.</p></div>
@@ -94,5 +95,24 @@
 <div id="quality-result" hidden><ul id="quality-warnings"></ul><pre id="quality-yaml" tabindex="0"></pre><p class="muted">Empreinte SHA-256 : <code id="quality-digest"></code></p></div></section>
 <section class="panel"><div class="section-title"><span>04</span><div><h2>Avant toute livraison</h2><p>Le contrôle indépendant doit être configuré et approuvé séparément.</p></div></div><div class="gate-grid"><div><strong>Architecture</strong><p>Politique et référence Git approuvées.</p></div><div><strong>Sécurité</strong><p>Scanners externes et règles validées.</p></div><div><strong>Tests métier</strong><p>Invariants et scénarios réels.</p></div><div><strong>Persistance</strong><p>Base de test isolée, relecture indépendante.</p></div></div><p class="muted">Détection ≠ preuve. Aucun statut de réussite ou de certification n’est déduit de ces propositions.</p></section>
 <div class="wizard-actions"><button type="button" class="secondary" id="quality-prev" disabled>← Précédent</button><button type="button" id="quality-next">Continuer →</button></div>
+</div>
+
+<div id="audits-panel" hidden>
+<div class="workflow-head"><div><p class="eyebrow">AUDITS INDÉPENDANTS</p><h2>Comprendre les zones à vérifier</h2><p>DevDoctor analyse les sources en lecture seule. Un avis n’est ni un échec de livraison ni une certification.</p></div><span class="status-chip">Sans modification du code</span></div>
+<section class="panel">
+<h3>1. Choisir un contrôle</h3>
+<label for="audit-kind">Audit</label><select id="audit-kind"><option value="routes">Routes du serveur et appels de l’interface</option><option value="business">Règles métier à relire</option><option value="tenants">Séparation des données par établissement</option></select>
+<div id="audit-routes-options"><p>Par défaut, DevDoctor détecte les dossiers serveur et interface par leurs noms. Précisez-les si nécessaire.</p><details><summary>Préciser les dossiers et les routes externes</summary>
+<label for="audit-backend">Dossiers du serveur (un par ligne, relatif au projet)</label><textarea id="audit-backend" rows="2" placeholder="backend/src"></textarea>
+<label for="audit-frontend">Dossiers de l’interface (un par ligne)</label><textarea id="audit-frontend" rows="2" placeholder="frontend/src"></textarea>
+<label for="audit-external">Routes utilisées par d’autres services (méthode, chemin, raison ; une par ligne)</label><textarea id="audit-external" rows="3" placeholder="POST /webhooks/paiement Confirmation fournisseur"></textarea>
+</details></div>
+<div id="audit-business-options" hidden><p>Recherche des calculs monétaires, seuils et décisions composées dans les couches Application et Interface. Vérifiez chaque avis avec le responsable métier.</p><details><summary>Limiter aux dossiers à examiner</summary><label for="audit-business-roots">Dossiers (un par ligne)</label><textarea id="audit-business-roots" rows="2" placeholder="backend/src"></textarea></details></div>
+<div id="audit-tenant-options" hidden><p>Indiquez uniquement les tables dont l’isolation est réellement obligatoire. Ne présumez pas qu’une table est liée à une école.</p><label for="audit-tenant-roots">Dossiers de code à analyser (un par ligne)</label><textarea id="audit-tenant-roots" rows="2" placeholder="backend/src"></textarea>
+<label for="audit-tenant-tables">Tables et colonnes d’isolation (table : colonne, une par ligne)</label><textarea id="audit-tenant-tables" rows="4" placeholder="students : school_id"></textarea><p class="muted">Le contrôle ne se connecte pas à PostgreSQL. Même sans signalement, un test de séparation des écoles est nécessaire.</p></div>
+<button id="audit-run" type="button">Lancer l’audit</button><p id="audit-feedback" role="status" aria-live="polite"></p>
+</section>
+<section class="panel" id="audit-result" hidden><h3 id="audit-title">Résultat à examiner</h3><p class="notice subtle">Avis non bloquant · Aucun résultat de conformité générale.</p><div id="audit-metrics" class="stats"></div><ul id="audit-notes" class="advisories"></ul><ol id="audit-observations" class="review-actions"></ol><p id="audit-omitted" class="muted"></p></section>
+<section class="panel"><h3>2. Comparer avant / après une modification</h3><p>DevDoctor peut rejouer des scénarios approuvés dans deux environnements Docker isolés. Le moteur exige un contrat, un programme de test approuvé et une image locale vérifiée ; le Studio ne lance pas de code candidat. Demandez à votre agent de préparer le contrat, puis relisez-le avant exécution.</p><p class="muted">Guide livré : docs/BEHAVIOR_AUDIT.md. Sans ces prérequis, la comparaison n'est pas établie.</p></section>
 </div>
 </main></div><footer>DevDoctor · From Volcano Tech · Aucun compte, aucune IA, aucun service distant.</footer><script src="app.js" defer></script></body></html>

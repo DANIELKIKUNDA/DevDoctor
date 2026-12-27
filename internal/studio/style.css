@@ -76,3 +76,10 @@ main[data-view=architecture] .workflow-head,main[data-view=quality] .workflow-he
 #review-coverage-details pre{max-height:220px;margin:10px 0 0}
 .advisories{color:#ffe0a8}
 .advisories:empty{display:none}
+
+/* Complementary audits: compact, accessible controls. */
+#audits-panel label{display:block;margin:14px 0 5px;color:var(--ink);font-weight:600}
+#audits-panel textarea{display:block;width:100%;background:#111c2c;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;resize:vertical}
+#audits-panel select{max-width:100%}
+#audits-panel details{margin:12px 0}#audit-run{margin-top:16px}
+#audit-metrics{margin:10px 0}
