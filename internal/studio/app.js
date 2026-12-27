@@ -398,14 +398,14 @@ function resetAudit(){
  $('audit-result').hidden=true;$('audit-feedback').textContent='';
 }
 $('audit-kind').onchange=resetAudit;
-for(const id of ['audit-backend','audit-frontend','audit-external','audit-business-roots','audit-tenant-roots','audit-tenant-tables'])$(id).oninput=()=>{auditRevision++;$('audit-result').hidden=true;$('audit-feedback').textContent='';};
+for(const id of ['audit-backend','audit-frontend','audit-external','audit-business-roots','audit-business-terms','audit-tenant-roots','audit-tenant-tables'])$(id).oninput=()=>{auditRevision++;$('audit-result').hidden=true;$('audit-feedback').textContent='';};
 $('audit-run').onclick=async()=>{
  if(auditBusy)return;const kind=$('audit-kind').value;const policy={};
  try{
  if(kind==='routes'){
    policy.backend_roots=auditLines('audit-backend');policy.frontend_roots=auditLines('audit-frontend');
    policy.external_uses=auditLines('audit-external').map(x=>{const a=x.match(/^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|CONNECT|TRACE)\s+(\S+)\s+(.+)$/i);if(!a)throw Error('Chaque route externe doit préciser une méthode, un chemin et une raison.');return {method:a[1].toUpperCase(),path:a[2],reason:a[3]};});
- }else if(kind==='business'){policy.roots=auditLines('audit-business-roots');}
+ }else if(kind==='business'){policy.roots=auditLines('audit-business-roots');const terms=auditLines('audit-business-terms');if(terms.length)policy.business_terms=terms;}
  else{
    policy.roots=auditLines('audit-tenant-roots');policy.tables=auditLines('audit-tenant-tables').map(x=>{const a=x.match(/^([A-Za-z_][A-Za-z0-9_.]*)\s*:\s*([A-Za-z_][A-Za-z0-9_]*)$/);if(!a)throw Error('Format requis : table : colonne (une par ligne).');return {name:a[1],tenant_column:a[2]};});
    if(!policy.roots.length||!policy.tables.length)throw Error('Indiquez au moins un dossier et une table réellement isolée.');

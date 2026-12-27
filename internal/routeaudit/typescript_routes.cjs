@@ -9,7 +9,7 @@ const methods = new Set(["get","post","put","patch","delete","head","options","t
 function scan(file,item){
   const sf=ts.createSourceFile(file,Buffer.from(item.data,"base64").toString("utf8"),ts.ScriptTarget.Latest,true,item.script_kind==="ts"?ts.ScriptKind.TS:item.script_kind==="js"?ts.ScriptKind.JS:undefined);
   if(sf.parseDiagnostics?.length)return {error:true};
-  const out={nodes:[],declarations:[],mounts:[],calls:[],unresolved:[],unsupported:[]};
+  const out={nodes:[],declarations:[],mounts:[],calls:[],traces:[],unresolved:[],unsupported:[]};
   const all=[];
   function walk(n){all.push(n);ts.forEachChild(n,walk)}
   walk(sf);
@@ -180,6 +180,59 @@ function scan(file,item){
         if(a&&pattern&&pattern.getText(sf)==="/\\/$/"&&replacement==="")return {...a,v:a.v.replace(/\/$/,"")};
       }
       return null;
+    }
+    // Address traces are deliberately independent of the call resolver. A
+    // literal in an imported helper or a dead function is evidence of shape
+    // only. Comments and external URLs are not searched as local addresses.
+    const unknown="\x03";
+    const traceLimit=2048;
+    const combineTrace=(a,b)=>a.length+b.length<=traceLimit?a+b:unknown;
+    function traceValue(n,depth=0){
+      n=unwrap(n);if(!n||depth>8)return unknown;
+      const l=literal(n);if(l!==null)return l.length<=traceLimit?l:unknown;
+      if(ts.isIdentifier(n)&&vars.has(n.text))return traceValue(vars.get(n.text),depth+1);
+      if(ts.isBinaryExpression(n)){
+        if(n.operatorToken.kind===ts.SyntaxKind.PlusToken)
+          return combineTrace(traceValue(n.left,depth+1),traceValue(n.right,depth+1));
+        if(n.operatorToken.kind===ts.SyntaxKind.QuestionQuestionToken||n.operatorToken.kind===ts.SyntaxKind.BarBarToken){
+          const left=traceValue(n.left,depth+1);
+          return left.includes(unknown)?traceValue(n.right,depth+1):left;
+        }
+      }
+      if(ts.isTemplateExpression(n)){
+        let v=n.head.text;
+        for(const sp of n.templateSpans)v=combineTrace(combineTrace(v,traceValue(sp.expression,depth+1)),sp.literal.text);
+        return v;
+      }
+      return unknown;
+    }
+    const traceSeen=new Set();
+    for(const n of all){
+      const isTemplate=ts.isTemplateExpression(n);
+      const isConcat=ts.isBinaryExpression(n)&&n.operatorToken.kind===ts.SyntaxKind.PlusToken;
+      const l=literal(n);
+      if(l===null&&!isTemplate&&!isConcat)continue;
+      let v=traceValue(n);
+      if(v.length>2048)continue;
+      let dynamic=v.includes(unknown)||v.includes("{*}");
+      // An unknown base preceding a slash contributes only a suffix.
+      // An unknown final concatenation may be a query or more path; keep
+      // the known shape but explicitly tag the evidence as dynamic.
+      let prefix=v.startsWith(unknown+"/");
+      if(prefix)v=v.slice(1);
+      const separator=v.search(/[?#]/);
+      if(separator>=0)v=v.slice(0,separator);
+      if(!v.startsWith("/")||v.startsWith("//"))continue;
+      if(v.endsWith(unknown)&&!v.endsWith("/"+unknown))v=v.slice(0,-1);
+      v=v.split("/").map(seg=>seg===unknown?"{*}":seg).join("/");
+      if(v.includes(unknown)||v==="/")continue;
+      if(!/^\/(?:[A-Za-z0-9._~%:{}*\/-]+)$/.test(v))continue;
+      const kind=dynamic||prefix?"dynamic_template":isTemplate||isConcat?"template":"literal";
+      const key=ln(n)+":"+v+":"+kind;
+      if(traceSeen.has(key))continue;
+      traceSeen.add(key);
+      if(out.traces.length>=20000){out.trace_limited=true;break}
+      out.traces.push({path:v,line:ln(n),kind});
     }
     function optionMethod(n,params=[]){
       n=unwrap(n);

@@ -281,16 +281,40 @@ func Summarize(kind string, result any) (Summary, error) {
 		}
 		add("Routes déclarées", "declared_count", "declared")
 		add("Routes rapprochées", "matched_count", "matched")
-		add("Routes non retrouvées côté interface", "potentially_unused_count", "potentially_unused")
+		add("Routes sans appel local résolu (total)", "potentially_unused_count", "potentially_unused")
+		add("Aucune trace d’adresse détectée", "no_frontend_trace_count", "no_frontend_trace")
+		add("Adresse repérée, appel non résolu", "address_without_resolved_call_count", "address_without_resolved_call")
 		add("Usages externes déclarés", "external_count", "external")
 		add("Cas non résolus", "unresolved_count", "unresolved")
 		add("Cas non pris en charge", "unsupported_count", "unsupported")
-		observe("potentially_unused", "Usage à vérifier")
+		if _, split := m["no_frontend_trace"]; split {
+			observe("no_frontend_trace", "Aucune trace d’adresse détectée")
+			for _, item := range list(m["address_without_resolved_call"]) {
+				v, ok := item.(map[string]any)
+				if !ok {
+					continue
+				}
+				if len(s.Observations) >= 50 {
+					s.Omitted++
+					continue
+				}
+				route, _ := v["route"].(map[string]any)
+				path, line := field(route, "file"), number(route["line"])
+				if refs := list(v["evidence"]); len(refs) > 0 {
+					if ev, ok := refs[0].(map[string]any); ok {
+						path, line = field(ev, "file"), number(ev["line"])
+					}
+				}
+				s.Observations = append(s.Observations, Observation{Label: "Adresse repérée, appel non résolu", File: path, Line: line, Detail: strings.TrimSpace(field(route, "method") + " " + field(route, "path"))})
+			}
+		} else {
+			observe("potentially_unused", "Usage à vérifier")
+		}
 		observe("unresolved", "Référence non résolue")
 		observe("unsupported", "Analyse limitée")
 		add("Appels sans route rapprochée", "unmatched_calls")
 		observe("unmatched_calls", "Appel à vérifier")
-		s.Notes = append(s.Notes, "Une route non retrouvée dans le frontend peut servir à un client externe, un webhook ou un autre service. Ne la supprimez pas automatiquement.")
+		s.Notes = append(s.Notes, "Une adresse repérée ne prouve pas un appel réellement exécuté ; une adresse non repérée peut servir à un client externe, un webhook ou un autre service. Ne supprimez jamais automatiquement une route.")
 	case "tenants":
 		s.Title = "Séparation des données entre établissements"
 		add("Fichiers contrôlés", "checked_files")

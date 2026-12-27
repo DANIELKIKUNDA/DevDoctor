@@ -4,6 +4,16 @@ DevDoctor reste un outil local et indépendant des assistants IA. Ces quatre
 audits sont opt-in : ils n'alourdissent pas chaque contrôle RC4, et vos
 politiques, références et approbations d'architecture restent inchangées.
 
+## Correctifs RC6 issus des essais indépendants
+
+Les routes sans appel résolu sont séparées entre adresse repérée et aucune trace
+d’adresse détectée. Le premier cas est un indice, pas une preuve d’exécution.
+Le contrôle métier accepte des mots métier supplémentaires via business_terms
+en JSON, ou dans le Studio. Les filtres SQL transitifs par égalités de colonnes
+qualifiées sont reconnus dans les configurations sûres, sans preuve RLS ni
+élargissement automatique des autorisations. Le fournisseur Python de l’audit
+métier est maintenant sondé réellement et ignore les alias WindowsApps.
+
 ## Utilisation dans le Studio (Windows ou navigateur local)
 
 1. Ouvrir **Ouvrir DevDoctor Studio.cmd** dans le dossier portable complet.

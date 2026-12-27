@@ -36,6 +36,23 @@ type Match struct {
 	Calls []Call `json:"calls"`
 }
 
+// AddressEvidence is a source location with a compatible address shape, not
+// proof of an HTTP call or its method. Raw literal contents are not exported.
+type AddressEvidence struct {
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Kind string `json:"kind"`
+}
+type AddressReference struct {
+	Route           Route             `json:"route"`
+	Evidence        []AddressEvidence `json:"evidence"`
+	EvidenceOmitted int               `json:"evidence_omitted"`
+}
+type addressTrace struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Kind string `json:"kind"`
+}
 type ExternalRoute struct {
 	Route  Route  `json:"route"`
 	Reason string `json:"reason"`
@@ -63,17 +80,19 @@ type Coverage struct {
 }
 
 type Report struct {
-	Declared          []Route         `json:"declared"`
-	Calls             []Call          `json:"calls"`
-	Matched           []Match         `json:"matched"`
-	PotentiallyUnused []Route         `json:"potentially_unused"`
-	External          []ExternalRoute `json:"external"`
-	UnmatchedCalls    []Call          `json:"unmatched_calls"`
-	Unresolved        []Observation   `json:"unresolved"`
-	Unsupported       []Observation   `json:"unsupported"`
-	Coverage          Coverage        `json:"coverage"`
-	Limitations       []string        `json:"limitations"`
-	AdvisoryOnly      bool            `json:"advisory_only"`
+	Declared                   []Route            `json:"declared"`
+	Calls                      []Call             `json:"calls"`
+	Matched                    []Match            `json:"matched"`
+	PotentiallyUnused          []Route            `json:"potentially_unused"`
+	NoFrontendTrace            []Route            `json:"no_frontend_trace"`
+	AddressWithoutResolvedCall []AddressReference `json:"address_without_resolved_call"`
+	External                   []ExternalRoute    `json:"external"`
+	UnmatchedCalls             []Call             `json:"unmatched_calls"`
+	Unresolved                 []Observation      `json:"unresolved"`
+	Unsupported                []Observation      `json:"unsupported"`
+	Coverage                   Coverage           `json:"coverage"`
+	Limitations                []string           `json:"limitations"`
+	AdvisoryOnly               bool               `json:"advisory_only"`
 }
 
 type source struct {
@@ -117,11 +136,13 @@ type mounting struct {
 }
 
 type parsedFile struct {
-	Nodes        []instance    `json:"nodes"`
-	Declarations []declaration `json:"declarations"`
-	Mounts       []mounting    `json:"mounts"`
-	Calls        []Call        `json:"calls"`
-	Unresolved   []Observation `json:"unresolved"`
-	Unsupported  []Observation `json:"unsupported"`
-	Error        bool          `json:"error"`
+	Nodes        []instance     `json:"nodes"`
+	Declarations []declaration  `json:"declarations"`
+	Mounts       []mounting     `json:"mounts"`
+	Calls        []Call         `json:"calls"`
+	Traces       []addressTrace `json:"traces"`
+	TraceLimited bool           `json:"trace_limited"`
+	Unresolved   []Observation  `json:"unresolved"`
+	Unsupported  []Observation  `json:"unsupported"`
+	Error        bool           `json:"error"`
 }

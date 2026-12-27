@@ -59,7 +59,9 @@ sont écartés ; les fichiers reconnus hors du périmètre sont comptabilisés.
 | Déclarées | Déclarations de routes HTTP reconnues. |
 | Résolues | Routes dont le préfixe et le chemin effectifs sont reconstructibles. Un même routeur monté à plusieurs endroits peut donner plusieurs routes effectives. |
 | Correspondances | Au moins un appel statique de même méthode et de chemin compatible. Un paramètre d'identifiant peut correspondre à un paramètre de route. |
-| Potentiellement inutilisées | Routes résolues sans appel frontend local trouvé ni usage externe déclaré. Ce sont des pistes à vérifier, **pas** des routes à supprimer. |
+| Sans correspondance d’appel (ancienne mesure « potentiellement inutilisées ») | Routes résolues sans appel frontend local trouvé ni usage externe déclaré ; le compteur JSON historique ne change pas. Ce sont des pistes à vérifier, **pas** des routes à supprimer. |
+| Adresse repérée, appel non résolu | Sous-ensemble de la mesure précédente : adresse compatible retrouvée dans une chaîne, un modèle de chemin ou un suffixe du code frontend analysé. La méthode HTTP et l’exécution ne sont pas prouvées. |
+| Aucune trace d’adresse détectée | Autre sous-ensemble : aucune forme compatible retrouvée dans les sources frontend effectivement analysées, ni appel reconnu. Ce n’est pas une preuve d’absence d’usage. |
 | Appels non rapprochés | Appels statiques connus sans route attribuée. Il peut s'agir d'une API distincte, d'une réécriture par proxy ou d'un préfixe manquant. |
 | Non résolues / non prises en charge | Chemin, méthode, rattachement, syntaxe ou protocole que le moteur ne peut pas établir. |
 
@@ -82,6 +84,23 @@ Le JSON agent expose notamment `declared`, `calls`, `matched`,
 `potentially_unused`, `external`, `unmatched_calls`, `unresolved`,
 `unsupported`, `coverage` et `limitations`. Chaque observation utilise
 des chemins relatifs et des numéros de ligne lorsqu'ils sont disponibles.
+Les champs additifs `no_frontend_trace` (routes) et
+`address_without_resolved_call` (objets comportant `route`, `evidence` et
+`evidence_omitted`) partitionnent exactement `potentially_unused` :
+aucun élément correspondant à un appel reconnu ou déclaré externe n’y
+est ajouté. Les tableaux restent vides si aucun frontend n’est analysé.
+Chaque preuve contient seulement `file`, `line` et `kind`, limitée aux
+huit premières localisations distinctes par route, avec le nombre de
+preuves supplémentaires omises. Les types `literal`, `template`,
+`dynamic_template` distinguent la forme ; le préfixe `suffix_`
+signale une correspondance par suffixe comportant au moins deux segments
+littéraux identiques. Une base dynamique ou un suffixe construit peut
+rester indéterminé, même si la forme de l’adresse est compatible.
+Un nom de route, une chaîne inutilisée, une méthode HTTP différente ou
+un lien de navigateur peuvent donner une trace sans appel prouvé.
+Les commentaires, URL externes et chaînes qui contiennent seulement une
+description textuelle de l’adresse ne sont pas des traces locales.
+Vérifiez la couverture avant d'interpréter une absence de trace.
 Les paramètres de requête et fragments ne sont pas reproduits dans les
 résultats, les URL d'origine externe ne sont pas affichées, et les chemins
 manifestement sensibles ou hors des motifs reconnus sont omis. Ce n'est

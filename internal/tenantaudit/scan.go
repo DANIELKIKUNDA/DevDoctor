@@ -11,12 +11,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/pythonprovider"
 )
 
 //go:embed python_ast.py
@@ -337,35 +338,8 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 var errPythonUnavailable = errors.New("L’audit exige un Python 3 de confiance hors du projet candidat.")
 
 func scanPython(ctx context.Context, root string, sources map[string][]byte, tables []Table) (map[string]pythonReport, error) {
-	names := []string{"python3", "python"}
-	if runtime.GOOS == "windows" {
-		names = []string{"python", "python3"}
-	}
-	var interpreter string
-	for _, name := range names {
-		p, e := exec.LookPath(name)
-		if e != nil {
-			continue
-		}
-		p, e = filepath.Abs(p)
-		if e != nil {
-			continue
-		}
-		p, e = filepath.EvalSymlinks(p)
-		if e != nil || pathInside(root, p) {
-			continue
-		}
-		probe, cancel := context.WithTimeout(ctx, 5*time.Second)
-		cmd := exec.CommandContext(probe, p, "-I", "-S", "-c", "import ast,sys; print('devdoctor-python3' if sys.version_info.major==3 else 'unsupported')")
-		cmd.Dir = filepath.Dir(p)
-		out, e := cmd.Output()
-		cancel()
-		if e == nil && strings.TrimSpace(string(out)) == "devdoctor-python3" {
-			interpreter = p
-			break
-		}
-	}
-	if interpreter == "" {
+	interpreter, e := pythonprovider.Resolve(ctx, root)
+	if e != nil {
 		return nil, errPythonUnavailable
 	}
 	payload, e := json.Marshal(struct {

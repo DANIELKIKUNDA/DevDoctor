@@ -15,7 +15,14 @@ func identPart(c byte) bool  { return identStart(c) || c >= '0' && c <= '9' || c
 func sqlLex(input string, startLine int) ([]sqlToken, bool) {
 	tokens := []sqlToken{}
 	line := startLine
-	push := func(text, kind string, l int) { tokens = append(tokens, sqlToken{strings.ToLower(text), kind, l}) }
+	push := func(text, kind string, l int) {
+		// PostgreSQL quoted identifiers preserve spelling. Folding them could
+		// conflate distinct aliases or tenant columns and falsely prove a filter.
+		if kind != "quotedident" {
+			text = strings.ToLower(text)
+		}
+		tokens = append(tokens, sqlToken{text, kind, l})
+	}
 	for i := 0; i < len(input); {
 		if len(tokens) >= 200000 {
 			return tokens, false
@@ -380,6 +387,8 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 	r.CheckedSQL++
 	refs := []tableRef{}
 	outer := false
+	joinCount := 0
+	leftJoin := false
 	complex := word(ts[0], "with")
 	inFrom := false
 	writeTarget := -1
@@ -398,6 +407,13 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 		if anyWord(t, "left", "right", "full", "natural") {
 			outer = true
 		}
+		if word(t, "join") {
+			joinCount++
+			if i > 0 && word(ts[i-1], "left") || i > 1 && word(ts[i-1], "outer") && word(ts[i-2], "left") {
+				leftJoin = true
+			}
+		}
+
 		if anyWord(t, "where", "group", "order", "limit", "having", "returning", "set", "values") {
 			inFrom = false
 		}
@@ -443,7 +459,7 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 				if op == "insert" && target {
 					insertEnd = end
 				}
-			} else if next < len(ts) && ts[next].kind != "subquery" {
+			} else {
 				complex = true
 			}
 		}
@@ -537,9 +553,28 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 		}
 		return
 	}
-	anchored := map[int]bool{}
-	links := [][2]int{}
-	mentioned := map[int]bool{}
+	type columnNode struct {
+		ref    int
+		column string
+	}
+	anchored := map[columnNode]bool{}
+	links := map[columnNode][]columnNode{}
+	tenantColumns := map[string]bool{}
+	for _, ref := range refs {
+		if ref.table != nil {
+			tenantColumns[ref.table.TenantColumn] = true
+		}
+	}
+	aliases := map[string]int{}
+	for i, ref := range refs {
+		if _, ok := aliases[ref.alias]; ok {
+			aliases[ref.alias] = -1
+			complex = true
+		} else {
+			aliases[ref.alias] = i
+		}
+	}
+	mentioned := map[string]bool{}
 	linkedOnly := map[int]bool{}
 	// Predicate-only regions, never SELECT expressions or SET assignments.
 	mode := ""
@@ -567,7 +602,7 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 			mode = t.text
 			continue
 		}
-		if regionStart >= 0 && anyWord(t, "join", "left", "right", "full", "inner", "cross", "natural", "group", "order", "having", "limit", "returning", "fetch", "for") {
+		if regionStart >= 0 && anyWord(t, "join", "left", "right", "full", "inner", "cross", "natural", "group", "order", "having", "limit", "offset", "window", "returning", "fetch", "for") {
 			closeRegion(i)
 			mode = ""
 		}
@@ -586,115 +621,108 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 		}
 	}
 	closeRegion(len(ts))
-	refFor := func(part []sqlToken) (int, bool) {
-		if len(part) == 0 {
-			return -1, false
-		}
-		col := part[len(part)-1]
-		if !identifier(col) {
-			return -1, false
-		}
-		alias := ""
-		if len(part) >= 3 && part[len(part)-2].text == "." {
-			alias = part[len(part)-3].text
-		}
-		if alias == "" && len(refs) != 1 {
-			return -1, false
-		}
-		match := -1
-		for i, ref := range refs {
-			if ref.table == nil || ref.table.TenantColumn != col.text {
-				continue
+	// A bridge alias need not be marked tenant-owned in the policy. Its
+	// exact qualified column can participate in an explicit equality, but only
+	// the configured table's actual tenant column is ever considered scoped.
+	refFor := func(part []sqlToken) (columnNode, bool) {
+		var col string
+		i := 0
+		switch len(part) {
+		case 1:
+			if !identifier(part[0]) || len(refs) != 1 || refs[0].table == nil {
+				return columnNode{}, false
 			}
-			if alias != "" && alias != ref.alias {
-				continue
+			col = part[0].text
+		case 3:
+			if !identifier(part[0]) || part[1].text != "." || !identifier(part[2]) {
+				return columnNode{}, false
 			}
-			if match >= 0 {
-				return -1, false
+			col = part[2].text
+			var ok bool
+			i, ok = aliases[part[0].text]
+			if !ok || i < 0 {
+				return columnNode{}, false
 			}
-			match = i
+		default:
+			return columnNode{}, false
 		}
-		return match, match >= 0
+		if !tenantColumns[col] {
+			return columnNode{}, false
+		}
+		ref := refs[i]
+		if ref.table != nil && ref.table.TenantColumn != col {
+			return columnNode{}, false
+		}
+		return columnNode{i, col}, true
 	}
-	operandLeft := func(t []sqlToken, i int) []sqlToken {
-		j := i - 1
-		if j < 0 {
-			return nil
-		}
-		for j >= 2 && t[j-1].text == "." && identifier(t[j-2]) {
-			j -= 2
-		}
-		return t[j:i]
-	}
-	operandRight := func(t []sqlToken, i int) []sqlToken {
-		j := i + 1
-		if j >= len(t) {
-			return nil
-		}
-		end := j + 1
-		for end+1 < len(t) && t[end].text == "." && identifier(t[end+1]) {
-			end += 2
-		}
-		return t[j:end]
-	}
-	boundaryLeft := func(t []sqlToken, i int) bool { return i <= 0 || t[i-1].text == "(" || anyWord(t[i-1], "and", "or") }
-	boundaryRight := func(t []sqlToken, i int) bool { return i >= len(t) || t[i].text == ")" || anyWord(t[i], "and", "or") }
-
+	isConfigured := func(n columnNode) bool { return refs[n.ref].table != nil && refs[n.ref].table.TenantColumn == n.column }
 	for _, pr := range predicates {
 		t := ts[pr.start:pr.end]
 		bad := false
 		for _, tok := range t {
-			if anyWord(tok, "or", "not") {
+			if anyWord(tok, "or", "not", "between", "case", "when", "then", "else", "end") {
 				bad = true
 			}
-			for i, ref := range refs {
-				if ref.table != nil && identifier(tok) && tok.text == ref.table.TenantColumn {
-					mentioned[i] = true
-				}
+			if identifier(tok) && tenantColumns[tok.text] {
+				mentioned[tok.text] = true
 			}
 		}
 		if bad {
 			complex = true
 			continue
 		}
-		insideCall := make([]bool, len(t))
-		opaque := []bool{}
-		for i, tok := range t {
-			if tok.text == "(" {
-				blocked := len(opaque) > 0 && opaque[len(opaque)-1]
-				if i > 0 && identifier(t[i-1]) && !anyWord(t[i-1], "and", "or", "not") {
-					blocked = true
+		// Recognize complete conjunct atoms only: a predicate such as
+		// (a.school_id=:s) IS FALSE or COALESCE(a.school_id=:s,true) cannot
+		// borrow an equality from inside a larger expression.
+		for _, atom := range conjuncts(t) {
+			eq := -1
+			for _, i := range topIndices(atom) {
+				if atom[i].text == "=" {
+					if eq >= 0 {
+						eq = -1
+						break
+					}
+					eq = i
 				}
-				opaque = append(opaque, blocked)
 			}
-			if len(opaque) > 0 {
-				insideCall[i] = opaque[len(opaque)-1]
-			}
-			if tok.text == ")" && len(opaque) > 0 {
-				opaque = opaque[:len(opaque)-1]
-			}
-		}
-		for i, tok := range t {
-			if tok.text != "=" || insideCall[i] {
+			if eq <= 0 || eq >= len(atom)-1 {
 				continue
 			}
-			left, right := operandLeft(t, i), operandRight(t, i)
-			// Do not treat an equality embedded in an arithmetic expression
-			// or function as a direct tenant boundary.
-			if !boundaryLeft(t, i-len(left)) || !boundaryRight(t, i+1+len(right)) {
-				continue
-			}
+			left, right := atom[:eq], atom[eq+1:]
 			li, lok := refFor(left)
 			ri, rok := refFor(right)
-			if lok && rok {
-				links = append(links, [2]int{li, ri})
-				linkedOnly[li] = true
-				linkedOnly[ri] = true
+			if lok && rok && li != ri {
+				if li.column != ri.column && !(isConfigured(li) && isConfigured(ri)) {
+					continue
+				}
+				if pr.on && outer {
+					// Retain the simple safe prior LEFT JOIN case: the anchored
+					// preserved side can restrict matched right rows. Never infer
+					// backwards, through unlisted bridges or complex outer chains.
+					if op == "select" && leftJoin && joinCount == 1 && len(refs) == 2 && isConfigured(li) && isConfigured(ri) {
+						if li.ref == 0 && ri.ref == 1 {
+							links[li] = append(links[li], ri)
+						} else if ri.ref == 0 && li.ref == 1 {
+							links[ri] = append(links[ri], li)
+						}
+						linkedOnly[li.ref] = true
+						linkedOnly[ri.ref] = true
+					}
+					continue
+				}
+				links[li] = append(links[li], ri)
+				links[ri] = append(links[ri], li)
+				linkedOnly[li.ref] = true
+				linkedOnly[ri.ref] = true
 				continue
 			}
+			if lok && rok {
+				linkedOnly[li.ref] = true
+				continue
+			} // tautology: no anchor
 			if pr.on && outer {
 				continue
-			} // ON alone cannot scope a preserved outer-join side.
+			}
 			if lok && simpleValue(right) {
 				anchored[li] = true
 			}
@@ -703,21 +731,20 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 			}
 		}
 	}
-	for changed := true; changed; {
-		changed = false
-		for _, edge := range links {
-			if anchored[edge[0]] && !anchored[edge[1]] {
-				anchored[edge[1]] = true
-				changed = true
-			}
-			if anchored[edge[1]] && !anchored[edge[0]] {
-				anchored[edge[0]] = true
-				changed = true
+	queue := make([]columnNode, 0, len(anchored))
+	for n := range anchored {
+		queue = append(queue, n)
+	}
+	for i := 0; i < len(queue); i++ {
+		for _, n := range links[queue[i]] {
+			if !anchored[n] {
+				anchored[n] = true
+				queue = append(queue, n)
 			}
 		}
 	}
 	for i, ref := range refs {
-		if ref.table == nil || anchored[i] && !complex {
+		if ref.table == nil || anchored[columnNode{i, ref.table.TenantColumn}] && !complex {
 			continue
 		}
 		code := "TENANT_PREDICATE_MISSING"
@@ -726,10 +753,70 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 			code = "TENANT_WRITE_SCOPE_MISSING"
 			msg = "Écriture sans filtre d’école/compte reconnu sur sa cible. Vérifier le rattachement et les autorisations."
 		}
-		if complex || mentioned[i] && !linkedOnly[i] {
+		if complex || mentioned[ref.table.TenantColumn] && !linkedOnly[i] {
 			code = "TENANT_SCOPE_UNVERIFIABLE"
 			msg = "Filtre d’école/compte ou forme de requête complexe/ambiguë ; périmètre non vérifiable statiquement."
 		}
 		r.add(code, file, ts[opIndex].line, ref.table.Name, op, msg)
 	}
+}
+
+// Flatten only syntactically complete AND groups. A group with trailing
+// operators is not stripped, which prevents treating its nested equality
+// as a top-level tenant predicate. Bounded stack avoids recursive overflow.
+func conjuncts(ts []sqlToken) [][]sqlToken {
+	out := [][]sqlToken{}
+	pending := [][]sqlToken{ts}
+	budget := 64*len(ts) + 64
+	for len(pending) > 0 {
+		t := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if len(t) == 0 {
+			continue
+		}
+		// Strip whole parenthesis groups, never partial ones.
+		for len(t) >= 2 && t[0].text == "(" && t[len(t)-1].text == ")" {
+			budget -= len(t)
+			if budget < 0 {
+				return nil
+			}
+			depth := 0
+			whole := true
+			for i, x := range t {
+				if x.text == "(" {
+					depth++
+				}
+				if x.text == ")" {
+					depth--
+					if depth == 0 && i != len(t)-1 {
+						whole = false
+						break
+					}
+				}
+			}
+			if !whole {
+				break
+			}
+			t = t[1 : len(t)-1]
+		}
+		start := 0
+		budget -= len(t)
+		if budget < 0 {
+			return nil
+		}
+		for _, i := range topIndices(t) {
+			if word(t[i], "and") {
+				pending = append(pending, t[start:i])
+				start = i + 1
+			}
+		}
+		if start > 0 {
+			pending = append(pending, t[start:])
+			continue
+		}
+		if len(t) > 0 {
+			out = append(out, t)
+		}
+	}
+	return out
 }

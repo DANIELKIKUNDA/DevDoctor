@@ -35,6 +35,7 @@ type pythonResult struct {
 	Writes              []pythonSQL          `json:"writes"`
 	ORMWrites           []pythonSQL          `json:"orm_writes"`
 	Error               string               `json:"error"`
+	ErrorKind           string               `json:"error_kind,omitempty"`
 }
 
 // Read only explicitly classified source. -I -S excludes project modules,
@@ -77,21 +78,21 @@ func scanPython(ctx context.Context, tree scanTree, paths []string, readOnly map
 	for _, rel := range paths {
 		info, e := tree.stat(rel, true)
 		if e != nil {
-			return nil, e
+			return nil, diagnostic("ARCH_PYTHON_SOURCE_READ", "Python source could not be inspected.", rel, e)
 		}
 		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("non-regular Python source: %s", rel)
+			return nil, diagnostic("ARCH_PYTHON_SOURCE_NONREGULAR", "Python source is not a regular file.", rel, fmt.Errorf("non-regular Python source: %s", rel))
 		}
 		total += info.Size()
 		if total > maxSourceBytes {
-			return nil, diagnostic("ARCH_PYTHON_SOURCE_LIMIT", "The classified Python source batch exceeds 64 MiB.", "", fmt.Errorf("Python source batch exceeds 64 MiB; narrow the configured scope"))
+			return nil, diagnostic("ARCH_PYTHON_SOURCE_LIMIT", "The classified Python source batch exceeds 64 MiB while adding this file.", rel, fmt.Errorf("Python source batch exceeds 64 MiB; narrow the configured scope"))
 		}
 		b, e := tree.readFile(rel)
 		if e != nil {
-			return nil, e
+			return nil, diagnostic("ARCH_PYTHON_SOURCE_READ", "Python source could not be read.", rel, e)
 		}
 		if int64(len(b)) != info.Size() {
-			return nil, fmt.Errorf("Python source changed while reading: %s", rel)
+			return nil, diagnostic("ARCH_PYTHON_SOURCE_CHANGED", "Python source changed while reading.", rel, fmt.Errorf("Python source changed while reading: %s", rel))
 		}
 		if cache != nil {
 			key := reuseKey(rel, b, len(readOnly[rel]) > 0, dynamic)
@@ -153,6 +154,9 @@ func scanPython(ctx context.Context, tree scanTree, paths []string, readOnly map
 			return nil, diagnostic("ARCH_PYTHON_SOURCE_OMITTED", "The Python AST provider omitted a classified source file.", rel, fmt.Errorf("Python analysis omitted %s", rel))
 		}
 		if item.Error != "" {
+			if item.ErrorKind == "analysis" {
+				return nil, diagnostic("ARCH_PYTHON_SOURCE_ANALYSIS", "Python source could not be decoded or parsed; inspect this file and the analyzer.", rel, fmt.Errorf("Python source analysis failed for %s", rel))
+			}
 			return nil, diagnostic("ARCH_PYTHON_SYNTAX", "Python syntax analysis failed; inspect this file with the installed Python version.", rel, fmt.Errorf("Python syntax analysis failed for %s: %s", rel, item.Error))
 		}
 		result[rel] = item

@@ -1,6 +1,7 @@
 import ast, json, sys, base64, re
-money = {"amount","price","fee","fees","tax","discount","balance","salary","payment","total","montant","prix","solde","frais","taxe","remise","salaire","paiement"}
-metrics = money | {"age","score","grade","retards","lateness","absence","absences","credits","quantity","quantite","stock","capacity","seats","points","note","notes","moyenne","average","attendance"}
+payload = json.load(sys.stdin)
+money = set(payload["vocabulary"]["money"])
+metrics = set(payload["vocabulary"]["metrics"])
 noise = {"validate","validation","format","serialize","deserialize","render","display","parse","build","wire","configure","setup","to_dto","from_dto"}
 def words(name):
     return set(re.sub(r'([a-z])([A-Z])',r'\1_\2',name).lower().split('_'))
@@ -31,7 +32,7 @@ class Visitor(ast.NodeVisitor):
         if len(criteria)>=3 and len(names(node.test)&metrics)>=2: self.emit("BUSINESS_COMPLEX_CONDITION",node)
         self.generic_visit(node)
 out={}
-for path, data in json.load(sys.stdin).items():
+for path, data in payload["sources"].items():
     try:
         v=Visitor(); v.visit(ast.parse(base64.b64decode(data), filename="<source>"))
         out[path]={"signals":[{"line":l,"code":c} for l,c in sorted(v.signals)][:2000], "total":len(v.signals)}

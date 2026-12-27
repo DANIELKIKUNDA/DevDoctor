@@ -7,15 +7,21 @@ import (
 )
 
 var camel = regexp.MustCompile(`([a-z])([A-Z])`)
-var moneyName = regexp.MustCompile(`(?i)(^|[^A-Za-z])(?:amount|price|fee|fees|tax|discount|balance|salary|payment|total|montant|prix|solde|frais|taxe|remise|salaire|paiement)(?:[^a-z]|$)`)
-var metricName = regexp.MustCompile(`(?i)(^|[^A-Za-z])(?:age|score|grade|retards|lateness|absence|absences|credits|quantity|quantite|stock|capacity|seats|points|note|notes|moyenne|average|attendance)(?:[^a-z]|$)`)
 var comparison = regexp.MustCompile(`(?:<=?|>=?)\s*-?[0-9]+`)
 var arithmetic = regexp.MustCompile(`[A-Za-z0-9_.)]\s*[+*%-]\s*[A-Za-z0-9_(]`)
 var noiseName = regexp.MustCompile(`(?i)\b(?:validate|validation|format|serialize|deserialize|render|display|parse|configure|setup|bootstrap|wire)\w*\s*\(`)
 
 // This deliberately limited scanner rejects regex literals, templates, JSX and
 // ambiguous slash tokens. It never interprets project strings as source.
-func lexical(src string) ([]signal, bool) {
+func lexical(src string, terms vocabulary) ([]signal, bool) {
+	moneyWords := map[string]bool{}
+	metricWords := map[string]bool{}
+	for _, w := range terms.Money {
+		moneyWords[w] = true
+	}
+	for _, w := range terms.Metrics {
+		metricWords[w] = true
+	}
 	if !strings.Contains(src, "\n") {
 		src += "\n"
 	}
@@ -98,8 +104,11 @@ func lexical(src string) ([]signal, bool) {
 			continue
 		}
 		words := camel.ReplaceAllString(line, "${1}_${2}")
-		money := moneyName.MatchString(words)
-		metric := money || metricName.MatchString(words)
+		money, metric := false, false
+		for _, w := range strings.FieldsFunc(strings.ToLower(words), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+			money = money || moneyWords[w]
+			metric = metric || metricWords[w]
+		}
 		if money && arithmetic.MatchString(line) {
 			out = append(out, signal{"BUSINESS_MONEY_CALCULATION", i + 1})
 		}

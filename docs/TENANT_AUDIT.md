@@ -41,7 +41,16 @@ pas vérifié.
 - Comparaisons directes de la colonne tenant à un paramètre
   (`:school_id`, `%s`, `%(school_id)s`, `$1`, `?`) ou une valeur.
   Une égalité entre deux colonnes tenant ne suffit pas seule : il faut un
-  ancrage reconnu. Un filtre dans une sous-requête n'est pas réutilisé pour
+  ancrage reconnu. Les égalités explicites et conjunctives d'une jointure
+  interne peuvent transmettre cet ancrage, même à travers un alias non
+  inventorié : `JOIN students st ON st.school_id=f.school_id WHERE
+  f.school_id=:s` contraint la colonne configurée de `students` par égalité.
+  Cela n'attribue aucune propriété tenant à la table de `f` ; son alias doit
+  être résolu sans ambiguïté, et une correspondance `student_id=id`, une
+  clé étrangère supposée ou une autre colonne ne suffit pas. Les jointures
+  externes complexes, les disjonctions, les sous-requêtes et les expressions
+  enveloppant une égalité (p. ex. `(... = :s) IS FALSE`) restent conservatrices.
+  Un filtre dans une sous-requête n'est pas réutilisé pour
   justifier le périmètre de la requête extérieure.
 - Affectation explicite de la colonne tenant dans les écritures, valeur
   absente/NULL/complexe, modification de la colonne tenant, conflits

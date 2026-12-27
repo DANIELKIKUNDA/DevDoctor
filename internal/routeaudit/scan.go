@@ -41,13 +41,14 @@ const (
 
 func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 	r := Report{
-		Declared: []Route{}, Calls: []Call{}, Matched: []Match{}, PotentiallyUnused: []Route{},
+		Declared: []Route{}, Calls: []Call{}, Matched: []Match{}, PotentiallyUnused: []Route{}, NoFrontendTrace: []Route{}, AddressWithoutResolvedCall: []AddressReference{},
 		External: []ExternalRoute{}, UnmatchedCalls: []Call{}, Unresolved: []Observation{}, Unsupported: []Observation{}, AdvisoryOnly: true,
 		Limitations: []string{
 			"Inventaire statique : un appel trouvé n'est pas une preuve qu'il est exécuté ni qu'il aboutit.",
 			"Un appel absent des sources locales n'est pas une preuve d'inutilité : clients externes, applications mobiles, webhooks, supervision, intégrations et chemins calculés peuvent utiliser ces routes.",
 			"Seules les déclarations HTTP et les rattachements pris en charge sont résolus ; préfixes de proxy, génération de code, plugins, IPC Electron et autres protocoles ne sont pas prouvés.",
 			"Les modèles de chemin et valeurs de configuration par défaut sont des correspondances de forme, non des URL vérifiées en production.",
+			"Une trace d’adresse littérale, de suffixe ou de modèle dynamique ne prouve ni un appel HTTP ni sa méthode ; l’absence de trace détectée n’est pas une preuve d’inutilité.",
 		},
 	}
 	if ctx == nil {
@@ -261,6 +262,9 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 		return r, errors.New("trop d'observations pour un audit borné ; réduisez le périmètre")
 	}
 	sortReport(&r)
+	if err = classifyAddressTraces(ctx, &r, parsed, js, files); err != nil {
+		return r, err
+	}
 	return r, nil
 }
 

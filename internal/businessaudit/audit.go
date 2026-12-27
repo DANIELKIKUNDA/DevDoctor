@@ -30,6 +30,7 @@ type Policy struct {
 	IncludeLayers []string `json:"include_layers,omitempty"`
 	ExcludePaths  []string `json:"exclude_paths,omitempty"`
 	MaxFindings   int      `json:"max_findings,omitempty"`
+	BusinessTerms []string `json:"business_terms,omitempty"`
 }
 type Finding struct {
 	Code     string `json:"code"`
@@ -118,6 +119,12 @@ func ScanContext(ctx context.Context, project string, policies ...Policy) (Repor
 	if p.MaxFindings < 1 || p.MaxFindings > 2000 {
 		return Report{}, errors.New("max_findings must be between 1 and 2000")
 	}
+	terms, termErr := normalizeTerms(p.BusinessTerms)
+	if termErr != nil {
+		return Report{}, termErr
+	}
+	p.BusinessTerms = terms
+	termsVocab := vocab(terms)
 	p.Roots = append([]string(nil), p.Roots...)
 	p.ExcludePaths = append([]string(nil), p.ExcludePaths...)
 	p.IncludeLayers = append([]string(nil), p.IncludeLayers...)
@@ -140,7 +147,7 @@ func ScanContext(ctx context.Context, project string, policies ...Policy) (Repor
 		}
 		layers[strings.ToLower(l)] = true
 	}
-	r := Report{Status: "complete", Findings: []Finding{}, Unavailable: []Unavailable{}, Scope: p, Limitations: []string{"Conseils non bloquants, pas une certification DDD ni une preuve d’erreur métier.", "Python et TypeScript/JavaScript : AST sans résolution de types. Repli lexical limité explicitement indiqué. Autres langages non analysés.", "Les noms métier sont des indices ; règles métier sans ces noms et calculs indirects peuvent être manqués.", "Les tests, dossiers UI, validation, composition et techniques sont exclus par défaut; aucun contenu brut de source n’est reproduit."}}
+	r := Report{Status: "complete", Findings: []Finding{}, Unavailable: []Unavailable{}, Scope: p, Limitations: []string{"Conseils non bloquants, pas une certification DDD ni une preuve d’erreur métier.", "Python et TypeScript/JavaScript : AST sans résolution de types. Repli lexical limité explicitement indiqué. Autres langages non analysés.", "Les noms métier sont des indices ; vocabulaire métier personnalisable via business_terms. Les calculs indirects et règles sans ces noms peuvent être manqués.", "Les tests, dossiers UI, validation, composition et techniques sont exclus par défaut; aucun contenu brut de source n’est reproduit."}}
 	project, e := filepath.Abs(project)
 	if e != nil {
 		return r, e
@@ -312,7 +319,7 @@ func ScanContext(ctx context.Context, project string, policies ...Policy) (Repor
 	if len(python) > 0 {
 		ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
-		results, e := parsePython(ctx, project, python)
+		results, e := parsePython(ctx, project, python, termsVocab)
 		paths := make([]string, 0, len(python))
 		for path := range python {
 			paths = append(paths, path)
@@ -335,7 +342,7 @@ func ScanContext(ctx context.Context, project string, policies ...Policy) (Repor
 	}
 	if len(javascript) > 0 {
 		sub, cancel := context.WithTimeout(ctx, 45*time.Second)
-		results, err := parseTypeScript(sub, project, javascript)
+		results, err := parseTypeScript(sub, project, javascript, termsVocab)
 		cancel()
 		paths := make([]string, 0, len(javascript))
 		for path := range javascript {
@@ -349,7 +356,7 @@ func ScanContext(ctx context.Context, project string, policies ...Policy) (Repor
 					unavailable(path, "analyse AST TypeScript indisponible ; JSX non pris en charge par le repli lexical")
 					continue
 				}
-				signals, ok := lexical(string(javascript[path]))
+				signals, ok := lexical(string(javascript[path]), termsVocab)
 				if !ok {
 					unavailable(path, "analyse AST TypeScript indisponible ; syntaxe lexicale non prise en charge")
 					continue
@@ -390,28 +397,12 @@ func ScanContext(ctx context.Context, project string, policies ...Policy) (Repor
 	}
 	return r, nil
 }
-func parsePython(ctx context.Context, project string, sources map[string][]byte) (map[string]pythonItem, error) {
-	var interpreter string
-	for _, name := range []string{"python3", "python"} {
-		p, e := exec.LookPath(name)
-		if e != nil || !filepath.IsAbs(p) {
-			continue
-		}
-		p, e = filepath.EvalSymlinks(p)
-		if e != nil {
-			continue
-		}
-		rel, e := filepath.Rel(project, p)
-		if e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			continue
-		}
-		interpreter = p
-		break
+func parsePython(ctx context.Context, project string, sources map[string][]byte, terms vocabulary) (map[string]pythonItem, error) {
+	interpreter, e := trustedPythonInterpreter(ctx, project)
+	if e != nil {
+		return nil, e
 	}
-	if interpreter == "" {
-		return nil, errors.New("trusted Python unavailable")
-	}
-	payload, e := json.Marshal(sources)
+	payload, e := json.Marshal(providerInput{Sources: sources, Vocabulary: terms})
 	if e != nil {
 		return nil, e
 	}

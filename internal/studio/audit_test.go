@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -51,6 +52,16 @@ func TestStaticAuditBoundToProjectAndReadOnly(t *testing.T) {
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil || strings.Contains(w.Body.String(), other) {
 		t.Fatalf("bound audit %d %s", w.Code, w.Body.String())
 	}
+	correctAST := false
+	for _, m := range result.Metrics {
+		if m.Label == "Analyse syntaxique AST" && m.Count == 1 {
+			correctAST = true
+		}
+	}
+	if !correctAST {
+		t.Fatalf("real Python provider did not analyze source: %+v", result.Metrics)
+	}
+
 	w = call("POST", "audit-static", "http://"+host, p)
 	if w.Code != 200 || strings.Contains(w.Body.String(), "isolated.py") {
 		t.Fatalf("cross project report: %s", w.Body.String())
@@ -63,5 +74,33 @@ func TestStaticAuditBoundToProjectAndReadOnly(t *testing.T) {
 	c.mu.Unlock()
 	if w.Code != 409 {
 		t.Fatal("concurrent audit accepted")
+	}
+}
+
+func TestStudioProvidersRejectLaterCandidatePython(t *testing.T) {
+	root := t.TempDir()
+	other := t.TempDir()
+	external := t.TempDir()
+	unsafe := filepath.Join(other, "tools")
+	if e := os.Mkdir(unsafe, 0700); e != nil {
+		t.Fatal(e)
+	}
+	name := "python3"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	for _, dir := range []string{external, unsafe} {
+		if e := os.WriteFile(filepath.Join(dir, name), []byte("not executable test marker"), 0700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	t.Setenv("PATH", external+string(os.PathListSeparator)+unsafe)
+	t.Setenv("DEVDOCTOR_TYPESCRIPT_MODULE", "")
+	c, e := newCatalog([]string{root, other})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if c.upgradeProvidersOutside() {
+		t.Fatal("a later candidate-controlled Python executable was hidden by the first PATH entry")
 	}
 }

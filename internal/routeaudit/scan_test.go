@@ -203,3 +203,97 @@ func TestRealPilotOptional(t *testing.T) {
 		t.Logf("call %s %s %s", x.Method, x.Path, x.Evidence)
 	}
 }
+
+func TestAddressTraceSeparatesUnresolvedHelpersFromNoTrace(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_TYPESCRIPT_MODULE") == "" {
+		t.Skip("trusted TypeScript provider unavailable")
+	}
+	root := fixture(t, map[string]string{
+		"backend/app.py": `from fastapi import FastAPI
+app=FastAPI()
+@app.get('/api/v1/visible')
+def visible(): pass
+@app.get('/api/v1/students/list')
+def student_list(): pass
+@app.get('/api/v1/students/{id}/receipt')
+def receipt(): pass
+@app.get('/api/v1/school/summary')
+def summary(): pass
+@app.get('/api/v1/missing')
+def missing(): pass
+@app.get('/api/v1/other/method')
+def other(): pass
+@app.get('/api/v1/comment')
+def comment(): pass
+@app.get('/api/v1/private')
+def private(): pass
+@app.get('/api/v1/like')
+def similar(): pass
+`,
+		"frontend/src/index.ts": "import {remote} from './helper';\n" +
+			"fetch('/api/v1/visible');\n" +
+			"remote('/students/list');\n" +
+			"remote(`${unknownBase}/students/${student}/receipt`);\n" +
+			"remote(`/api/v1/school/summary${params()}`);\n" +
+			"fetch('/api/v1/other/method',{method:'POST'});\n" +
+			"// remote('/api/v1/comment');\n" +
+			"remote('https://example.invalid/api/v1/private?token=hidden_marker');\n" +
+			"remote('/api/v1/liked');\n",
+		"frontend/src/helper.ts": "export function remote(path:string){return globalThis.fetch(path,options())}\n",
+	})
+	r, e := Scan(context.Background(), root, Policy{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.Coverage.PythonProvider != "available" {
+		t.Skip("trusted Python provider unavailable")
+	}
+	raw, _ := json.Marshal(r)
+	var decoded struct {
+		No   []Route `json:"no_frontend_trace"`
+		With []struct {
+			Route    Route `json:"route"`
+			Evidence []struct {
+				File string
+				Line int
+				Kind string
+			} `json:"evidence"`
+		} `json:"address_without_resolved_call"`
+	}
+	if e = json.Unmarshal(raw, &decoded); e != nil {
+		t.Fatal(e)
+	}
+	if len(r.Matched) != 1 || len(r.PotentiallyUnused) != 8 || len(decoded.No) != 4 || len(decoded.With) != 4 {
+		t.Fatalf("categories not separated: matched=%d legacy=%d no=%d address=%d", len(r.Matched), len(r.PotentiallyUnused), len(decoded.No), len(decoded.With))
+	}
+	want := map[string]bool{"/api/v1/students/list": true, "/api/v1/students/{id}/receipt": true, "/api/v1/school/summary": true, "/api/v1/other/method": true}
+	for _, x := range decoded.With {
+		if !want[x.Route.Path] || len(x.Evidence) == 0 || x.Evidence[0].File != "frontend/src/index.ts" || x.Evidence[0].Line <= 0 || x.Evidence[0].Kind == "" {
+			t.Fatalf("unexpected trace %+v", x)
+		}
+	}
+	if strings.Contains(string(raw), "hidden_marker") || strings.Contains(string(raw), "example.invalid") {
+		t.Fatal("external URL/query leaked")
+	}
+}
+
+func TestAddressTraceBoundsAndNoGenericSuffix(t *testing.T) {
+	routes := []Route{{Method: "GET", Path: "/api/v1/details/item", Resolved: true}, {Method: "GET", Path: "/api/v1/elsewhere/item", Resolved: true}}
+	r := Report{PotentiallyUnused: routes}
+	f := "frontend/src/trace.ts"
+	p := parsedFile{Traces: []addressTrace{{Path: "/item", Line: 1, Kind: "literal"}}}
+	for i := 0; i < 12; i++ {
+		p.Traces = append(p.Traces, addressTrace{Path: "/details/item", Line: i + 2, Kind: "literal"})
+	}
+	data := map[string]parsedFile{f: p}
+	if e := classifyAddressTraces(context.Background(), &r, data, map[string]source{f: {Frontend: true}}, []string{f}); e != nil {
+		t.Fatal(e)
+	}
+	if len(r.NoFrontendTrace) != 1 || r.NoFrontendTrace[0] != routes[1] || len(r.AddressWithoutResolvedCall) != 1 {
+		t.Fatalf("wrong partition %+v", r)
+	}
+	x := r.AddressWithoutResolvedCall[0]
+	if len(x.Evidence) != maxTraceEvidence || x.EvidenceOmitted != 4 || x.Evidence[0].Kind != "suffix_literal" {
+		t.Fatalf("trace cap %+v", x)
+	}
+}

@@ -3,6 +3,7 @@ package businessaudit
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -207,5 +208,124 @@ func TestProviderRejectsCanonicalProjectAlias(t *testing.T) {
 	}
 	if _, _, e := resolveTSProvider(project, filepath.Join(bin, "devdoctor"), filepath.Join(aliasProject, "typescript.js")); e == nil {
 		t.Fatal("aliased provider within canonical project accepted")
+	}
+}
+
+func TestBusinessAbandonmentAndTechnicalTotals(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "application/metrics.py", "if abandons * 100 / inscrits > 10:\n    pass\ntotal_memory = total * 1024\nif total_disk > 100:\n    pass\nif totals > 100:\n    pass\namount = price * 2\n")
+	r, e := Scan(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.FilesAST != 1 {
+		t.Skip("Python AST unavailable")
+	}
+	foundThreshold, foundMoney := false, false
+	for _, f := range r.Findings {
+		if f.Line == 1 && f.Code == "BUSINESS_FIXED_THRESHOLD" {
+			foundThreshold = true
+		}
+		if f.Line == 8 && f.Code == "BUSINESS_MONEY_CALCULATION" {
+			foundMoney = true
+		}
+		if f.Line >= 3 && f.Line <= 7 {
+			t.Errorf("technical total false positive: %+v", f)
+		}
+	}
+	if !foundThreshold || !foundMoney {
+		t.Fatalf("missing expected business signals: %+v", r.Findings)
+	}
+}
+func TestBusinessAbandonmentAndTechnicalTotalsTS(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_TYPESCRIPT_MODULE") == "" {
+		t.Skip("trusted TypeScript compiler not configured")
+	}
+	root := t.TempDir()
+	put(t, root, "application/metrics.ts", "if (abandons * 100 / inscrits > 10) {}\nconst totalMemory = total * 1024;\nif (totalDisk > 100) {}\nif (totals > 100) {}\nconst amount = price * 2;\n")
+	r, e := Scan(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.FilesAST != 1 {
+		t.Fatalf("TS AST unavailable: %+v", r)
+	}
+	foundThreshold, foundMoney := false, false
+	for _, f := range r.Findings {
+		if f.Line == 1 && f.Code == "BUSINESS_FIXED_THRESHOLD" {
+			foundThreshold = true
+		}
+		if f.Line == 5 && f.Code == "BUSINESS_MONEY_CALCULATION" {
+			foundMoney = true
+		}
+		if f.Line >= 2 && f.Line <= 4 {
+			t.Errorf("technical total false positive: %+v", f)
+		}
+	}
+	if !foundThreshold || !foundMoney {
+		t.Fatalf("missing expected business signals: %+v", r.Findings)
+	}
+}
+
+func TestCustomBusinessVocabulary(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "application/metrics.py", "if retention > 80:\n    pass\nif retention * 2 > 90:\n    pass\nif retentional > 90:\n    pass\nif totalDisk > 100:\n    pass\n")
+	put(t, root, "application/metrics.ts", "if (retentionRate > 80) {}\nif (retention * 2 > 90) {}\nif (retentional > 90) {}\nif (totalDisk > 100) {}\n")
+	initial, e := Scan(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(initial.Findings) != 0 {
+		t.Fatalf("custom term unexpectedly built in: %+v", initial.Findings)
+	}
+	r, e := Scan(root, Policy{BusinessTerms: []string{" Retention ", "retention"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if len(r.Scope.BusinessTerms) != 1 || r.Scope.BusinessTerms[0] != "retention" {
+		t.Fatalf("scope not normalized: %+v", r.Scope)
+	}
+	counts := map[string]int{}
+	for _, f := range r.Findings {
+		if f.Line > 3 || f.Code != "BUSINESS_FIXED_THRESHOLD" || f.Severity != "warning" {
+			t.Fatalf("false signal: %+v", f)
+		}
+		counts[f.File]++
+	}
+	if counts["application/metrics.ts"] != 2 {
+		t.Fatalf("missing TS thresholds: %+v", r)
+	}
+	pythonAvailable := true
+	for _, u := range r.Unavailable {
+		if u.File == "application/metrics.py" {
+			pythonAvailable = false
+		}
+	}
+	if pythonAvailable && counts["application/metrics.py"] != 2 {
+		t.Fatalf("missing Python thresholds: %+v", r)
+	}
+	if os.Getenv("DEVDOCTOR_TYPESCRIPT_MODULE") != "" && r.FilesLexical != 0 {
+		t.Fatalf("expected AST coverage: %+v", r)
+	}
+}
+func TestBusinessTermsLexicalFallbackCoverage(t *testing.T) {
+	t.Setenv("DEVDOCTOR_TYPESCRIPT_MODULE", "invalid")
+	root := t.TempDir()
+	put(t, root, "api/limited.js", "// retention > 80\nif (retention * 2 > 80) {}\nif (totalDisk > 100) {}\n")
+	put(t, root, "api/division.js", "if (abandons * 100 / inscrits > 10) {}\n")
+	r, e := Scan(root, Policy{BusinessTerms: []string{"retention"}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.Status != "partial" || r.FilesLexical != 1 || r.FilesUnavailable != 1 || r.FilesAST != 0 || len(r.Findings) != 1 || r.Findings[0].Line != 2 || r.Findings[0].Code != "BUSINESS_FIXED_THRESHOLD" {
+		t.Fatalf("%+v", r)
+	}
+}
+func TestBusinessTermsRejectInvalid(t *testing.T) {
+	root := t.TempDir()
+	for _, terms := range [][]string{{"a"}, {"retention.*"}, {"some term"}, {"../outside"}, {"123"}, {"a_b"}, {strings.Repeat("a", 41)}, make([]string, 101)} {
+		if _, e := Scan(root, Policy{BusinessTerms: terms}); e == nil {
+			t.Fatalf("invalid terms accepted: %q", terms)
+		}
 	}
 }

@@ -221,13 +221,14 @@ jobs:
           node-version: '22'
       - name: Install pinned browser test provider
         run: |
-          npm install --prefix "$RUNNER_TEMP/devdoctor-browser" --ignore-scripts --no-audit --no-fund playwright-core@1.51.1
+          npm install --prefix "$RUNNER_TEMP/devdoctor-browser" --ignore-scripts --no-audit --no-fund playwright-core@1.51.1 typescript@5.8.3
           node "$RUNNER_TEMP/devdoctor-browser/node_modules/playwright-core/cli.js" install --with-deps chromium
       - name: Studio browser acceptance and graphical approval
         env:
           DEVDOCTOR_GRAPHICAL_BROWSER: '1'
         run: |
           export DEVDOCTOR_PLAYWRIGHT_MODULE="$RUNNER_TEMP/devdoctor-browser/node_modules/playwright-core"
+          export DEVDOCTOR_TYPESCRIPT_MODULE="$RUNNER_TEMP/devdoctor-browser/node_modules/typescript/lib/typescript.js"
           go build -o "$RUNNER_TEMP/devdoctor" ./cmd/devdoctor
           node scripts/test-studio-browser.cjs "$RUNNER_TEMP/devdoctor"
           node scripts/test-studio-audits-browser.cjs "$RUNNER_TEMP/devdoctor"
@@ -292,4 +293,63 @@ jobs:
         with:
           name: devdoctor-rc5-behavior
           path: ${{ runner.temp }}/devdoctor-rc5-behavior.json
+          if-no-files-found: ignore
+
+  rc6-windows-python-alias:
+    name: rc6-windows-python-3.13-alias
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Native Windows test with a controlled Microsoft Store alias
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $fixture = Join-Path $env:RUNNER_TEMP 'devdoctor-python-alias-fixture'
+          $fake = Join-Path $fixture 'Microsoft\WindowsApps'
+          New-Item -ItemType Directory -Path $fake -Force | Out-Null
+          @'
+          package main
+          import ("fmt"; "os")
+          func main() { fmt.Fprintln(os.Stderr,"Controlled Microsoft Store alias: not an interpreter"); os.Exit(49) }
+          '@ | Set-Content -Encoding utf8 (Join-Path $fixture 'alias.go')
+          go build -trimpath -o (Join-Path $fake 'python3.exe') (Join-Path $fixture 'alias.go')
+          if ($LASTEXITCODE -ne 0) { throw 'Alias fixture build failed' }
+          $env:PATH = "$fake;$env:PATH"
+          if ((Get-Command python3.exe).Source -ne (Join-Path $fake 'python3.exe')) { throw 'Alias not first on PATH' }
+          & (Get-Command python3.exe).Source --version
+          if ($LASTEXITCODE -ne 49) { throw 'Alias fixture unexpectedly responded as Python' }
+          python -I -S -c "import sys; assert sys.version_info[:2]==(3,13); print(sys.version)"
+          if ($LASTEXITCODE -ne 0) { throw 'Real Python 3.13 not available' }
+          npm install --prefix "$env:RUNNER_TEMP/devdoctor-alias-ts" --ignore-scripts --no-audit --no-fund typescript@5.8.3
+          if ($LASTEXITCODE -ne 0) { throw 'TypeScript provider failed' }
+          $env:DEVDOCTOR_TYPESCRIPT_MODULE = Join-Path $env:RUNNER_TEMP 'devdoctor-alias-ts\node_modules\typescript\lib\typescript.js'
+          go test ./internal/businessaudit ./internal/tenantaudit ./internal/routeaudit ./internal/audit -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw 'Audit regression tests failed with mock WindowsApps alias' }
+          go test ./internal/studio -run '^(TestStaticAuditBoundToProjectAndReadOnly|TestStudioProvidersRejectLaterCandidatePython)$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw 'Studio audit with controlled alias failed' }
+          $env:DEVDOCTOR_EMPTY_632 = '1'
+          go test ./internal/architecture ./internal/cli -run '^TestRC6Empty' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw 'Empty source regression failed under Python 3.13' }
+          go build -trimpath -o (Join-Path $fixture 'devdoctor.exe') ./cmd/devdoctor
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed' }
+          python -B scripts/validate-rc5.py --static-fixture-only --devdoctor (Join-Path $fixture 'devdoctor.exe') --output (Join-Path $env:RUNNER_TEMP 'rc6-python313-alias.json')
+          if ($LASTEXITCODE -ne 0) { throw 'RC5 robot failed on native Windows with controlled alias' }
+      - name: Upload Windows alias regression evidence
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc6-windows-python313-alias
+          path: ${{ runner.temp }}/rc6-python313-alias.json
           if-no-files-found: ignore

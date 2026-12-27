@@ -309,3 +309,35 @@ func TestQuickFingerprintRootAliasAndEscapingChild(t *testing.T) {
 		t.Fatal("copy accepted escaping child")
 	}
 }
+
+// A native global autocrlf preference may normalize CRLF while adding files.
+// Sanitized Git deliberately omits other global config (including executable
+// filters), so it may conservatively report additional CRLF changes. An
+// explicitly reviewed repository-local line-ending preference is respected.
+func TestQuickCRLFConservativeGlobalConfigAndExplicitLocalPreference(t *testing.T) {
+	root := t.TempDir()
+	global := filepath.Join(t.TempDir(), "gitconfig")
+	write(t, global, "[core]\n\tautocrlf = true\n")
+	t.Setenv("GIT_CONFIG_GLOBAL", global)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	git(t, root, "init", "-q")
+	write(t, filepath.Join(root, "a.py"), "x=1\r\n")
+	write(t, filepath.Join(root, "b.py"), "y=2\r\n")
+	git(t, root, "add", ".")
+	git(t, root, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "base")
+	base := git(t, root, "rev-parse", "HEAD")
+	write(t, filepath.Join(root, "a.py"), "x=3\r\n")
+	native := git(t, root, "diff", "--name-only", base, "--")
+	if native != "a.py" {
+		t.Fatalf("fixture did not reproduce native normalization: %q", native)
+	}
+	files, _, e := quickChanges(context.Background(), root, base)
+	if e != nil || strings.Join(files, ",") != "a.py,b.py" {
+		t.Fatalf("expected safe conservative inventory: %v %v", files, e)
+	}
+	git(t, root, "config", "core.autocrlf", "true")
+	files, _, e = quickChanges(context.Background(), root, base)
+	if e != nil || strings.Join(files, ",") != "a.py" {
+		t.Fatalf("explicit local preference not respected: %v %v", files, e)
+	}
+}

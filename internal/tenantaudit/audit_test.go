@@ -237,3 +237,49 @@ func TestMissingPythonProviderKeepsSQLReportIncomplete(t *testing.T) {
 		t.Fatal("cancelled scan was reported as completed")
 	}
 }
+
+// family_guardians is intentionally NOT in the tenant inventory. The explicit
+// equality still binds the listed tables mathematically to the parameter.
+func TestSQLTransitiveTenantBridgeFromActualEduSync(t *testing.T) {
+	for _, q := range []string{
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.family_id=f.family_id AND st.school_id=f.school_id WHERE f.school_id=:s AND f.active`,
+		`SELECT DISTINCT st.id::text AS id,concat_ws(' ',st.last_name,st.middle_name,st.first_name) AS full_name,st.matricule,
+ c.id::text AS class_id,c.label AS class_label,sec.label AS section_label
+ FROM family_guardians f JOIN students st ON st.family_id=f.family_id AND st.school_id=f.school_id AND st.status='ACTIVE'
+ JOIN enrollments e ON e.student_id=st.id AND e.school_id=st.school_id AND e.status='VALIDATED'
+ JOIN academic_years y ON y.id=e.academic_year_id AND y.status='ACTIVE'
+ JOIN school_classes c ON c.id=e.class_id JOIN school_sections sec ON sec.id=c.section_id
+ WHERE f.school_id=:s AND f.guardian_id=:g AND f.active ORDER BY 2`,
+		`SELECT st.id FROM family_guardians f INNER JOIN students st ON (f.school_id=st.school_id) JOIN enrollments e ON (st.school_id=e.school_id AND e.student_id=st.id) WHERE (:s=f.school_id)`,
+	} {
+		if r := sqlFindings(t, q); r.TenantSQL != 1 || r.FindingCount != 0 {
+			t.Errorf("explicit anchored equality not recognized: %+v", r)
+		}
+	}
+}
+func TestSQLTransitiveTenantBridgeNeverAssumesScope(t *testing.T) {
+	for _, q := range []string{
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.family_id=f.family_id WHERE f.school_id=:s`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE f.guardian_id=:s`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE x.school_id=:s`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE f.school_id=:s OR true`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id OR true WHERE f.school_id=:s`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON (st.school_id=f.school_id) IS FALSE WHERE f.school_id=:s`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE (f.school_id=:s) IS FALSE`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE f.school_id=:s+1`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE "F".school_id=:s`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE f."School_ID"=:s`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE CASE WHEN f.school_id=:s THEN false ELSE true END`,
+
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id WHERE EXISTS(SELECT 1 FROM enrollments f WHERE f.school_id=:s)`,
+		`SELECT st.id FROM family_guardians f JOIN students st ON st.school_id=f.school_id JOIN enrollments f ON f.id=st.id WHERE f.school_id=:s`,
+		`SELECT st.id FROM students st LEFT JOIN enrollments e ON st.school_id=e.school_id WHERE e.school_id=:s`, // conservatively no reverse ON inference
+		`SELECT st.id FROM students st FULL JOIN enrollments e ON st.school_id=e.school_id WHERE st.school_id=:s`,
+		`SELECT st.id FROM family_guardians f RIGHT JOIN students st ON st.school_id=f.school_id AND f.school_id=:s`,
+		`SELECT st.id FROM students st WHERE (st.school_id=:s) IS FALSE`,
+	} {
+		if r := sqlFindings(t, q); r.FindingCount == 0 {
+			t.Errorf("unsafe scope accepted: %s", q)
+		}
+	}
+}

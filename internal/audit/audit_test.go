@@ -43,3 +43,35 @@ func TestPolicyLimits(t *testing.T) {
 		t.Fatal("accepted directory")
 	}
 }
+
+func TestRouteSummarySeparatesAddressFromNoTrace(t *testing.T) {
+	route1 := map[string]any{"method": "GET", "path": "/one", "file": "backend/router.py", "line": 3}
+	route2 := map[string]any{"method": "POST", "path": "/two", "file": "backend/router.py", "line": 5}
+	result := map[string]any{
+		"potentially_unused":            []any{route1, route2},
+		"no_frontend_trace":             []any{route1},
+		"address_without_resolved_call": []any{map[string]any{"route": route2, "evidence": []any{map[string]any{"file": "frontend/helper.ts", "line": 9, "kind": "literal", "source": "DO_NOT_SHOW"}}}},
+	}
+	s, e := Summarize("routes", result)
+	if e != nil {
+		t.Fatal(e)
+	}
+	found := map[string]int{}
+	for _, v := range s.Metrics {
+		found[v.Label] = v.Count
+	}
+	if found["Aucune trace d’adresse détectée"] != 1 || found["Adresse repérée, appel non résolu"] != 1 {
+		t.Fatalf("separate metrics missing: %+v", s.Metrics)
+	}
+	if len(s.Observations) != 2 {
+		t.Fatalf("duplicate or missing observations: %+v", s.Observations)
+	}
+	for _, o := range s.Observations {
+		if strings.Contains(o.Detail, "DO_NOT_SHOW") {
+			t.Fatal("raw source leaked")
+		}
+	}
+	if s.Observations[1].File != "frontend/helper.ts" || s.Observations[1].Line != 9 {
+		t.Fatalf("frontend trace missing: %+v", s.Observations)
+	}
+}

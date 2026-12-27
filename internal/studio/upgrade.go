@@ -20,10 +20,44 @@ import (
 // New policy proposals are not approvals. The original manifest, policy,
 // base commit and active review state are never altered by these methods.
 func (c *projectCatalog) upgradeProvidersOutside() bool {
-	for _, name := range []string{"python3", "python", "node"} {
-		if executable, e := exec.LookPath(name); e == nil && !c.providerOutside(executable) {
-			return false
+	// Business and tenant audits may try a later PATH entry after a fake
+	// Python launcher. Check all absolute candidates against every selected
+	// project before any analyzer can probe a candidate-controlled binary.
+	names := []string{"python3", "python"}
+	if runtime.GOOS == "windows" {
+		names = []string{"python3.exe", "python.exe"}
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) {
+			continue
 		}
+		for _, name := range names {
+			path := filepath.Join(dir, name)
+			// Windows Store execution aliases may be reparse points that
+			// cannot even be opened by Lstat. The shared audit provider
+			// intentionally never probes them; still reject a readable
+			// alias directory owned by a selected candidate.
+			if runtime.GOOS == "windows" && strings.EqualFold(filepath.Base(dir), "WindowsApps") {
+				if _, err := os.Stat(dir); err == nil && !c.externalPath(path) {
+					return false
+				}
+				continue
+			}
+			if _, err := os.Lstat(path); os.IsNotExist(err) {
+				continue
+			} else if err != nil {
+				return false
+			}
+			if !c.externalPath(path) {
+				return false
+			}
+			if resolved, e := filepath.EvalSymlinks(path); e == nil && !c.externalPath(resolved) {
+				return false
+			}
+		}
+	}
+	if executable, e := exec.LookPath("node"); e == nil && !c.providerOutside(executable) {
+		return false
 	}
 	provider := os.Getenv("DEVDOCTOR_TYPESCRIPT_MODULE")
 	return provider == "" || c.providerOutside(provider)

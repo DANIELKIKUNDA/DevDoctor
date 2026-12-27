@@ -73,7 +73,10 @@ toujours sélectionné. La sécurité reste systématique. Si un changement
 est inconnu, structurel, de configuration ou de dépendances, DevDoctor
 sélectionne tous les contrôles approuvés disponibles, plutôt que deviner.
 Les contrôles non sélectionnés sont explicitement indiqués, jamais
-comptés comme réussis.
+comptés comme réussis. Git est interrogé sans les filtres globaux exécutables.
+Une conversion CRLF/LF propre à la configuration globale peut faire apparaître
+des modifications supplémentaires et déclencher un contrôle complet prudent.
+Ne modifiez pas la configuration Git du projet sans revue du responsable.
 
 Les outils sont réellement exécutés par arguments directs avec un timeout,
 dans une copie temporaire des sources Git non ignorées. Pas de contenu

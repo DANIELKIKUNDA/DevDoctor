@@ -365,19 +365,25 @@ def dynamic_imports(tree):
     return fixed, unknown
 
 
-results = {}
-request = json.load(sys.stdin)
-read_only = set(request["read_only"])
-for filename, encoded in request["sources"].items():
-    check_writes = filename in read_only
+def analyze_source(filename, encoded, check_writes, dynamic):
     result = {"imports": [], "sql": [], "writes": [], "orm_writes": []}
-    results[filename] = result
     try:
-        tree = ast.parse(base64.b64decode(encoded), filename=filename)
+        # Only strict base64 of the original source is a valid protocol
+        # value. An empty string is valid; JSON null and invalid base64
+        # must never be treated as an empty source.
+        if not isinstance(encoded, str):
+            raise TypeError("invalid source payload")
+        source = base64.b64decode(encoded, validate=True)
+    except (TypeError, ValueError):
+        result["error"] = "source analysis could not decode this file"
+        result["error_kind"] = "analysis"
+        return result
+    try:
+        tree = ast.parse(source, filename=filename)
     except (SyntaxError, ValueError) as error:
         result["error"] = "invalid syntax at line " + str(getattr(error, "lineno", "?"))
-        continue
-    if request.get("dynamic_imports", False):
+        return result
+    if dynamic:
         result["dynamic_imports"], result["unverifiable_imports"] = dynamic_imports(tree)
     joined_parts = set()
     docstrings = set()
@@ -415,4 +421,21 @@ for filename, encoded in request["sources"].items():
     result["writes"].sort(key=lambda item: (item["line"], item["fingerprint"]))
     result["imports"].sort(key=lambda item: (item["line"], item["module"], item["name"]))
     result["sql"].sort(key=lambda item: (item["line"], item["fingerprint"]))
+    return result
+
+
+results = {}
+request = json.load(sys.stdin)
+read_only = set(request["read_only"])
+for filename, encoded in request["sources"].items():
+    try:
+        results[filename] = analyze_source(
+            filename, encoded, filename in read_only,
+            request.get("dynamic_imports", False),
+        )
+    except Exception:
+        # Unexpected per-source parser/analyzer errors fail closed, with
+        # the source identity but no raw source, traceback or secrets.
+        results[filename] = {"error": "source analysis could not complete this file",
+                             "error_kind": "analysis"}
 json.dump(results, sys.stdout)

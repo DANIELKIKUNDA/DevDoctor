@@ -33,7 +33,7 @@ def git(project, *args):
 def write(path, data):
     need(not path.exists() and not path.is_symlink(), f"refusing overwrite {path.name}")
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(data, encoding="utf-8")
+    path.write_text(data, encoding="utf-8", newline="\n")
 
 def jsonfile(path, value):
     write(path, json.dumps(value, indent=2, sort_keys=True)+"\n")
@@ -43,6 +43,10 @@ def initialize(project):
     git(project,"init","-q")
     git(project,"config","user.email","fixture@example.invalid")
     git(project,"config","user.name","Fixture")
+    # Runner global defaults differ (Windows frequently uses autocrlf=true).
+    # Keep synthetic Git blob and worktree bytes identical without changing
+    # global/system settings; DevDoctor deliberately disables those settings.
+    git(project,"config","--local","core.autocrlf","false")
 
 def pin_policy(project, trusted, base, layer, python_root, common_nonempty=False, ext=None):
     policy=trusted/"architecture.yaml"
@@ -193,7 +197,7 @@ def real_probe(old,new,project,base,layer,ext,python_root,trusted,record):
         need(any(PROBE in rel for rel in injected.get("changed_files",[])),"quick omitted new probe file")
         run_loop_repair(new,project,manifest,digest,trusted,probe,ext,record,
                         (brief(baseline).get("inventory") or {}).get("scope_status")=="partial")
-        probe.write_text(corrected_source(ext),encoding="utf-8")
+        probe.write_text(corrected_source(ext),encoding="utf-8",newline="\n")
         review_pair(old,new,project,manifest,digest,record,"repaired",0)
     finally:
         probe.unlink()
@@ -213,7 +217,7 @@ def run_loop_repair(binary,project,manifest,digest,trusted,probe,ext,record,part
     need(c==10 and d0.get("action")=="correct" and d0.get("corrections")==1,
          "initial workflow must request one correction")
     need(session.is_file(),"initial correction session missing")
-    probe.write_text(corrected_source(ext),encoding="utf-8")
+    probe.write_text(corrected_source(ext),encoding="utf-8",newline="\n")
     c,d,m=run(binary,project,["workflow","step",manifest,digest,session])
     record["loop_after_repair"]={**m,**arch_evidence(d)}
     d1=m.get("decision",{})
@@ -223,7 +227,7 @@ def run_loop_repair(binary,project,manifest,digest,trusted,probe,ext,record,part
     else:
         need(c==0 and d1.get("action")=="review_ready","corrected workflow step failed")
     need(d1.get("delivery_certified") is False,"correction falsely certified delivery")
-    probe.write_text(trap_source(ext),encoding="utf-8")
+    probe.write_text(trap_source(ext),encoding="utf-8",newline="\n")
     no_progress=trusted/"no-progress.json"
     c,d,m=run(binary,project,["workflow","start",manifest,digest,no_progress])
     record["no_progress_start"]={**m,**arch_evidence(d)}
@@ -238,7 +242,7 @@ def run_loop_repair(binary,project,manifest,digest,trusted,probe,ext,record,part
     c,d,m=run(binary,project,["workflow","start",manifest,digest,cosmetic])
     record["cosmetic_start"]={**m,**arch_evidence(d)}
     need(c==10 and m.get("decision",{}).get("action")=="correct","cosmetic session start failed")
-    probe.write_text(trap_source(ext)+("\n# cosmetic\n" if ext==".py" else "\n// cosmetic\n"),encoding="utf-8")
+    probe.write_text(trap_source(ext)+("\n# cosmetic\n" if ext==".py" else "\n// cosmetic\n"),encoding="utf-8",newline="\n")
     c,d,m=run(binary,project,["workflow","step",manifest,digest,cosmetic])
     record["cosmetic_no_progress"]={**m,**arch_evidence(d)}
     d3=m.get("decision",{})
@@ -264,12 +268,12 @@ def budget_fixture(binary,temp,record):
         c,d,m=run(binary,project,["workflow","start",approval,digest,session])
         record["start"]={**m,**arch_evidence(d)}
         need(c==10 and m["decision"]["corrections"]==1 and m["decision"]["total_findings"]==3,"budget fixture missing first correction")
-        paths[0].write_text("value = 42\n")
+        paths[0].write_text("value = 42\n",encoding="utf-8",newline="\n")
         c,d,m=run(binary,project,["workflow","step",approval,digest,session])
         record["progress"]={**m,**arch_evidence(d)}
         need(c==10 and m["decision"]["corrections"]==2 and m["decision"]["reason"]=="progress"
              and m["decision"]["total_findings"]==2,"budget fixture did not request second true correction")
-        paths[1].write_text("value = 42\n")
+        paths[1].write_text("value = 42\n",encoding="utf-8",newline="\n")
         c,d,m=run(binary,project,["workflow","step",approval,digest,session])
         record["budget_exhausted"]={**m,**arch_evidence(d)}
         need(c==14 and m["decision"]["corrections"]==2 and m["decision"]["reason"]=="correction_budget"
@@ -335,13 +339,14 @@ else:
         stages={row.get("id"):row.get("status") for row in raw}
         executions=check_log.read_text(encoding="utf-8").splitlines() if check_log.is_file() else []
         record[label]={**m,"stages":stages,"delivery_certified":d.get("delivery_certified"),
-                       "executions":executions,"selected_count":d.get("selected_count"),"skipped_count":d.get("skipped_count")}
+                       "executions":executions,"selected_count":d.get("selected_count"),"skipped_count":d.get("skipped_count"),
+                       "selection_reason":d.get("selection_reason"),"changed_count":d.get("changed_count")}
         need(c==expected,f"gate {label}: wrong exit {c}")
         if not full:
             need(d.get("delivery_certified") is False,"quick gate falsely certified delivery")
             need(all(line.endswith(" isolated_copy") for line in executions),"quick gate ran a check in original fixture")
         return stages
-    source.write_text("value = 43\n")
+    source.write_text("value = 43\n",encoding="utf-8",newline="\n")
     full=check("full_backend_fixture",0,full=True)
     need(all(full.get(k)=="PASS" for k in ("safety-fixture","backend-fixture","frontend-fixture")),
          "full gate did not run all checks")
@@ -353,7 +358,7 @@ else:
     need(len(record["target_backend"]["executions"])==2,"quick gate selected checks did not actually execute")
     record["check_selection"]={"full_executed":3,"quick_executed":2,"skipped":1,
                                "check_count_reduction_percent":round(100/3,2)}
-    source.write_text("value = 99\n")
+    source.write_text("value = 99\n",encoding="utf-8",newline="\n")
     stages=check("failed_backend",10)
     need(stages.get("backend-fixture")=="FAIL","real backend check failure not detected")
     # Gate session requests a correction only for an actually executed failing
@@ -364,7 +369,7 @@ else:
     record["gate_loop_start"]={**m,"executions":check_log.read_text().splitlines()}
     need(c==10 and m.get("decision",{}).get("action")=="correct"
          and m.get("decision",{}).get("corrections")==1,"failed approved check did not request correction")
-    source.write_text("value = 43\n")
+    source.write_text("value = 43\n",encoding="utf-8",newline="\n")
     check_log.unlink()
     c,d,m=run(binary,project,["workflow","step-gate",gate,digest,gate_session])
     record["gate_loop_repaired"]={**m,"executions":check_log.read_text().splitlines()}
@@ -374,7 +379,7 @@ else:
     c,d,m=run(binary,project,["workflow","step-gate",gate,digest,gate_session])
     record["gate_terminal_rejected"]=m
     need(c!=0 and not check_log.exists() and sha(gate_session)==frozen,"terminal gate session executed again")
-    source.write_text("value = 99\n")
+    source.write_text("value = 99\n",encoding="utf-8",newline="\n")
     stop_session=trusted/"gate-stop.json"
     c,d,m=run(binary,project,["workflow","start-gate",gate,digest,stop_session])
     record["gate_no_progress_start"]=m
@@ -384,7 +389,7 @@ else:
     need(c==14 and m.get("decision",{}).get("action")=="stop"
          and m.get("decision",{}).get("reason")=="repeated_worktree","unchanged gate failures did not stop")
     git(project,"restore",str(source.relative_to(project)))
-    readme=project/"README.md";readme.write_text("unmapped content\n")
+    readme=project/"README.md";readme.write_text("unmapped content\n",encoding="utf-8",newline="\n")
     stages=check("unmapped_all",0)
     need(all(stages.get(k)=="PASS" for k in ("safety-fixture","backend-fixture","frontend-fixture")),
          "unmapped change did not select all checks")

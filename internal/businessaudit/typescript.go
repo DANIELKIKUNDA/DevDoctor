@@ -68,7 +68,7 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	}
 	return b.Buffer.Write(p)
 }
-func parseTypeScript(ctx context.Context, project string, sources map[string][]byte) (map[string]pythonItem, error) {
+func parseTypeScript(ctx context.Context, project string, sources map[string][]byte, terms vocabulary) (map[string]pythonItem, error) {
 	project, e := filepath.EvalSymlinks(project)
 	if e != nil || !filepath.IsAbs(project) {
 		return nil, errors.New("canonical project root unavailable")
@@ -104,7 +104,7 @@ func parseTypeScript(ctx context.Context, project string, sources map[string][]b
 			return nil, e
 		}
 	}
-	payload, e := json.Marshal(sources)
+	payload, e := json.Marshal(providerInput{Sources: sources, Vocabulary: terms})
 	if e != nil {
 		return nil, e
 	}

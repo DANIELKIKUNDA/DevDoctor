@@ -1,8 +1,9 @@
 // Trusted static parser; never evaluate candidate text or load its config.
 const ts=require(process.argv[1]);
-const sources=JSON.parse(require('fs').readFileSync(0,'utf8'));
-const money=new Set('amount price fee fees tax discount balance salary payment total montant prix solde frais taxe remise salaire paiement'.split(' '));
-const metrics=new Set([...money,...'age score grade retards lateness absence absences credits quantity quantite stock capacity seats points note notes moyenne average attendance'.split(' ')]);
+const payload=JSON.parse(require('fs').readFileSync(0,'utf8'));
+const sources=payload.sources;
+const money=new Set(payload.vocabulary.money);
+const metrics=new Set(payload.vocabulary.metrics);
 const noise=new Set('validate validation format serialize deserialize render display parse build wire configure setup to_dto from_dto'.split(' '));
 const words=s=>String(s||'').replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase().split('_');
 const has=(a,b)=>[...a].some(v=>b.has(v));
