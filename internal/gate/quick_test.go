@@ -264,3 +264,48 @@ func TestQuickWriteHelper(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+// macOS exposes /var as a symlink to /private/var. Simulate the same root
+// alias on Linux without treating an escaping child symlink as trustworthy.
+func TestQuickFingerprintRootAliasAndEscapingChild(t *testing.T) {
+	root, _, _ := quickFixture(t)
+	parent := t.TempDir()
+	alias := filepath.Join(parent, "alias")
+	if e := os.Symlink(root, alias); e != nil {
+		t.Skipf("symlink fixture unavailable: %v", e)
+	}
+	ctx := context.Background()
+	original, e := fingerprintWorktree(ctx, root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	aliased, e := fingerprintWorktree(ctx, alias)
+	if e != nil || original.digest != aliased.digest {
+		t.Fatalf("alias fingerprint mismatch: %v", e)
+	}
+	destination := t.TempDir()
+	destinationAlias := filepath.Join(parent, "destination-alias")
+	if e = os.Symlink(destination, destinationAlias); e != nil {
+		t.Fatal(e)
+	}
+	hashes, e := quickCopy(ctx, alias, destinationAlias, aliased)
+	if e != nil || !quickCopyStable(destinationAlias, hashes) {
+		t.Fatalf("copy root alias: %v", e)
+	}
+	// Replace an already tracked directory with a link to an external fixture.
+	// Lstat on its child is regular, so containment, not regularity, must reject.
+	external := t.TempDir()
+	write(t, filepath.Join(external, "model.go"), "package domain\n")
+	if e = os.RemoveAll(filepath.Join(root, "src/domain")); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.Symlink(external, filepath.Join(root, "src/domain")); e != nil {
+		t.Fatal(e)
+	}
+	if _, e = fingerprintWorktree(ctx, alias); e == nil {
+		t.Fatal("escaping child accepted in aliased root")
+	}
+	if _, e = quickCopy(ctx, alias, t.TempDir(), aliased); e == nil {
+		t.Fatal("copy accepted escaping child")
+	}
+}

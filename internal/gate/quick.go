@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -207,6 +208,17 @@ func selectQuick(m Manifest, files []string, broad bool) (map[string]bool, bool,
 // credentials by name, symlinks, external links or candidate environments.
 // It is an isolated source copy, not an OS security sandbox.
 func quickCopy(ctx context.Context, root, dst string, snap snapshot) (map[string][32]byte, error) {
+	// Resolve only the root aliases; every descendant still undergoes strict
+	// link rejection. This handles macOS /var and other legitimate root aliases.
+	var err error
+	root, err = realAbs(root)
+	if err != nil {
+		return nil, fmt.Errorf("cannot resolve source root")
+	}
+	dst, err = realAbs(dst)
+	if err != nil || !outside(root, dst) {
+		return nil, fmt.Errorf("unsafe copy root")
+	}
 	hashes := map[string][32]byte{}
 	fold := map[string]bool{}
 	var total int64
@@ -227,7 +239,7 @@ func quickCopy(ctx context.Context, root, dst string, snap snapshot) (map[string
 			return nil, fmt.Errorf("nonregular source")
 		}
 		actual, e := filepath.EvalSymlinks(src)
-		if e != nil || actual != src {
+		if e != nil || !unlinkedQuickSource(root, src, actual) {
 			return nil, fmt.Errorf("linked source")
 		}
 		total += info.Size()
@@ -261,6 +273,10 @@ func quickCopy(ctx context.Context, root, dst string, snap snapshot) (map[string
 	return hashes, nil
 }
 func quickCopyStable(root string, hashes map[string][32]byte) bool {
+	root, err := realAbs(root)
+	if err != nil {
+		return false
+	}
 	var total int64
 	for p, want := range hashes {
 		path := filepath.Join(root, filepath.FromSlash(p))
@@ -273,7 +289,7 @@ func quickCopyStable(root string, hashes map[string][32]byte) bool {
 			return false
 		}
 		actual, e := filepath.EvalSymlinks(path)
-		if e != nil || actual != path {
+		if e != nil || !unlinkedQuickSource(root, path, actual) {
 			return false
 		}
 		f, e := os.Open(path)
@@ -557,4 +573,34 @@ func quickPersistenceSafe(root string, m Manifest) bool {
 		}
 	}
 	return true
+}
+
+// Preserve strict descendant-link rejection while tolerating native Windows
+// path spellings. A nonidentical resolved path requires physical containment
+// plus a component-by-component Lstat walk; identity is not enough alone.
+func unlinkedQuickSource(root, path, resolved string) bool {
+	if resolved == path {
+		return true
+	}
+	if runtime.GOOS != "windows" || !resolvedInside(root, resolved) {
+		return false
+	}
+	rel, err := filepath.Rel(root, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return false
+	}
+	current := root
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		current = filepath.Join(current, part)
+		info, e := os.Lstat(current)
+		if e != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
+	a, e := os.Stat(path)
+	if e != nil {
+		return false
+	}
+	b, e := os.Stat(resolved)
+	return e == nil && os.SameFile(a, b)
 }

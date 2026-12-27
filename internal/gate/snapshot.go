@@ -61,6 +61,13 @@ type snapshot struct {
 
 func fingerprintWorktree(ctx context.Context, root string) (snapshot, error) {
 	var result snapshot
+	// Normalize the root once before testing containment. On macOS a normal
+	// temporary directory under /var resolves beneath /private/var. An alias
+	// for the root is allowed, but a child escaping that resolved root is not.
+	root, err := realAbs(root)
+	if err != nil {
+		return result, fmt.Errorf("cannot resolve project root")
+	}
 	head, err := gitRead(ctx, root, "rev-parse", "HEAD")
 	if err != nil {
 		return result, err
@@ -105,7 +112,7 @@ func fingerprintWorktree(ctx context.Context, root string) (snapshot, error) {
 			return result, fmt.Errorf("nonregular worktree source")
 		}
 		resolved, e := filepath.EvalSymlinks(path)
-		if e != nil || outside(root, resolved) {
+		if e != nil || !resolvedInside(root, resolved) {
 			return result, fmt.Errorf("unsafe worktree source")
 		}
 		total += info.Size()
@@ -125,4 +132,30 @@ func fingerprintWorktree(ctx context.Context, root string) (snapshot, error) {
 	}
 	result.digest = hex.EncodeToString(h.Sum(nil))
 	return result, nil
+}
+
+// resolvedInside uses a component-aware lexical fast path and, when native
+// path spellings differ (e.g. Windows DOS aliases or volume casing), compares
+// the physical identities of ancestor directories. Name-prefix matching
+// cannot grant access to a sibling or a symlink target outside the root.
+func resolvedInside(root, resolved string) bool {
+	if !outside(root, resolved) {
+		return true
+	}
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return false
+	}
+	for p := filepath.Dir(resolved); ; p = filepath.Dir(p) {
+		info, e := os.Stat(p)
+		if e != nil {
+			return false
+		}
+		if os.SameFile(rootInfo, info) {
+			return true
+		}
+		if filepath.Dir(p) == p {
+			return false
+		}
+	}
 }
