@@ -13,9 +13,14 @@ import (
 var moneyTerms = strings.Fields("amount price fee fees tax discount balance salary payment montant prix solde frais taxe remise salaire paiement")
 var defaultBusinessTerms = strings.Fields("age score grade retards lateness absence absences credits quantity quantite stock capacity seats points note notes moyenne average attendance abandon abandons inscrit inscrits inscription inscriptions dropout dropouts enrolled enrolment enrollment")
 
+// Technical age indicators are shared by Python, TypeScript, and lexical
+// providers; explicit business age identifiers (e.g. student_age) remain.
+var technicalAgeTerms = strings.Fields("hb heartbeat health monitor monitoring readiness liveness cache token session uptime elapsed duration latency timeout retry connection socket process request response ping ttl seconds millis milliseconds timestamp")
+
 type vocabulary struct {
-	Money   []string `json:"money"`
-	Metrics []string `json:"metrics"`
+	TechnicalAge []string `json:"technical_age"`
+	Money        []string `json:"money"`
+	Metrics      []string `json:"metrics"`
 }
 type providerInput struct {
 	Sources    map[string][]byte `json:"sources"`
@@ -49,5 +54,5 @@ func normalizeTerms(input []string) ([]string, error) {
 func vocab(extra []string) vocabulary {
 	m := append([]string(nil), moneyTerms...)
 	metrics := append(append(append([]string(nil), m...), defaultBusinessTerms...), extra...)
-	return vocabulary{Money: m, Metrics: metrics}
+	return vocabulary{Money: m, Metrics: metrics, TechnicalAge: append([]string(nil), technicalAgeTerms...)}
 }

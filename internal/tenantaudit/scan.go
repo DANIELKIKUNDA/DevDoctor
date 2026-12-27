@@ -29,8 +29,9 @@ type pythonSQL struct {
 	Dynamic bool   `json:"dynamic"`
 }
 type pythonORMRef struct {
-	Name   string `json:"name"`
-	Scoped bool   `json:"scoped"`
+	Name       string `json:"name"`
+	Scoped     bool   `json:"scoped"`
+	IDFiltered bool   `json:"id_filtered"`
 }
 type pythonORM struct {
 	Line             int            `json:"line"`
@@ -287,6 +288,9 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 						case "update", "delete", "insert":
 							code = "TENANT_WRITE_SCOPE_MISSING"
 							msg = "Écriture ORM sans filtre ni valeur explicite d’école/compte reconnue."
+						}
+						if ref.IDFiltered {
+							msg += idRLSAdvisory
 						}
 						r.add(code, rel, q.Line, table.Name, q.Operation, msg)
 					}

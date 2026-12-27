@@ -1,8 +1,10 @@
 package businessaudit
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -327,5 +329,27 @@ func TestBusinessTermsRejectInvalid(t *testing.T) {
 		if _, e := Scan(root, Policy{BusinessTerms: terms}); e == nil {
 			t.Fatalf("invalid terms accepted: %q", terms)
 		}
+	}
+}
+
+func TestTechnicalAgeThresholdsRetainBusinessAge(t *testing.T) {
+	root := t.TempDir()
+	put(t, root, "application/heartbeat.py", "if age < 60:\n    pass\nif hb_age < 300:\n    pass\nif student_age < 60:\n    pass\n")
+	put(t, root, "application/enrollment.py", "if age < 60:\n    pass\nif hb_age < 300:\n    pass\nif age > 18:\n    pass\n")
+	put(t, root, "application/heartbeat.ts", "if (age < 60) {}\nif (hbAge < 300) {}\nif (studentAge < 60) {}\n")
+	r, e := Scan(root)
+	if e != nil {
+		t.Fatal(e)
+	}
+	found := map[string]bool{}
+	for _, f := range r.Findings {
+		if f.Code != "BUSINESS_FIXED_THRESHOLD" {
+			continue
+		}
+		found[f.File+":"+fmt.Sprint(f.Line)] = true
+	}
+	want := map[string]bool{"application/heartbeat.py:5": true, "application/enrollment.py:1": true, "application/enrollment.py:5": true, "application/heartbeat.ts:3": true}
+	if !reflect.DeepEqual(found, want) {
+		t.Fatalf("unexpected age advisories: got %v want %v", found, want)
 	}
 }

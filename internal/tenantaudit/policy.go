@@ -132,6 +132,7 @@ func (p Policy) lookup(name string) *Table {
 }
 
 const maxFindings = 2000
+const idRLSAdvisory = " Filtre par identifiant reconnu ; une politique RLS peut déjà protéger cette ligne. RLS non vérifiée : contrôler la politique active, les rôles, les paramètres et l’autorisation de cette opération."
 
 func (r *Report) add(code, file string, line int, table, operation, message string) {
 	r.FindingCount++

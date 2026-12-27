@@ -18,7 +18,7 @@ GUIDES = (
     "CONFIGURATION_V1.md", "EXIT_CODES.md", "SECURITY.md",
 )
 EXAMPLES = ("extensions/vscode/README.md", "examples/github-actions/devdoctor-gate.yml",
-            "examples/github-actions/run-approved-gate.py", "scripts/validate-rc5.py", "scripts/validate-rc6.py")
+            "examples/github-actions/run-approved-gate.py", "scripts/validate-rc5.py", "scripts/validate-rc6.py", "scripts/validate-rc7.py")
 
 
 def require_amd64_pe(data: bytes) -> None:

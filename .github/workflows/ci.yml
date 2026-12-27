@@ -346,10 +346,27 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed' }
           python -B scripts/validate-rc5.py --static-fixture-only --devdoctor (Join-Path $fixture 'devdoctor.exe') --output (Join-Path $env:RUNNER_TEMP 'rc6-python313-alias.json')
           if ($LASTEXITCODE -ne 0) { throw 'RC5 robot failed on native Windows with controlled alias' }
+      - name: RC7 quick coverage and performance on native Windows
+        shell: pwsh
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'devdoctor-python-alias-fixture'
+          $env:PATH = "$(Join-Path $fixture 'Microsoft/WindowsApps');$env:PATH"
+          $old = Join-Path $env:RUNNER_TEMP 'devdoctor-rc6.exe'
+          $checkout = Join-Path $env:RUNNER_TEMP 'devdoctor-rc6-baseline'
+          git worktree add --detach $checkout ff7d0ca265ede7eea5fa14aa4f96dd1e59242f7a
+          if ($LASTEXITCODE -ne 0) { throw 'RC6 baseline checkout failed' }
+          Push-Location $checkout
+          go build -trimpath -o $old ./cmd/devdoctor
+          if ($LASTEXITCODE -ne 0) { throw 'RC6 baseline build failed' }
+          Pop-Location
+          python -B scripts/validate-rc7.py --rc6 $old --devdoctor (Join-Path $fixture 'devdoctor.exe') --output (Join-Path $env:RUNNER_TEMP 'rc7-quick-windows.json')
+          if ($LASTEXITCODE -ne 0) { throw 'RC7 independent coverage or parity failed' }
       - name: Upload Windows alias regression evidence
         uses: actions/upload-artifact@v4
         if: always()
         with:
           name: rc6-windows-python313-alias
-          path: ${{ runner.temp }}/rc6-python313-alias.json
+          path: |
+            ${{ runner.temp }}/rc6-python313-alias.json
+            ${{ runner.temp }}/rc7-quick-windows.json
           if-no-files-found: ignore

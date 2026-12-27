@@ -262,8 +262,8 @@ function parseQuickReport(raw, exitCode, profile) {
     }else if(typeof tree!=='string'||!SHA.test(tree))invalid();
     if(r.reason!==undefined&&typeof r.reason!=='string')invalid();
     const expectedNext={pass:'run_approved_tests_and_full_gate',failed:'correct_then_recheck'};
-    if(data.status!=='blocked'&&(r.next_action!==expectedNext[data.status]||r.reason))invalid();
-    let reason='';
+    if(data.status!=='blocked'&&(r.next_action!==expectedNext[data.status]||(r.reason&&!(data.status==='pass'&&r.reason==='partial_coverage_advisory'))))invalid();
+    let reason=data.status==='pass'?(r.reason||''):'';
     if(data.status==='blocked'){
         if(typeof r.reason!=='string'||(!/^[a-z][a-z0-9_]{0,80}$/.test(r.reason)&&!CODE.test(r.reason)))invalid();
         reason=r.reason;
@@ -275,8 +275,8 @@ function parseQuickReport(raw, exitCode, profile) {
         const nestedStatus=a.new_count===0?'pass':'failed',nestedExit=a.new_count===0?0:10;
         arch=parseReport(JSON.stringify({schema_version:1,command:'architecture.repair',status:nestedStatus,exit_code:nestedExit,result:a}),nestedExit,profile,true);
         if(!arch.coverage)invalid();
-        if((data.status==='pass'&&(arch.added!==0||arch.coverage.status!=='complete'))||(data.status==='failed'&&arch.added===0))invalid();
-        if(data.status==='blocked'&&(arch.added!==0||arch.coverage.status!=='partial'||reason!=='partial_coverage'||r.next_action!=='review_scope'))invalid();
+        if((data.status==='pass'&&(arch.added!==0||((arch.coverage.status==='partial')!==(reason==='partial_coverage_advisory'))))||(data.status==='failed'&&arch.added===0))invalid();
+        if(data.status==='blocked'&&(arch.added!==0||!((arch.coverage.status==='partial'&&reason==='partial_coverage')||(arch.coverage.status==='complete'&&reason==='baseline_partial_coverage_changed'))||r.next_action!=='review_scope'))invalid();
     }else if(data.status!=='blocked'||r.next_action!=='stop_and_review')invalid();
     const quick={status:data.status,exitCode,base:r.base_commit,policySha256:r.policy_sha256,
         worktreeSha256:typeof tree==='string'&&SHA.test(tree)?tree.toLowerCase():'',
@@ -302,7 +302,9 @@ const quickReasons=Object.freeze({
     git_changes_unavailable:'Impossible d’identifier les modifications depuis la référence.',
     worktree_changed_during_review:'Des fichiers ont changé pendant le contrôle : relancez-le.',
     approval_changed_or_unavailable:'L’approbation ou la politique a changé ; le responsable doit vérifier les références.',
-    partial_coverage:'Couverture partielle : le responsable doit examiner le périmètre avant de conclure.'
+    partial_coverage:'Couverture partielle : le responsable doit examiner le périmètre avant de conclure.',
+    partial_coverage_advisory:'Couverture partielle hors modifications : avis, pas une certification.',
+    baseline_partial_coverage_changed:'Un fichier non couvert par la référence a été modifié ou supprimé.'
 });
 function explainQuickReason(code){
     return quickReasons[code]||(CODE.test(code||'')?'Analyse architecturale non vérifiée ('+code+').':'Motif technique à examiner dans le rapport DevDoctor.');

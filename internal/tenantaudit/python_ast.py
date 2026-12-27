@@ -243,19 +243,28 @@ def analyze(tree):
                     m=model(arg)
                     if m:refs[m]=aliases[m]
         anchors=set()
+        id_filters=set()
+        if op=="get" and len(root.args)==2 and len(refs)==1 and bound(root.args[1]):
+            id_filters.update(refs)
         links=[]
         complex_shape=bool(assigned(n) in modified)
         tenant_assignment=False
-        def predicate(expr):
+        def id_model(expr):
+            if isinstance(expr,ast.Attribute) and expr.attr.lower()=="id": return model(expr.value)
+            return None
+        def predicate(expr,where=True):
             nonlocal complex_shape
             if isinstance(expr,ast.BoolOp) and isinstance(expr.op,ast.And):
-                for value in expr.values:predicate(value)
+                for value in expr.values:predicate(value,where)
             elif isinstance(expr,ast.BinOp) and isinstance(expr.op,ast.BitAnd):
-                predicate(expr.left);predicate(expr.right)
+                predicate(expr.left,where);predicate(expr.right,where)
             elif isinstance(expr,ast.Call) and fname(expr.func)=="and_":
-                for arg in expr.args:predicate(arg)
+                for arg in expr.args:predicate(arg,where)
             elif isinstance(expr,ast.Compare) and len(expr.ops)==1 and isinstance(expr.ops[0],ast.Eq):
                 l,r=expr.left,expr.comparators[0]
+                if where:
+                    if id_model(l) in refs and bound(r): id_filters.add(id_model(l))
+                    if id_model(r) in refs and bound(l): id_filters.add(id_model(r))
                 a,b=column(l),column(r)
                 if a and b:links.append((a,b))
                 elif a and bound(r):anchors.add(a)
@@ -272,11 +281,12 @@ def analyze(tree):
                 else:
                     m=next(iter(refs))
                     for kw in call.keywords:
+                        if kw.arg=="id" and bound(kw.value):id_filters.add(m)
                         if kw.arg==tables[refs[m]]["tenant_column"]:
                             if bound(kw.value):anchors.add(m)
                             else:complex_shape=True
             elif method=="join":
-                for arg in call.args[1:]:predicate(arg)
+                for arg in call.args[1:]:predicate(arg,False)
             elif method=="outerjoin":
                 complex_shape=True
             elif method=="values" and operation in ("insert","update"):
@@ -300,7 +310,7 @@ def analyze(tree):
         orm_seen.add(key)
         if assigned(n):known_builder.add(assigned(n))
         result["orm"].append({"line":n.lineno,"operation":operation,
-            "refs":[{"name":t,"scoped":m in anchors} for m,t in sorted(refs.items())],
+            "refs":[{"name":t,"scoped":m in anchors,"id_filtered":m in id_filters} for m,t in sorted(refs.items())],
             "uncertain":complex_shape,"tenant_assignment":tenant_assignment})
 
     # A direct ORM construction submitted to add() is an INSERT candidate.

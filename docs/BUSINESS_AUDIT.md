@@ -66,3 +66,11 @@ Ce vocabulaire s'applique également au repli lexical, dont les limites et le
 statut partiel restent explicites. En particulier un fichier avec division
 ambiguë sans fournisseur AST est déclaré indisponible, sans conclure à une
 absence de règle.
+
+Les âges techniques identifiés par des segments tels que `hb_age`,
+`cacheAge` ou `tokenAge`, ainsi que `age` seul dans un contexte
+technique explicite (fichier de surveillance, heartbeat, cache, etc.),
+ne constituent plus un indice de règle métier à eux seuls. Un âge métier
+explicite tel que `student_age` reste détectable même dans ces fichiers ;
+un `age` nu sans contexte technique reste ambigu et signalable. Le repli
+lexical n'infère pas le contexte de fonction.

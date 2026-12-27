@@ -26,7 +26,6 @@ func ChangedPaths(ctx context.Context, root, base string) ([]string, error) {
 		return nil, fmt.Errorf("full approved Git commit required")
 	}
 	calls := [][]string{
-		{"diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--no-renames", base, "--"},
 		{"diff", "--cached", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--no-renames", base, "--"},
 		{"diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "--no-renames", "--"},
 		{"ls-files", "--others", "--exclude-standard", "-z"},

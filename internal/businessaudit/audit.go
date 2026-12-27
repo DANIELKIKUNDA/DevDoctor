@@ -356,7 +356,7 @@ func ScanContext(ctx context.Context, project string, policies ...Policy) (Repor
 					unavailable(path, "analyse AST TypeScript indisponible ; JSX non pris en charge par le repli lexical")
 					continue
 				}
-				signals, ok := lexical(string(javascript[path]), termsVocab)
+				signals, ok := lexical(string(javascript[path]), path, termsVocab)
 				if !ok {
 					unavailable(path, "analyse AST TypeScript indisponible ; syntaxe lexicale non prise en charge")
 					continue

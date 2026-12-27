@@ -9,11 +9,23 @@ import (
 var camel = regexp.MustCompile(`([a-z])([A-Z])`)
 var comparison = regexp.MustCompile(`(?:<=?|>=?)\s*-?[0-9]+`)
 var arithmetic = regexp.MustCompile(`[A-Za-z0-9_.)]\s*[+*%-]\s*[A-Za-z0-9_(]`)
+var identifiers = regexp.MustCompile(`[\p{L}_][\p{L}\p{N}_]*`)
 var noiseName = regexp.MustCompile(`(?i)\b(?:validate|validation|format|serialize|deserialize|render|display|parse|configure|setup|bootstrap|wire)\w*\s*\(`)
 
 // This deliberately limited scanner rejects regex literals, templates, JSX and
 // ambiguous slash tokens. It never interprets project strings as source.
-func lexical(src string, terms vocabulary) ([]signal, bool) {
+func lexical(src string, path string, terms vocabulary) ([]signal, bool) {
+	techWords := map[string]bool{}
+	for _, w := range terms.TechnicalAge {
+		techWords[w] = true
+	}
+	tokenize := func(name string) []string {
+		return strings.FieldsFunc(strings.ToLower(camel.ReplaceAllString(name, "${1}_${2}")), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	contextTechnical := false
+	for _, w := range tokenize(path) {
+		contextTechnical = contextTechnical || techWords[w]
+	}
 	moneyWords := map[string]bool{}
 	metricWords := map[string]bool{}
 	for _, w := range terms.Money {
@@ -103,11 +115,20 @@ func lexical(src string, terms vocabulary) ([]signal, bool) {
 		if noiseName.MatchString(line) {
 			continue
 		}
-		words := camel.ReplaceAllString(line, "${1}_${2}")
 		money, metric := false, false
-		for _, w := range strings.FieldsFunc(strings.ToLower(words), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
-			money = money || moneyWords[w]
-			metric = metric || metricWords[w]
+		for _, name := range identifiers.FindAllString(line, -1) {
+			words := tokenize(name)
+			technical := false
+			for _, w := range words {
+				technical = technical || techWords[w]
+			}
+			for _, w := range words {
+				money = money || moneyWords[w]
+				if w == "age" && (technical || len(words) == 1 && contextTechnical) {
+					continue
+				}
+				metric = metric || metricWords[w]
+			}
 		}
 		if money && arithmetic.MatchString(line) {
 			out = append(out, signal{"BUSINESS_MONEY_CALCULATION", i + 1})

@@ -2,7 +2,7 @@
   "name": "devdoctor",
   "displayName": "DevDoctor — Architecture et qualité",
   "description": "Contrôle rapide et contrôle local d’architecture à la demande avec le binaire DevDoctor approuvé.",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "publisher": "volcano-tech",
   "engines": {
     "vscode": "^1.85.0"

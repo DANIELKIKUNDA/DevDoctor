@@ -54,10 +54,10 @@ sans accès aux dépôts privés.
   contenu par une fonction sans dépendance technique. Le robot ne supprime
   le fichier qu'après vérification de la correction.
 - La session de correction demande une première intervention, puis
-  vérifie réellement les sources corrigées. Une couverture partielle doit
-  conduire à un résultat bloqué même sans nouvelle violation, contrairement
-  au code 0 historique de la revue RC5. Un dépôt synthétique complètement
-  analysé peut arriver à l'état `review_ready`, jamais à une livraison
+  vérifie réellement les sources corrigées. Une couverture partielle préexistante reste
+  affichée comme avis si aucune modification ne touche une source non
+  couverte. Une source non couverte modifiée bloque. Le cycle corrigé
+  peut arriver à l'état `review_ready`, jamais à une livraison
   certifiée.
 - Une session inchangée doit s'arrêter après une correction demandée. Une
   modification cosmétique avec la même violation doit aussi s'arrêter.

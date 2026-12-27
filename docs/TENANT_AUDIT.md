@@ -135,3 +135,11 @@ sous-requêtes, commentaires, chaînes/docstrings, opérateurs ambigus,
 écritures et valeurs NULL, chaînes ORM statiques et dynamiques, ainsi
 que des tests de couverture et de troncature. Il s'agit de tests
 statiques ; aucun test d'isolation PostgreSQL réel n'est revendiqué.
+
+Lorsqu'une requête sans filtre d'école/compte contient un filtre par
+identifiant reconnu (égalité SQL sur `id`, comparaison ORM sur `Model.id`,
+`filter_by(id=...)` ou `get(Model, identifiant)`), l'avertissement
+précise qu'une politique RLS peut déjà protéger la ligne. Le code et la
+gravité de l'avertissement sont préservés, et `rls_verified` reste
+`false` : ni la politique, ni la permission sur cet identifiant ne sont
+prouvées.

@@ -28,8 +28,12 @@ Le JSON d'approbation Studio externe déjà relu fonctionne sans modification :
 Le rapport compact contient les références approuvées, les fichiers modifiés
 (50 noms maximum, compteur et indication de troncature), les nouvelles
 violations et conseils (100 actions maximum, omissions indiquées) et la durée.
-Un contrôle incomplet ou une couverture partielle sans violation bloque le
-mode rapide. Deux empreintes de l'index et des sources détectent les
+Un contrôle incomplet, une violation de couverture exigée par les règles,
+ou une modification dans une source non classée/non prise en charge bloque
+le contrôle statique rapide. La couverture partielle préexistante sans
+modification non couverte demeure un avis, même après correction.
+Le contrôle quick-gate reste plus strict. Deux empreintes indépendantes
+de l'index et des sources détectent les
 modifications durables pendant le contrôle. Les filtres Git locaux
 exécutables clean/process nécessitent une revue indépendante. Aucun fetch.
 Une source non régulière ou une empreinte de plus de 512 Mio peut bloquer

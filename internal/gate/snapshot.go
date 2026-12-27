@@ -94,6 +94,9 @@ func fingerprintWorktree(ctx context.Context, root string) (snapshot, error) {
 	h.Write(head)
 	h.Write(index)
 	var total int64
+	// Resolve each parent directory once per independently captured snapshot.
+	// Resolving every file walks the same ancestors repeatedly (expensive on Windows).
+	parents := map[string]string{}
 	for _, p := range result.paths {
 		if filepath.IsAbs(p) || strings.HasPrefix(p, "../") || strings.Contains(p, "\\") || p == ".." {
 			return result, fmt.Errorf("unsafe Git path")
@@ -111,17 +114,28 @@ func fingerprintWorktree(ctx context.Context, root string) (snapshot, error) {
 		if e != nil || !info.Mode().IsRegular() {
 			return result, fmt.Errorf("nonregular worktree source")
 		}
-		resolved, e := filepath.EvalSymlinks(path)
-		if e != nil || !resolvedInside(root, resolved) {
-			return result, fmt.Errorf("unsafe worktree source")
+		parent := filepath.Dir(path)
+		resolvedParent, cached := parents[parent]
+		if !cached {
+			resolvedParent, e = filepath.EvalSymlinks(parent)
+			if e != nil || !resolvedInside(root, filepath.Join(resolvedParent, filepath.Base(path))) {
+				return result, fmt.Errorf("unsafe worktree source")
+			}
+			parents[parent] = resolvedParent
 		}
+		resolved := filepath.Join(resolvedParent, filepath.Base(path))
 		total += info.Size()
 		if total > 512<<20 {
 			return result, fmt.Errorf("worktree snapshot exceeds 512 MiB")
 		}
-		f, e := os.Open(path)
+		f, e := os.Open(resolved)
 		if e != nil {
 			return result, e
+		}
+		opened, e := f.Stat()
+		if e != nil || !os.SameFile(info, opened) || !opened.Mode().IsRegular() || opened.Size() != info.Size() {
+			f.Close()
+			return result, fmt.Errorf("unstable worktree file")
 		}
 		fmt.Fprintf(h, "%d:%d\x00", info.Size(), info.Mode().Perm())
 		n, e := io.Copy(h, io.LimitReader(f, info.Size()+1))

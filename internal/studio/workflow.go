@@ -112,8 +112,10 @@ func (c *projectCatalog) workflowQuick(w http.ResponseWriter, r *http.Request, i
 		}
 	}
 	switch report.Reason {
-	case "partial_coverage":
-		result.Reason = "Couverture partielle : vérifiez les sources non classées dans le contrôle détaillé."
+	case "partial_coverage", "baseline_partial_coverage_changed":
+		result.Reason = "Couverture partielle bloquante : vérifiez les sources modifiées non couvertes ou les limites d’analyse."
+	case "partial_coverage_advisory":
+		result.Reason = "Couverture partielle préexistante, sans nouveau fichier modifié non couvert. Contrôle non certifiant."
 	case "worktree_changed_during_review":
 		result.Reason = "Le dossier a changé pendant le contrôle ; relancez après le lot de modifications."
 	case "git_changes_unavailable", "repository_root_required":

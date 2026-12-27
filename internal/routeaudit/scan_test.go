@@ -297,3 +297,45 @@ func TestAddressTraceBoundsAndNoGenericSuffix(t *testing.T) {
 		t.Fatalf("trace cap %+v", x)
 	}
 }
+
+func TestComputedFinalSegmentAddressEvidence(t *testing.T) {
+	paths := []Route{
+		{Method: "GET", Path: "/platform/schools/{school_id}/settings", Resolved: true},
+		{Method: "GET", Path: "/platform/schools/{school_id}/payments", Resolved: true},
+		{Method: "POST", Path: "/platform/schools/{school_id}/settings", Resolved: true},
+		{Method: "GET", Path: "/platform/organizations/{id}/settings", Resolved: true},
+		{Method: "GET", Path: "/platform/schools/{school_id}/settings/details", Resolved: true},
+	}
+	r := Report{PotentiallyUnused: paths, Calls: []Call{{Method: "GET", Path: "/platform/schools/{*}/{*}", File: "frontend/src/schools.ts", Line: 7}}}
+	if err := classifyAddressTraces(context.Background(), &r, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.AddressWithoutResolvedCall) != 2 || len(r.NoFrontendTrace) != 3 || len(r.Matched) != 0 {
+		t.Fatalf("computed call incorrectly partitioned: %+v", r)
+	}
+	for _, a := range r.AddressWithoutResolvedCall {
+		if a.Route.Method != "GET" || a.Evidence[0].Kind != "computed_call" || !strings.HasPrefix(a.Route.Path, "/platform/schools/") {
+			t.Fatalf("wrong method/prefix: %+v", a)
+		}
+	}
+}
+
+func TestComputedFinalSegmentFromActualClient(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_TYPESCRIPT_MODULE") == "" {
+		t.Skip("test with official external TS provider")
+	}
+	root := fixture(t, map[string]string{
+		"backend/src/app.py":     "from fastapi import FastAPI\napp=FastAPI()\n@app.get('/platform/schools/{school_id}/settings')\ndef a(): pass\n@app.get('/platform/schools/{school_id}/payments')\ndef b(): pass\n@app.post('/platform/schools/{school_id}/settings')\ndef c(): pass\n@app.get('/platform/organizations/{id}/settings')\ndef d(): pass\n",
+		"frontend/src/client.ts": "export function request(school:string,action:string){return fetch(`/platform/schools/${school}/${action}`)}",
+	})
+	r, e := Scan(context.Background(), root, Policy{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.Coverage.PythonProvider != "available" || r.Coverage.JSProvider != "available" {
+		t.Fatalf("provider missing: %+v", r.Coverage)
+	}
+	if len(r.AddressWithoutResolvedCall) != 2 || len(r.NoFrontendTrace) != 2 || len(r.Matched) != 0 {
+		t.Fatalf("computed calls: %+v", r)
+	}
+}

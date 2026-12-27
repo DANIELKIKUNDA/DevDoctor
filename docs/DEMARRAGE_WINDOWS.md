@@ -76,7 +76,7 @@ Dans PowerShell, depuis le dossier où se trouve le ZIP, comparez son SHA-256
 avec celui communiqué séparément par le distributeur :
 
 ```powershell
-Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.6.zip -Algorithm SHA256
+Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.7.zip -Algorithm SHA256
 ```
 
 Adaptez le nom au fichier téléchargé. Extrayez seulement après comparaison,

@@ -575,6 +575,7 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 		}
 	}
 	mentioned := map[string]bool{}
+	idFiltered := map[int]bool{}
 	linkedOnly := map[int]bool{}
 	// Predicate-only regions, never SELECT expressions or SET assignments.
 	mode := ""
@@ -624,7 +625,7 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 	// A bridge alias need not be marked tenant-owned in the policy. Its
 	// exact qualified column can participate in an explicit equality, but only
 	// the configured table's actual tenant column is ever considered scoped.
-	refFor := func(part []sqlToken) (columnNode, bool) {
+	columnFor := func(part []sqlToken) (columnNode, bool) {
 		var col string
 		i := 0
 		switch len(part) {
@@ -646,6 +647,14 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 		default:
 			return columnNode{}, false
 		}
+		return columnNode{i, col}, true
+	}
+	refFor := func(part []sqlToken) (columnNode, bool) {
+		n, ok := columnFor(part)
+		if !ok {
+			return columnNode{}, false
+		}
+		i, col := n.ref, n.column
 		if !tenantColumns[col] {
 			return columnNode{}, false
 		}
@@ -689,6 +698,14 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 				continue
 			}
 			left, right := atom[:eq], atom[eq+1:]
+			if !pr.on {
+				if n, ok := columnFor(left); ok && n.column == "id" && simpleValue(right) {
+					idFiltered[n.ref] = true
+				}
+				if n, ok := columnFor(right); ok && n.column == "id" && simpleValue(left) {
+					idFiltered[n.ref] = true
+				}
+			}
 			li, lok := refFor(left)
 			ri, rok := refFor(right)
 			if lok && rok && li != ri {
@@ -756,6 +773,9 @@ func auditQuery(r *Report, p Policy, file string, ts []sqlToken, depth int) {
 		if complex || mentioned[ref.table.TenantColumn] && !linkedOnly[i] {
 			code = "TENANT_SCOPE_UNVERIFIABLE"
 			msg = "Filtre d’école/compte ou forme de requête complexe/ambiguë ; périmètre non vérifiable statiquement."
+		}
+		if idFiltered[i] && !complex {
+			msg += idRLSAdvisory
 		}
 		r.add(code, file, ts[opIndex].line, ref.table.Name, op, msg)
 	}

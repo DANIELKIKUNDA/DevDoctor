@@ -203,6 +203,26 @@ test('RC6 quick rejects tampered evidence, unknown command, partial pass, and fa
         const q=quickData();mutate(q);assert.throws(()=>core.parseQuickReport(JSON.stringify(q),0,{base,policySha256}));
     }
 });
+test('RC7 unchanged partial coverage is an explicit advisory, not certification',()=>{
+    const q=quickData();
+    q.result.architecture.inventory.scope_status='partial';
+    q.result.architecture.inventory.source_files=9;
+    q.result.architecture.inventory.unclassified_files=1;
+    q.result.reason='partial_coverage_advisory';
+    const r=core.parseQuickReport(JSON.stringify(q),0,{base,policySha256});
+    assert.equal(r.status,'pass');
+    assert.equal(r.coverage.status,'partial');
+    assert.equal(r.quick.reason,'partial_coverage_advisory');
+    assert.equal(r.agentReport.result.delivery_certified,false);
+    assert.equal(r.agentReport.result.reason,'partial_coverage_advisory');
+    delete q.result.reason;
+    assert.throws(()=>core.parseQuickReport(JSON.stringify(q),0,{base,policySha256}));
+    q.result.reason='partial_coverage_advisory';
+    q.result.architecture.inventory.scope_status='complete';
+    q.result.architecture.inventory.source_files=8;
+    q.result.architecture.inventory.unclassified_files=0;
+    assert.throws(()=>core.parseQuickReport(JSON.stringify(q),0,{base,policySha256}));
+});
 test('RC6 blocked quick report retains partial coverage or unavailable analysis without green result',()=>{
     const q=quickData();
     q.status='blocked';q.exit_code=14;q.result.status='blocked';q.result.reason='partial_coverage';q.result.next_action='review_scope';
@@ -220,6 +240,16 @@ test('RC6 blocked quick report retains partial coverage or unavailable analysis 
     assert.throws(()=>core.parseQuickReport(JSON.stringify(q),0,{base,policySha256}));
     const invalid={schema_version:1,status:'error',error:{code:'DD-CONFIG-INVALID',details:{diagnostic_code:'ARCH_POLICY_DIGEST_MISMATCH'}}};
     assert.throws(()=>core.parseQuickReport(JSON.stringify(invalid),3,{base,policySha256}),/non terminé/);
+});
+test('RC7 deleted baseline gap remains blocked even with complete current inventory',()=>{
+    const q=quickData();
+    q.status='blocked';q.exit_code=14;q.result.status='blocked';
+    q.result.reason='baseline_partial_coverage_changed';q.result.next_action='review_scope';
+    const r=core.parseQuickReport(JSON.stringify(q),14,{base,policySha256});
+    assert.equal(r.status,'blocked');assert.equal(r.coverage.status,'complete');
+    assert.equal(r.quick.reason,'baseline_partial_coverage_changed');
+    q.result.reason='partial_coverage';
+    assert.throws(()=>core.parseQuickReport(JSON.stringify(q),14,{base,policySha256}));
 });
 test('RC6 quick retains exact truncation of changed paths and general action count',()=>{
     const q=quickData(Array.from({length:100},(_,i)=>({code:'ARCH_SQL_FORBIDDEN',file:'src/application/f'+i+'.py',line:i+1})));

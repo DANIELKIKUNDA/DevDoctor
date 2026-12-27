@@ -5,7 +5,7 @@ nécessite aucun agent IA et n'inclut pas le binaire DevDoctor. Le responsable
 choisit une version du binaire et en fixe l'empreinte, ainsi que les
 références architecturales approuvées.
 
-L'extension RC6 (0.2.4) fournit également la commande **DevDoctor :
+L'extension RC7 (0.2.5) fournit également la commande **DevDoctor :
 Vérifier les modifications**. Elle utilise le fichier JSON Studio déjà
 approuvé et son empreinte pour lancer exclusivement :
 
@@ -77,7 +77,7 @@ Avec un outil VSCE approuvé (version de validation 3.2.2) installé dans un
 environnement de construction externe :
 
 ```sh
-vsce package --no-dependencies --out /absolute/path/DevDoctor-VSCode-0.2.4.vsix
+vsce package --no-dependencies --out /absolute/path/DevDoctor-VSCode-0.2.5.vsix
 ```
 
 Le paquet ne contient ni dépendance tierce, ni exécutable, ni clé ni

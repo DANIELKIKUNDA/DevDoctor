@@ -283,3 +283,41 @@ func TestSQLTransitiveTenantBridgeNeverAssumesScope(t *testing.T) {
 		}
 	}
 }
+
+func TestIDFilterAdvisoryDoesNotAssumeRLS(t *testing.T) {
+	for _, q := range []string{"SELECT * FROM students WHERE id=:id", "SELECT * FROM students s WHERE s.id=:id", "UPDATE students SET name=:name WHERE id=:id"} {
+		r := sqlFindings(t, q)
+		if r.FindingCount != 1 || r.RLSVerified || !strings.Contains(r.Findings[0].Message, "RLS") || !strings.Contains(r.Findings[0].Message, "identifiant") {
+			t.Fatalf("missing conditional ID/RLS advisory: %+v", r)
+		}
+	}
+	for _, q := range []string{"SELECT * FROM students WHERE name=:name", "SELECT * FROM students WHERE id=id", "SELECT * FROM students WHERE id=:id OR true", "SELECT * FROM students s JOIN enrollments e ON e.id=:id"} {
+		r := sqlFindings(t, q)
+		for _, f := range r.Findings {
+			if f.Table == "students" && strings.Contains(f.Message, "identifiant") {
+				t.Fatalf("unsafe ID advisory: %s %+v", q, f)
+			}
+		}
+	}
+}
+
+func TestORMIDFilterAdvisoryDoesNotAssumeRLS(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, "src/queries.py", "from sqlalchemy import select, update\nsafe=select(Student).where(Student.id==student_id)\nwrong=select(Student).where(Student.name==name)\nlookup=session.get(Student,student_id)\nfiltered=select(Student).filter_by(id=student_id)\n")
+	r, e := Scan(context.Background(), root, fixturePolicy())
+	if e != nil {
+		t.Fatal(e)
+	}
+	if r.RLSVerified {
+		t.Fatal("unexpected RLS verification")
+	}
+	got := map[int]bool{}
+	for _, f := range r.Findings {
+		if strings.Contains(f.Message, "identifiant") && strings.Contains(f.Message, "RLS") {
+			got[f.Line] = true
+		}
+	}
+	if len(got) != 3 || !got[2] || !got[4] || !got[5] {
+		t.Fatalf("missing ORM ID hints: %+v", r)
+	}
+}

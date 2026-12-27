@@ -4,10 +4,11 @@ const payload=JSON.parse(require('fs').readFileSync(0,'utf8'));
 const sources=payload.sources;
 const money=new Set(payload.vocabulary.money);
 const metrics=new Set(payload.vocabulary.metrics);
+const technicalAge=new Set(payload.vocabulary.technical_age);
 const noise=new Set('validate validation format serialize deserialize render display parse build wire configure setup to_dto from_dto'.split(' '));
-const words=s=>String(s||'').replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase().split('_');
+const words=s=>String(s||'').replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase().split(/[^\p{L}\p{N}]+/u);
 const has=(a,b)=>[...a].some(v=>b.has(v));
-function ids(n){const r=new Set();function visit(x){if(ts.isIdentifier(x)){for(const w of words(x.text))r.add(w)}ts.forEachChild(x,visit)}visit(n);return r}
+function ids(n){const r=new Set();let technical=has(words(n.getSourceFile().fileName),technicalAge);for(let p=n.parent;p;p=p.parent){if((ts.isFunctionDeclaration(p)||ts.isMethodDeclaration(p))&&p.name&&has(words(p.name.getText()),technicalAge))technical=true}function visit(x){if(ts.isIdentifier(x)){const tokens=words(x.text);for(const w of tokens){if(w==="age"&&(has(tokens,technicalAge)||tokens.length===1&&technical))continue;r.add(w)}}ts.forEachChild(x,visit)}visit(n);return r}
 const arith=new Set([ts.SyntaxKind.PlusToken,ts.SyntaxKind.MinusToken,ts.SyntaxKind.AsteriskToken,ts.SyntaxKind.SlashToken,ts.SyntaxKind.PercentToken,ts.SyntaxKind.AsteriskAsteriskToken]);
 const compare=new Set([ts.SyntaxKind.LessThanToken,ts.SyntaxKind.LessThanEqualsToken,ts.SyntaxKind.GreaterThanToken,ts.SyntaxKind.GreaterThanEqualsToken]);
 function numeric(n){return ts.isNumericLiteral(n)||(ts.isPrefixUnaryExpression(n)&&n.operator===ts.SyntaxKind.MinusToken&&ts.isNumericLiteral(n.operand))}

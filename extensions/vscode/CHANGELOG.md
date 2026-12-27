@@ -1,3 +1,8 @@
+# 0.2.5 (candidat privé RC7)
+
+- Contrôle rapide : couverture partielle inchangée affichée comme avis explicite, sans certification.
+- Les erreurs de couverture des fichiers modifiés restent bloquantes.
+
 # 0.2.4 (candidat privé RC6)
 
 - Commande facultative « Vérifier les modifications » : contrôle rapide statique avec approbation Studio épinglée.

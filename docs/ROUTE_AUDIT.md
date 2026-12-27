@@ -181,3 +181,10 @@ malveillant exécuté avec les mêmes droits.
 
 Le contrôle de l'architecture approuvée, les tests des parcours réels,
 les autorisations et les régressions restent nécessaires.
+
+Un appel HTTP reconnu dont le dernier segment est une variable entière
+(par exemple `GET /platform/schools/{*}/{*}`) fournit une preuve
+`computed_call` aux routes de même méthode, même nombre de segments et
+préfixe compatible comportant au moins deux segments littéraux identiques.
+Il s'agit d'une adresse possible, jamais d'un appel attribué avec certitude
+ni d'une preuve que toutes ces routes sont utilisées.

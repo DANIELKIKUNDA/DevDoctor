@@ -98,11 +98,17 @@ func Review(ctx context.Context, root, base string, policy []byte, digest string
 	if brief.NewCount > 0 {
 		rep.Status = "failed"
 		rep.NextAction = "correct_then_recheck"
-	} else if brief.Inventory.ScopeStatus == "partial" {
+	} else if coverageBlocks(d, changes) {
 		rep.Reason = "partial_coverage"
+		if brief.Inventory.ScopeStatus == "complete" {
+			rep.Reason = "baseline_partial_coverage_changed"
+		}
 		rep.NextAction = "review_scope"
 	} else {
 		rep.Status = "pass"
+		if brief.Inventory.ScopeStatus == "partial" {
+			rep.Reason = "partial_coverage_advisory"
+		}
 		rep.NextAction = "run_approved_tests_and_full_gate"
 	}
 	return rep, nil
@@ -121,4 +127,36 @@ func (r Report) ExitCode() int {
 
 func (r Report) HumanSummary() string {
 	return fmt.Sprintf("%d fichier(s) modifié(s) ; %d ms ; contrôle ciblé non certifiant.", r.ChangedCount, r.DurationMS)
+}
+
+// A strict policy violation is already a failing delta. A legacy inventory
+// may legitimately have pre-existing sources outside its approved scope.
+// Only gaps affecting this change, or unavailable/limited analysis, block
+// quick review. Use the complete internal inventories, not truncated output.
+func coverageBlocks(d architecture.DeltaReport, changes []string) bool {
+	now, old := d.Current.Inventory, d.Baseline.Inventory
+	if now.CheckedFiles == 0 || now.RejectedFiles > 0 || now.LimitedFiles > 0 {
+		return true
+	}
+	changed := map[string]bool{}
+	for _, p := range changes {
+		changed[p] = true
+	}
+	prior := map[string]bool{}
+	for _, paths := range [][]string{old.UnclassifiedPaths, old.UnsupportedPaths, old.RejectedPaths, old.LimitedPaths} {
+		for _, p := range paths {
+			prior[p] = true
+			if changed[p] {
+				return true
+			}
+		}
+	}
+	for _, paths := range [][]string{now.UnclassifiedPaths, now.UnsupportedPaths} {
+		for _, p := range paths {
+			if changed[p] || !prior[p] {
+				return true
+			}
+		}
+	}
+	return false
 }

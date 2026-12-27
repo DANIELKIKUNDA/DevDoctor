@@ -133,14 +133,14 @@ def review_pair(old,new,project,manifest,digest,record,label,expected):
     code5,d5,m5=run(old,project,["architecture","review-approved",manifest,digest])
     code6,d6,m6=run(new,project,["workflow","quick",manifest,digest])
     record[label]={"rc5":{**m5,**arch_evidence(d5)},"rc6":{**m6,**arch_evidence(d6)}}
-    # RC5 historically returned 0 under partial coverage; the RC6 quick
-    # command must refuse a clean claim when inventory coverage is partial.
+    # Existing out-of-scope inventory is an advisory if no uncovered
+    # source changed. Strict-scope failures still fail closed.
     observed_partial=(brief(d5).get("inventory") or {}).get("scope_status")=="partial"
-    expected6=14 if expected==0 and observed_partial else expected
+    expected6=expected
     need(code5==expected and code6==expected6,
          f"{label}: expected legacy {expected}/quick {expected6}, got {code5}/{code6}")
-    if expected6==14:
-        need(d6.get("reason")=="partial_coverage","partial quick result not explicitly blocked")
+    if expected6==0 and observed_partial:
+        need(d6.get("reason")=="partial_coverage_advisory","partial quick result lost its advisory")
     need(d6.get("delivery_certified") is False,f"{label}: quick falsely certified delivery")
     a,b=brief(d5),brief(d6)
     for k in ("base_commit","policy_sha256","existing_count","new_count","resolved_count","checked_files"):
@@ -222,10 +222,9 @@ def run_loop_repair(binary,project,manifest,digest,trusted,probe,ext,record,part
     record["loop_after_repair"]={**m,**arch_evidence(d)}
     d1=m.get("decision",{})
     need(d1.get("corrections")==1 and d1.get("checks")==2,"correction count incorrect")
+    need(c==0 and d1.get("action")=="review_ready","corrected workflow step failed")
     if partial:
-        need(c==14 and d1.get("action")=="stop","partial coverage not stopped after correction")
-    else:
-        need(c==0 and d1.get("action")=="review_ready","corrected workflow step failed")
+        need(d1.get("coverage_status")=="partial","partial coverage hidden after correction")
     need(d1.get("delivery_certified") is False,"correction falsely certified delivery")
     probe.write_text(trap_source(ext),encoding="utf-8",newline="\n")
     no_progress=trusted/"no-progress.json"
