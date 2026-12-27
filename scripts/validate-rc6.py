@@ -403,6 +403,11 @@ def main():
     p.add_argument("--output",required=True,type=Path)
     ns=p.parse_args()
     old,new=ns.rc5.resolve(strict=True),ns.devdoctor.resolve(strict=True)
+    provider=os.environ.get("DEVDOCTOR_TYPESCRIPT_MODULE")
+    if provider:
+        # GitHub runners may expose a trusted tool through a linked temp dir.
+        # Keep the trust check strict: pass its actual absolute existing file.
+        os.environ["DEVDOCTOR_TYPESCRIPT_MODULE"]=str(Path(provider).resolve(strict=True))
     projects=ns.projects.resolve(strict=True) if ns.projects else None
     need(ns.synthetic_only or projects is not None,"--projects required unless synthetic-only")
     out=ns.output.resolve()
@@ -414,7 +419,12 @@ def main():
             "projects":{},"gate_fixture":{},"budget_fixture":{},"status":"failed"}
     try:
         with tempfile.TemporaryDirectory(prefix="dd-rc6-independent-") as tmp:
-            temp=Path(tmp)
+            # Approval import and workflow sessions require canonical paths,
+            # including the approval document itself. macOS /var commonly
+            # aliases /private/var; Windows may expose a short DOS path.
+            # Resolve the existing private directory BEFORE constructing any
+            # approved project, policy, manifest, session or executable argv.
+            temp=Path(tmp).resolve(strict=True)
             for repo,(base,layer,ext,python_root) in REPOS.items():
                 project=temp/repo
                 original=None

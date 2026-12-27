@@ -87,7 +87,7 @@ test('saved Studio approval manifest imports and pins exact project',async t=>{
  const binary=path.join(dir,process.platform==='win32'?'devdoctor.exe':'devdoctor'),policy=path.join(dir,'policy.yaml'),manifest=path.join(dir,'approval.json');
  await fs.writeFile(binary,'binary');await fs.writeFile(policy,'policy');
  const digest=x=>crypto.createHash('sha256').update(x).digest('hex');
- const contents=JSON.stringify([{project:root,base_commit:base,policy,policy_sha256:digest('policy')}]);await fs.writeFile(manifest,contents);
+ const contents=JSON.stringify([{project:await fs.realpath(root),base_commit:base,policy:await fs.realpath(policy),policy_sha256:digest('policy')}]);await fs.writeFile(manifest,contents);
  const pins={binary,binarySha256:digest('binary'),manifest,manifestSha256:digest(contents)};
  const profile=await core.validateProfile(root,pins);
  assert.deepEqual(core.childArgs(profile),['--project',await fs.realpath(root),'--format','agent-json','architecture','review-approved',await fs.realpath(manifest),digest(contents)]);
@@ -249,6 +249,7 @@ test('RC6 quick launch uses the pinned Studio manifest and stripped candidate PA
     const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dd-vscode-quick-env-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
     const project=path.join(dir,'project'),tools=path.join(dir,'tools');
     await fs.mkdir(project);await fs.mkdir(tools);
+    const canonicalTools=await fs.realpath(tools);
     const original={PATH:process.env.PATH,NODE_OPTIONS:process.env.NODE_OPTIONS,DEVDOCTOR_APPROVED_BASE:process.env.DEVDOCTOR_APPROVED_BASE,DEVDOCTOR_TYPESCRIPT_MODULE:process.env.DEVDOCTOR_TYPESCRIPT_MODULE};
     t.after(()=>{for(const [k,v] of Object.entries(original)){if(v===undefined)delete process.env[k];else process.env[k]=v;}});
     process.env.PATH=[project,tools,'.',''].join(path.delimiter);process.env.NODE_OPTIONS='--require do-not-load';
@@ -260,7 +261,7 @@ test('RC6 quick launch uses the pinned Studio manifest and stripped candidate PA
     const result=await core.runQuick(p,null,(exe,args,opts)=>{
         assert.equal(checked,true);assert.equal(exe,p.binary);assert.deepEqual(args,core.quickArgs(p));assert.equal(opts.shell,false);
         const pathKey=Object.keys(opts.env).find(k=>k.toUpperCase()==='PATH');
-        assert.equal(opts.env[pathKey],tools);assert.equal(opts.env.NODE_OPTIONS,undefined);assert.equal(opts.env.DEVDOCTOR_APPROVED_BASE,undefined);
+        assert.equal(opts.env[pathKey],canonicalTools);assert.equal(opts.env.NODE_OPTIONS,undefined);assert.equal(opts.env.DEVDOCTOR_APPROVED_BASE,undefined);
         assert.equal(opts.cwd,path.dirname(p.binary));
         process.nextTick(()=>{child.stderr.emit('data',Buffer.from('not shown'));child.stdout.emit('data',Buffer.from(JSON.stringify(quickData())));child.emit('close',0);});
         return child;
