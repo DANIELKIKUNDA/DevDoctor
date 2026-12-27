@@ -30,6 +30,10 @@ func Resolve(ctx context.Context, project string) (string, error) {
 		return "", ErrUnavailable
 	}
 	project = root
+	projectInfo, err := os.Stat(root)
+	if err != nil || !projectInfo.IsDir() {
+		return "", ErrUnavailable
+	}
 	names := []string{"python3", "python"}
 	if runtime.GOOS == "windows" {
 		names = []string{"python.exe", "python3.exe"}
@@ -47,11 +51,11 @@ func Resolve(ctx context.Context, project string) (string, error) {
 				continue
 			}
 			p := filepath.Join(dir, name)
-			if candidateInterpreter(project, p) || windowsAppAlias(p) {
+			if candidateInterpreter(project, projectInfo, p) || windowsAppAlias(p) {
 				continue
 			}
 			p, e := filepath.EvalSymlinks(p)
-			if e != nil || candidateInterpreter(project, p) || windowsAppAlias(p) {
+			if e != nil || candidateInterpreter(project, projectInfo, p) || windowsAppAlias(p) {
 				continue
 			}
 			info, e := os.Stat(p)
@@ -82,9 +86,25 @@ func Resolve(ctx context.Context, project string) (string, error) {
 	return "", ErrUnavailable
 }
 
-func candidateInterpreter(root, file string) bool {
+func candidateInterpreter(root string, rootInfo os.FileInfo, file string) bool {
 	rel, e := filepath.Rel(root, file)
-	return e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	if e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel) {
+		return true
+	}
+	// Inspect the ancestors before resolving the executable itself. A lexical
+	// PATH may use macOS /var, an alternate Windows path, or an explicit
+	// symlink to the project directory. Resolving the final executable alone
+	// loses that ancestry when the candidate is itself a link pointing out.
+	for dir := filepath.Dir(file); ; dir = filepath.Dir(dir) {
+		info, err := os.Stat(dir)
+		if err == nil && os.SameFile(rootInfo, info) {
+			return true
+		}
+		if filepath.Dir(dir) == dir {
+			break
+		}
+	}
+	return false
 }
 
 func windowsAppAlias(file string) bool {

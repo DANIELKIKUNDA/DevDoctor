@@ -57,3 +57,38 @@ func TestProbeBufferBounds(t *testing.T) {
 		t.Fatal("oversized output")
 	}
 }
+
+// macOS uses an aliased /var pathname for test temporary directories.
+// Reproduce this independently of the host OS and ensure the lexical
+// candidate path cannot escape by pointing at an external interpreter.
+func TestResolveRejectsAliasedProjectDirectory(t *testing.T) {
+	parent := t.TempDir()
+	root := filepath.Join(parent, "project")
+	dir := filepath.Join(root, "bin")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	alias := filepath.Join(parent, "alias")
+	if err := os.Symlink(root, alias); err != nil {
+		t.Skipf("directory symlinks unavailable: %v", err)
+	}
+	real, err := exec.LookPath("python")
+	if err != nil {
+		t.Skip("Python required")
+	}
+	real, err = filepath.EvalSymlinks(real)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name := "python"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.Symlink(real, filepath.Join(dir, name)); err != nil {
+		t.Skipf("file symlinks unavailable: %v", err)
+	}
+	t.Setenv("PATH", filepath.Join(alias, "bin"))
+	if got, e := Resolve(context.Background(), alias); got != "" || !errors.Is(e, ErrUnavailable) {
+		t.Fatalf("untrusted interpreter through aliased project selected: %q %v", got, e)
+	}
+}
