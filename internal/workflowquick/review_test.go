@@ -35,6 +35,9 @@ func TestPartialCoverageOnlyBlocksChangedSources(t *testing.T) {
 	git("init", "-q")
 	git("config", "user.name", "test")
 	git("config", "user.email", "test@example.invalid")
+	// The test fixture uses exact LF bytes. Global Git configuration is
+	// intentionally excluded from DevDoctor Git subprocesses.
+	git("config", "core.autocrlf", "false")
 	write("src/domain/x.py", "def foo(): return 1\n")
 	write("src/domain/y.py", "def bar(): return 2\n")
 	write("src/x.css", "body {}\n")
