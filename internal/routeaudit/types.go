@@ -1,0 +1,127 @@
+// Package routeaudit inventories HTTP route declarations and statically visible
+// local client calls. It is advisory, not a runtime reachability proof.
+package routeaudit
+
+type Policy struct {
+	BackendRoots  []string      `json:"backend_roots,omitempty"`
+	FrontendRoots []string      `json:"frontend_roots,omitempty"`
+	ExternalUses  []ExternalUse `json:"external_uses,omitempty"`
+}
+
+type ExternalUse struct {
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+}
+
+type Route struct {
+	Method    string `json:"method"`
+	Path      string `json:"path"`
+	File      string `json:"file"`
+	Line      int    `json:"line"`
+	Framework string `json:"framework"`
+	Resolved  bool   `json:"resolved"`
+}
+
+type Call struct {
+	Method   string `json:"method"`
+	Path     string `json:"path"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Evidence string `json:"evidence"`
+}
+
+type Match struct {
+	Route Route  `json:"route"`
+	Calls []Call `json:"calls"`
+}
+
+type ExternalRoute struct {
+	Route  Route  `json:"route"`
+	Reason string `json:"reason"`
+}
+
+type Observation struct {
+	File    string `json:"file,omitempty"`
+	Line    int    `json:"line,omitempty"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type Coverage struct {
+	BackendFiles     int    `json:"backend_files"`
+	FrontendFiles    int    `json:"frontend_files"`
+	BackendAnalyzed  int    `json:"backend_analyzed"`
+	FrontendAnalyzed int    `json:"frontend_analyzed"`
+	UnscopedFiles    int    `json:"unscoped_files"`
+	ExcludedDirs     int    `json:"excluded_directories"`
+	ResolvedRoutes   int    `json:"resolved_routes"`
+	ResolvedCalls    int    `json:"resolved_calls"`
+	PythonProvider   string `json:"python_provider"`
+	JSProvider       string `json:"js_provider"`
+	ScopeStatus      string `json:"scope_status"`
+}
+
+type Report struct {
+	Declared          []Route         `json:"declared"`
+	Calls             []Call          `json:"calls"`
+	Matched           []Match         `json:"matched"`
+	PotentiallyUnused []Route         `json:"potentially_unused"`
+	External          []ExternalRoute `json:"external"`
+	UnmatchedCalls    []Call          `json:"unmatched_calls"`
+	Unresolved        []Observation   `json:"unresolved"`
+	Unsupported       []Observation   `json:"unsupported"`
+	Coverage          Coverage        `json:"coverage"`
+	Limitations       []string        `json:"limitations"`
+	AdvisoryOnly      bool            `json:"advisory_only"`
+}
+
+type source struct {
+	Data       []byte `json:"data"`
+	Backend    bool   `json:"backend"`
+	Frontend   bool   `json:"frontend"`
+	ScriptKind string `json:"script_kind,omitempty"`
+}
+
+type instance struct {
+	ID        string   `json:"id"`
+	File      string   `json:"file"`
+	Line      int      `json:"line"`
+	Name      string   `json:"name"`
+	Framework string   `json:"framework"`
+	Kind      string   `json:"kind"`
+	Prefix    string   `json:"prefix"`
+	Known     bool     `json:"known"`
+	Exports   []string `json:"exports,omitempty"`
+}
+
+type declaration struct {
+	Instance string `json:"instance"`
+	Method   string `json:"method"`
+	Path     string `json:"path"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Known    bool   `json:"known"`
+}
+
+type mounting struct {
+	Parent   string `json:"parent"`
+	Child    string `json:"child"`
+	Module   string `json:"module"`
+	Symbol   string `json:"symbol"`
+	Prefix   string `json:"prefix"`
+	Known    bool   `json:"known"`
+	File     string `json:"file"`
+	Line     int    `json:"line"`
+	Language string `json:"language"`
+}
+
+type parsedFile struct {
+	Nodes        []instance    `json:"nodes"`
+	Declarations []declaration `json:"declarations"`
+	Mounts       []mounting    `json:"mounts"`
+	Calls        []Call        `json:"calls"`
+	Unresolved   []Observation `json:"unresolved"`
+	Unsupported  []Observation `json:"unsupported"`
+	Error        bool          `json:"error"`
+}

@@ -1,0 +1,18 @@
+{
+  "base": "60be07ae1e203d7d5d45af44de7a0f218294e255",
+  "policy_sha256": "f2f6da8b2001238b5d18ecf21060126c71403e4623556ce3396a169b9619a150",
+  "existing": 93,
+  "analyzed_with_probe": 395,
+  "new_before": 2,
+  "new_after": 0,
+  "full_report_bytes": 89269,
+  "repair_report_bytes": 1309,
+  "byte_reduction_percent": 98.53,
+  "full_scan_seconds": 31.879,
+  "repair_scan_seconds": 15.891,
+  "correction_and_verification_seconds": 10.534,
+  "behavior_cases": 2,
+  "existing_guard_cqrs_caught": true,
+  "devdoctor_cqrs_caught": false,
+  "ai_tokens_measured": false
+}

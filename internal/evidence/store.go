@@ -10,6 +10,7 @@ import (
 	"regexp"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 )
 
 var safeRun = regexp.MustCompile(`^DD-RUN-[A-Za-z0-9.Z-]+$`)
@@ -36,7 +37,7 @@ func (s Store) SaveRun(runID string, records []Record) error {
 	if e = os.MkdirAll(ledgerDir, 0o700); e != nil {
 		return e
 	}
-	f, e := os.OpenFile(filepath.Join(ledgerDir, "ledger.ndjson"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, e := privatefile.Open(filepath.Join(ledgerDir, "ledger.ndjson"), os.O_CREATE|os.O_WRONLY|os.O_APPEND)
 	if e != nil {
 		return e
 	}

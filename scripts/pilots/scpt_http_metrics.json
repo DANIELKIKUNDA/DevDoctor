@@ -1,0 +1,40 @@
+{
+  "pilot": "scpt",
+  "base": "e1a849dae23ff2b389db03e720dc48757d0d509c",
+  "policy_sha256": "c479c1534ccc25116aa235da0cc14a7ec99bd1cd0fd686c687bcdf4cf6b98445",
+  "files": 333,
+  "existing_signals": 4,
+  "new_before": 3,
+  "new_after": 0,
+  "detected": {
+    "ARCH_IMPORT_FORBIDDEN": 1,
+    "ARCH_HTTP_FORBIDDEN": 2
+  },
+  "measurements": {
+    "clean": {
+      "seconds": 3.949,
+      "stdout_bytes": 690,
+      "exit": 0
+    },
+    "bad-full": {
+      "seconds": 3.656,
+      "stdout_bytes": 6413,
+      "exit": 10
+    },
+    "bad-brief": {
+      "seconds": 3.463,
+      "stdout_bytes": 1539,
+      "exit": 10
+    },
+    "fixed": {
+      "seconds": 3.768,
+      "stdout_bytes": 690,
+      "exit": 0
+    }
+  },
+  "compact_reduction_percent": 76.0,
+  "project_code_executed": false,
+  "network_calls_executed": false,
+  "ai_tokens_measured": false,
+  "clean_after": true
+}

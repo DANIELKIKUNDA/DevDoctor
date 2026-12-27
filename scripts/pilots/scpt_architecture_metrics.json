@@ -1,0 +1,39 @@
+{
+  "base": "e1a849dae23ff2b389db03e720dc48757d0d509c",
+  "policy_sha256": "e138d7477cf5f0d5ab85e4247bbf3f9caccf482a5b42ade10d170bf60d7c1cd8",
+  "typescript": "5.9.3",
+  "checked_files": 333,
+  "context_files": 151,
+  "existing": 4,
+  "existing_findings": [
+    {
+      "file": "src/contexts/projects/application/ports/moteur-rendu.port.ts",
+      "line": 1,
+      "rule": "ARCH_DEPENDENCY_FORBIDDEN",
+      "import": "../../../../remotion/types/preview-types"
+    },
+    {
+      "file": "src/contexts/projects/application/use-cases/__tests__/archive-restore-project.use-case.test.ts",
+      "line": 5,
+      "rule": "ARCH_DEPENDENCY_FORBIDDEN",
+      "import": "../../../infrastructure/persistence/in-memory-project-repository"
+    },
+    {
+      "file": "src/contexts/projects/application/use-cases/__tests__/create-project.use-case.test.ts",
+      "line": 3,
+      "rule": "ARCH_DEPENDENCY_FORBIDDEN",
+      "import": "../../../infrastructure/persistence/in-memory-project-repository"
+    },
+    {
+      "file": "src/contexts/projects/application/use-cases/open-project.use-case.ts",
+      "line": 5,
+      "rule": "ARCH_DEPENDENCY_FORBIDDEN",
+      "import": "../../../../main/persistence/lock-manager"
+    }
+  ],
+  "new_before": 5,
+  "new_after": 0,
+  "syntax_error_blocked": true,
+  "project_code_executed": false,
+  "full_project_typecheck": false
+}

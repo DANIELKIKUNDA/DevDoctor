@@ -1,0 +1,51 @@
+{
+  "pilot": "edusync",
+  "base": "cf47fa76636367d8d513d4fb29b21650b51e7ef5",
+  "policy_sha256": "4b4b972c94e93365996f1774ff001f4b90aba4e3e355f19663d101f4055eb4ae",
+  "files": 402,
+  "existing_signals": 96,
+  "new_before": 2,
+  "new_after": 0,
+  "detected": {
+    "ARCH_IMPORT_FORBIDDEN": 2
+  },
+  "measurements": {
+    "clean": {
+      "seconds": 4.713,
+      "stdout_bytes": 691,
+      "exit": 0,
+      "sampled_tree_peak_rss_mib": 82.94
+    },
+    "bad-full": {
+      "seconds": 3.908,
+      "stdout_bytes": 91137,
+      "exit": 10,
+      "sampled_tree_peak_rss_mib": 84.95
+    },
+    "bad-brief": {
+      "seconds": 4.291,
+      "stdout_bytes": 1298,
+      "exit": 10,
+      "sampled_tree_peak_rss_mib": 83.57
+    },
+    "bad-french": {
+      "seconds": 5.293,
+      "stdout_bytes": 1336,
+      "exit": 10,
+      "sampled_tree_peak_rss_mib": 84.19
+    },
+    "fixed": {
+      "seconds": 5.256,
+      "stdout_bytes": 691,
+      "exit": 0,
+      "sampled_tree_peak_rss_mib": 84.44
+    }
+  },
+  "compact_reduction_percent": 98.58,
+  "project_code_executed": false,
+  "network_calls_executed": false,
+  "ai_tokens_measured": false,
+  "clean_after": true,
+  "rss_sampling_interval_ms": 30,
+  "rss_note": "Sum of sampled process-tree RSS; shared pages may be counted twice; not a Windows or 8GB acceptance test."
+}

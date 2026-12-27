@@ -1,0 +1,114 @@
+{
+  "gitleaks": "8.24.3",
+  "trivy_real": false,
+  "cases": [
+    {
+      "case": "wrong-binary-pin",
+      "exit_code": 3,
+      "status": "REFUSED_BEFORE_EXECUTION"
+    },
+    {
+      "case": "wrong-manifest-pin",
+      "exit_code": 3,
+      "status": "REFUSED_BEFORE_EXECUTION"
+    },
+    {
+      "case": "changed-manifest",
+      "exit_code": 3,
+      "status": "REFUSED_BEFORE_EXECUTION"
+    },
+    {
+      "case": "linked-manifest",
+      "exit_code": 3,
+      "status": "REFUSED_BEFORE_EXECUTION"
+    },
+    {
+      "case": "hardlinked-manifest",
+      "exit_code": 3,
+      "status": "REFUSED_BEFORE_EXECUTION"
+    },
+    {
+      "case": "placeholder-pin",
+      "exit_code": 3,
+      "status": "REFUSED_BEFORE_EXECUTION"
+    },
+    {
+      "case": "pass",
+      "exit_code": 0,
+      "stage": "business-proof",
+      "status": "PASS"
+    },
+    {
+      "case": "business-regression",
+      "exit_code": 10,
+      "stage": "business-proof",
+      "status": "FAIL"
+    },
+    {
+      "case": "migration-regression",
+      "exit_code": 10,
+      "stage": "migration-proof",
+      "status": "FAIL"
+    },
+    {
+      "case": "secret",
+      "exit_code": 10,
+      "stage": "secrets",
+      "status": "FAIL"
+    },
+    {
+      "case": "dependency-omission",
+      "exit_code": 10,
+      "stage": "dependencies",
+      "status": "FAIL"
+    },
+    {
+      "case": "altered-acceptance",
+      "exit_code": 3,
+      "stage": null,
+      "status": null
+    },
+    {
+      "case": "restored",
+      "exit_code": 0,
+      "stage": "business-proof",
+      "status": "PASS"
+    },
+    {
+      "case": "sqlite-persisted",
+      "exit_code": 0,
+      "stage": "persistence",
+      "status": "PASS"
+    },
+    {
+      "case": "sqlite-memory-only",
+      "exit_code": 10,
+      "stage": "persistence",
+      "status": "FAIL"
+    },
+    {
+      "case": "sqlite-reader-false-success",
+      "exit_code": 10,
+      "stage": "persistence",
+      "status": "FAIL"
+    },
+    {
+      "case": "sqlite-reader-deletes",
+      "exit_code": 10,
+      "stage": "persistence",
+      "status": "FAIL"
+    },
+    {
+      "case": "sqlite-duplicate",
+      "exit_code": 10,
+      "stage": "persistence",
+      "status": "FAIL"
+    },
+    {
+      "case": "sqlite-restored",
+      "exit_code": 0,
+      "stage": "persistence",
+      "status": "PASS"
+    }
+  ]
+}

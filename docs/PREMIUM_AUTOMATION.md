@@ -22,6 +22,7 @@ devdoctor policy list|show|install
 devdoctor sandbox plan|run
 devdoctor watch [once]
 devdoctor db risk
+devdoctor db persistence <contract.json>
 devdoctor remedy list|<issue-id>
 devdoctor release check
 devdoctor status
@@ -119,3 +120,9 @@ A local machine can truthfully reach `RELEASE_CANDIDATE`. `RELEASE_READY` requir
 ## Update verification
 
 `update verify` checks a binary against a SHA-256 manifest. It accepts Unix/Windows path separators and rejects conflicting duplicate manifest entries. Premium does not perform a silent network self-update.
+
+## Unified delivery gate
+
+Use the [pinned unified gate](UNIFIED_GATE.md) for a single fresh verdict
+combining architecture, security, quality and applicable PostgreSQL
+persistence checks under an externally approved manifest.

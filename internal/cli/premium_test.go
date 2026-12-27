@@ -468,3 +468,51 @@ preflight:
 		t.Fatalf("sandbox plan with spaced path exit=%d stderr=%s out=%s", code, errOut, out)
 	}
 }
+
+func TestAlwaysRunChecksAndDependentsNeverReuseCache(t *testing.T) {
+	root := writeCLIProject(t, `version: 1
+project:
+  id: fresh
+  name: Fresh
+execution:
+  state_dir: .devdoctor-state
+checks:
+  persistence:
+    adapter: generic
+    always_run: true
+    command:
+      executable: go
+      args: ["version"]
+  downstream:
+    adapter: generic
+    depends_on: ["persistence"]
+    command:
+      executable: go
+      args: ["version"]
+  cached:
+    adapter: generic
+    command:
+      executable: go
+      args: ["version"]
+`)
+	if err := os.WriteFile(filepath.Join(root, ".gitignore"), []byte(".devdoctor-state/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	initGitProject(t, root)
+	_ = smartRunPayload(t, root)
+	second := smartRunPayload(t, root)
+	c := second["cache"].(map[string]any)
+	if c["hits"].(float64) != 1 || c["misses"].(float64) != 2 {
+		t.Fatalf("expected only independent check cached: %#v", c)
+	}
+	report := second["report"].(map[string]any)
+	checks := report["checks"].([]any)
+	for _, item := range checks {
+		check := item.(map[string]any)
+		if check["id"] == "persistence" || check["id"] == "downstream" {
+			if check["status"] != "PASS" || check["attempts"].(float64) != 1 {
+				t.Fatalf("fresh check not executed: %#v", check)
+			}
+		}
+	}
+}

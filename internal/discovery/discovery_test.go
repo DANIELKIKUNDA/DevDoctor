@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -153,5 +154,74 @@ func TestScanDoesNotFollowPackageSymlinkOutsideProject(t *testing.T) {
 	}
 	if len(r.Suggested) != 0 || len(r.Technologies) != 0 {
 		t.Fatalf("external symlink must not be discovered: %+v", r)
+	}
+}
+
+func TestScanPythonBackendWithoutExecutingProject(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "backend/pyproject.toml", "[project]\nname = 'example'\n[tool.pytest.ini_options]\ntestpaths = ['tests']\n")
+	write(t, root, "backend/requirements.lock", "pytest==8.0.0\n")
+	write(t, root, "backend/tests/test_example.py", "raise RuntimeError('must not execute during discovery')\n")
+	write(t, root, ".venv/evil/pytest.ini", "[pytest]\n")
+	r, err := Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]bool{}
+	for _, x := range r.Technologies {
+		names[x.Name] = true
+	}
+	if !names["python"] || !names["pytest"] || len(r.PackageRoots) != 1 || len(r.Suggested) != 1 {
+		t.Fatalf("wrong discovery: %+v", r)
+	}
+	c := r.Suggested[0]
+	if c.ID != "backend-pytest" || c.WorkingDir != "backend" || strings.Join(c.Args, " ") != "-m pytest" {
+		t.Fatalf("wrong pytest command: %+v", c)
+	}
+}
+
+func TestRootManifestsAndOversizedInputs(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "package.json", `{"scripts":{"test":"echo secret-not-exported"}}`)
+	write(t, root, "pyproject.toml", "[tool.pytest.ini_options]\n")
+	write(t, root, "oversized/package.json", strings.Repeat("x", (1<<20)+1))
+	r, err := Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids := map[string]bool{}
+	for _, c := range r.Suggested {
+		ids[c.ID] = true
+	}
+	if !ids["test"] || !ids["pytest"] || len(ids) != 2 || len(r.PackageRoots) != 2 || r.PackageRoots[0] != "." {
+		t.Fatalf("root discovery or limits: %+v", r)
+	}
+	cfg := RenderConfig(r, "", "")
+	if strings.Contains(cfg, "secret-not-exported") {
+		t.Fatal("manifest script body exposed")
+	}
+}
+
+func TestDiscoveryManifestLimit(t *testing.T) {
+	root := t.TempDir()
+	for i := 0; i < 129; i++ {
+		write(t, root, filepath.Join(fmt.Sprint(i), "package.json"), "{}")
+	}
+	if _, err := Scan(root); err == nil {
+		t.Fatal("manifest limit not enforced")
+	}
+}
+
+func TestTypeScriptFallbackDoesNotInstallCompiler(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "package.json", `{"devDependencies":{"typescript":"5.8.3"}}`)
+	write(t, root, "tsconfig.json", `{}`)
+	r, e := Scan(root)
+	if e != nil || len(r.Suggested) != 1 {
+		t.Fatalf("%+v %v", r, e)
+	}
+	c := r.Suggested[0]
+	if c.Executable != "node" || strings.Join(c.Args, " ") != "node_modules/typescript/bin/tsc --noEmit" {
+		t.Fatalf("unexpected command %+v", c)
 	}
 }

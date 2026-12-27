@@ -1,0 +1,14 @@
+{
+  "base": "60be07ae1e203d7d5d45af44de7a0f218294e255",
+  "policy_sha256": "4d5f19871612e5d3b270706f43c91804e187f1a54df5061331c932a024a2781c",
+  "base_checked": 394,
+  "read_only_base": 3,
+  "existing": 93,
+  "new_before": 2,
+  "read_only_with_probe": 4,
+  "new_after": 0,
+  "both_guards_reject_writes": false,
+  "both_accept_corrected": true,
+  "sql_executed": false,
+  "probe_kind": "orm"
+}

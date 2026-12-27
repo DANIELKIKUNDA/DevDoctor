@@ -217,7 +217,7 @@ func TestLoadRejectsExternalStateByDefaultAndAllowsExplicitOptIn(t *testing.T) {
 }
 
 func TestLoadRejectsEscapingOrAbsoluteWorkingDirectory(t *testing.T) {
-	for _, wd := range []string{"../../outside", "/tmp/outside", `C:\\outside`} {
+	for _, wd := range []string{"../../outside", "/tmp/outside", `C:\\outside`, `C:outside`, `\outside`} {
 		root := writeProjectConfig(t, "version: 1\nproject:\n  name: DevDoctor\nchecks:\n  unsafe:\n    adapter: generic\n    command:\n      executable: go\n      working_dir: \""+strings.ReplaceAll(wd, `\\`, `\\\\`)+"\"\n")
 		_, err := Load(platformfs.New(), root, "")
 		assertCode(t, err, apperr.CodeConfigInvalid)

@@ -1,0 +1,39 @@
+{
+  "pilot": "edusync",
+  "base": "cf47fa76636367d8d513d4fb29b21650b51e7ef5",
+  "policy_sha256": "4b4b972c94e93365996f1774ff001f4b90aba4e3e355f19663d101f4055eb4ae",
+  "files": 402,
+  "existing_signals": 96,
+  "new_before": 2,
+  "new_after": 0,
+  "detected": {
+    "ARCH_IMPORT_FORBIDDEN": 2
+  },
+  "measurements": {
+    "clean": {
+      "seconds": 3.862,
+      "stdout_bytes": 691,
+      "exit": 0
+    },
+    "bad-full": {
+      "seconds": 3.28,
+      "stdout_bytes": 91137,
+      "exit": 10
+    },
+    "bad-brief": {
+      "seconds": 3.122,
+      "stdout_bytes": 1298,
+      "exit": 10
+    },
+    "fixed": {
+      "seconds": 3.618,
+      "stdout_bytes": 691,
+      "exit": 0
+    }
+  },
+  "compact_reduction_percent": 98.58,
+  "project_code_executed": false,
+  "network_calls_executed": false,
+  "ai_tokens_measured": false,
+  "clean_after": true
+}

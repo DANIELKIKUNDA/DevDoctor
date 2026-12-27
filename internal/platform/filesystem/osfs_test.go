@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 )
 
 func TestWriteFileAtomicCreatesCompleteFile(t *testing.T) {
@@ -21,12 +23,8 @@ func TestWriteFileAtomicCreatesCompleteFile(t *testing.T) {
 	if string(got) != string(payload) {
 		t.Fatalf("content = %q, want %q", got, payload)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
+	if err := privatefile.Verify(path); err != nil {
 		t.Fatal(err)
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("file mode = %o, expected no group/other permissions", info.Mode().Perm())
 	}
 	matches, err := filepath.Glob(filepath.Join(filepath.Dir(path), ".devdoctor-tmp-*"))
 	if err != nil {

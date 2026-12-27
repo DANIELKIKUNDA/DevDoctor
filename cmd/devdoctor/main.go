@@ -15,6 +15,7 @@ func main() {
 	runner := cli.New(cli.Dependencies{
 		Context: ctx,
 		FS:      platformfs.New(),
+		Stdin:   os.Stdin,
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
 	})

@@ -1,0 +1,282 @@
+{
+  "method": "Three alternating full scans on same isolated historical Git snapshot and unchanged approved policy; RC2 archive-based prototype vs RC2 verified Git blob projection candidate. Linux only, no cache or project execution. Timings before final small hardening checks; findings matched.",
+  "baseline_stage_edusync_seconds": {
+    "archive": [
+      0.943,
+      0.963
+    ],
+    "blob_projection": [
+      0.267,
+      0.25
+    ],
+    "method": "two trials, each average over three preparations; source blob verification retained"
+  },
+  "classifier_microbenchmark": {
+    "archive_ms": 21.0,
+    "scan_local_ms": 1.84,
+    "allocated_kb_before": 647.7,
+    "allocated_kb_after": 128.4,
+    "description": "synthetic classification, 736 paths x 11 lookups; not full scan"
+  },
+  "pilots": {
+    "edusync": {
+      "commit": "cf47fa76636367d8d513d4fb29b21650b51e7ef5",
+      "policy_sha256": "4b4b972c94e93365996f1774ff001f4b90aba4e3e355f19663d101f4055eb4ae",
+      "archive_seconds": [
+        4.437,
+        5.09,
+        5.689
+      ],
+      "projection_seconds": [
+        3.31,
+        3.873,
+        3.595
+      ],
+      "archive_median_seconds": 5.09,
+      "projection_median_seconds": 3.595,
+      "gain_percent": 29.4,
+      "checked": 402,
+      "historical": 96,
+      "new": 0,
+      "resolved": 0,
+      "coverage": {
+        "source_files": 1787,
+        "supported_files": 1490,
+        "checked_files": 402,
+        "unclassified_files": 1088,
+        "excluded_files": 0,
+        "unsupported_files": 297,
+        "rejected_files": 0,
+        "limited_files": 0,
+        "excluded_directory_count": 1,
+        "scope_status": "partial",
+        "languages": {
+          "Batch": {
+            "discovered": 4,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 4,
+            "rejected": 0,
+            "limited": 0
+          },
+          "C#": {
+            "discovered": 1,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 1,
+            "rejected": 0,
+            "limited": 0
+          },
+          "CSS": {
+            "discovered": 64,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 64,
+            "rejected": 0,
+            "limited": 0
+          },
+          "HTML": {
+            "discovered": 2,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 2,
+            "rejected": 0,
+            "limited": 0
+          },
+          "JavaScript": {
+            "discovered": 86,
+            "checked": 0,
+            "unclassified": 86,
+            "excluded": 0,
+            "unsupported": 0,
+            "rejected": 0,
+            "limited": 0
+          },
+          "PowerShell": {
+            "discovered": 7,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 7,
+            "rejected": 0,
+            "limited": 0
+          },
+          "Python": {
+            "discovered": 1085,
+            "checked": 402,
+            "unclassified": 683,
+            "excluded": 0,
+            "unsupported": 0,
+            "rejected": 0,
+            "limited": 0
+          },
+          "SQL": {
+            "discovered": 207,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 207,
+            "rejected": 0,
+            "limited": 0
+          },
+          "Shell": {
+            "discovered": 12,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 12,
+            "rejected": 0,
+            "limited": 0
+          },
+          "TypeScript": {
+            "discovered": 319,
+            "checked": 0,
+            "unclassified": 319,
+            "excluded": 0,
+            "unsupported": 0,
+            "rejected": 0,
+            "limited": 0
+          }
+        }
+      },
+      "compact_bytes": 2287
+    },
+    "scpt": {
+      "commit": "e1a849dae23ff2b389db03e720dc48757d0d509c",
+      "policy_sha256": "c479c1534ccc25116aa235da0cc14a7ec99bd1cd0fd686c687bcdf4cf6b98445",
+      "archive_seconds": [
+        5.928,
+        5.305,
+        3.963
+      ],
+      "projection_seconds": [
+        3.01,
+        2.379,
+        3.032
+      ],
+      "archive_median_seconds": 5.305,
+      "projection_median_seconds": 3.01,
+      "gain_percent": 43.3,
+      "checked": 333,
+      "historical": 4,
+      "new": 0,
+      "resolved": 0,
+      "coverage": {
+        "source_files": 376,
+        "supported_files": 369,
+        "checked_files": 333,
+        "unclassified_files": 36,
+        "excluded_files": 0,
+        "unsupported_files": 7,
+        "rejected_files": 0,
+        "limited_files": 0,
+        "excluded_directory_count": 1,
+        "scope_status": "partial",
+        "languages": {
+          "CSS": {
+            "discovered": 5,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 5,
+            "rejected": 0,
+            "limited": 0
+          },
+          "HTML": {
+            "discovered": 1,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 1,
+            "rejected": 0,
+            "limited": 0
+          },
+          "JavaScript": {
+            "discovered": 32,
+            "checked": 0,
+            "unclassified": 32,
+            "excluded": 0,
+            "unsupported": 0,
+            "rejected": 0,
+            "limited": 0
+          },
+          "PowerShell": {
+            "discovered": 1,
+            "checked": 0,
+            "unclassified": 0,
+            "excluded": 0,
+            "unsupported": 1,
+            "rejected": 0,
+            "limited": 0
+          },
+          "Python": {
+            "discovered": 1,
+            "checked": 0,
+            "unclassified": 1,
+            "excluded": 0,
+            "unsupported": 0,
+            "rejected": 0,
+            "limited": 0
+          },
+          "TypeScript": {
+            "discovered": 336,
+            "checked": 333,
+            "unclassified": 3,
+            "excluded": 0,
+            "unsupported": 0,
+            "rejected": 0,
+            "limited": 0
+          }
+        }
+      },
+      "compact_bytes": 1838
+    }
+  },
+  "adversarial_pilots": {
+    "edusync_http": {
+      "files": 402,
+      "new_before": 2,
+      "new_after": 0,
+      "detected": {
+        "ARCH_IMPORT_FORBIDDEN": 2
+      },
+      "clean_after": true,
+      "project_code_executed": false
+    },
+    "scpt_http": {
+      "files": 333,
+      "new_before": 3,
+      "new_after": 0,
+      "detected": {
+        "ARCH_IMPORT_FORBIDDEN": 1,
+        "ARCH_HTTP_FORBIDDEN": 2
+      },
+      "clean_after": true,
+      "project_code_executed": false
+    },
+    "edusync_sql_cqrs": {
+      "new_before": 4,
+      "new_after": 0,
+      "clean_after": true,
+      "case_exit_codes": [
+        0,
+        10,
+        0
+      ],
+      "project_code_executed": false
+    },
+    "scpt_architecture": {
+      "checked_files": 333,
+      "typescript": "5.9.3",
+      "new_before": 5,
+      "new_after": 0,
+      "syntax_error_blocked": true,
+      "project_code_executed": false,
+      "full_project_typecheck": false
+    }
+  }
+}

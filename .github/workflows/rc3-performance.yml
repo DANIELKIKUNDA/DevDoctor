@@ -1,0 +1,69 @@
+name: RC3 native Windows performance
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: Windows RC2 vs candidate
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 927a81b533570192858e9d96a972ec651375a660
+          path: rc2
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+          cache: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build verified RC2 and candidate
+        shell: pwsh
+        run: |
+          Push-Location rc2
+          if ((git rev-parse HEAD).Trim() -ne '927a81b533570192858e9d96a972ec651375a660') { throw 'Unexpected RC2 commit' }
+          if ((git rev-parse 'HEAD^{tree}').Trim() -ne 'be0bb6928f6b5e8d78c1651a18323620a1a59d58') { throw 'Unexpected RC2 tree' }
+          go build -trimpath -o "$env:RUNNER_TEMP\dd-rc2.exe" ./cmd/devdoctor
+          if ($LASTEXITCODE -ne 0) { throw 'RC2 build failed' }
+          Pop-Location
+          Push-Location candidate
+          go build -trimpath -o "$env:RUNNER_TEMP\dd-candidate.exe" ./cmd/devdoctor
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate build failed' }
+          Pop-Location
+      - name: Prepare trusted TypeScript provider outside fixture
+        shell: pwsh
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP\dd-ts" --ignore-scripts --no-audit --no-fund typescript@5.8.3
+          if ($LASTEXITCODE -ne 0) { throw 'Trusted provider setup failed' }
+          "DEVDOCTOR_TYPESCRIPT_MODULE=$env:RUNNER_TEMP\dd-ts\node_modules\typescript\lib\typescript.js" >> $env:GITHUB_ENV
+      - name: Windows dynamic import regression with real TypeScript AST
+        shell: pwsh
+        run: |
+          Push-Location candidate
+          go test ./internal/architecture -run '^TestRC3TypeScriptCalculatedDynamicImports$' -count=1 -v
+          if ($LASTEXITCODE -ne 0) { throw 'Dynamic import test failed' }
+          Pop-Location
+      - name: Benchmark exact pinned rules, isolated project, same results
+        shell: pwsh
+        run: |
+          python candidate/scripts/benchmark-architecture.py --before "$env:RUNNER_TEMP\dd-rc2.exe" --after "$env:RUNNER_TEMP\dd-candidate.exe" --rounds 3 --allow-additive-advisories --output "$env:RUNNER_TEMP\rc3-windows-performance.json"
+          if ($LASTEXITCODE -ne 0) { throw 'Benchmark failed' }
+      - name: Verify the click-once benchmark engine with existing approval
+        shell: pwsh
+        run: |
+          python candidate/scripts/test-benchmark-approved.py --before "$env:RUNNER_TEMP\dd-rc2.exe" --after "$env:RUNNER_TEMP\dd-candidate.exe"
+          if ($LASTEXITCODE -ne 0) { throw 'Existing-approval benchmark regression failed' }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: architecture-windows-performance
+          path: ${{ runner.temp }}/rc3-windows-performance.json

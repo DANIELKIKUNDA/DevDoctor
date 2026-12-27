@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 )
 
 type Sample struct {
@@ -54,7 +55,7 @@ func (s Store) Add(sample Sample) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := privatefile.Open(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY)
 	if err != nil {
 		return err
 	}

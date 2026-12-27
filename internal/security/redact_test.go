@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 )
 
 func TestRedactorRemovesKnownAndCommonSecrets(t *testing.T) {
@@ -44,11 +46,7 @@ func TestRedactFileKeepsArtifactAndPermissions(t *testing.T) {
 	if strings.Contains(string(b), "secret-value") || !strings.Contains(string(b), replacement) {
 		t.Fatalf("unexpected redacted file: %s", b)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
+	if err := privatefile.Verify(path); err != nil {
 		t.Fatal(err)
-	}
-	if info.Mode().Perm()&0o077 != 0 {
-		t.Fatalf("artifact too permissive: %o", info.Mode().Perm())
 	}
 }

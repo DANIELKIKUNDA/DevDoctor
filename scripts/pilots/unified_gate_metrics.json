@@ -1,0 +1,42 @@
+{
+  "gitleaks": "8.24.3",
+  "postgresql": "17.12 (Debian 17.12-0+deb13u1)",
+  "cases": [
+    {
+      "case": "pass",
+      "exit_code": 0,
+      "stage": "persistence",
+      "stage_status": "PASS"
+    },
+    {
+      "case": "architecture",
+      "exit_code": 10,
+      "stage": "architecture",
+      "stage_status": "FAIL"
+    },
+    {
+      "case": "security",
+      "exit_code": 10,
+      "stage": "secrets",
+      "stage_status": "FAIL"
+    },
+    {
+      "case": "quality",
+      "exit_code": 10,
+      "stage": "unit",
+      "stage_status": "FAIL"
+    },
+    {
+      "case": "persistence",
+      "exit_code": 10,
+      "stage": "persistence",
+      "stage_status": "FAIL"
+    },
+    {
+      "case": "tampered-pin",
+      "exit_code": 3,
+      "stage": null,
+      "stage_status": null
+    }
+  ]
+}

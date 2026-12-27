@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 )
 
 const replacement = "[REDACTED]"
@@ -80,7 +81,7 @@ func (r Redactor) RedactFile(path string) error {
 	}
 	defer in.Close()
 
-	tmp, err := os.OpenFile(filepath.Clean(path)+".redact.tmp", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".devdoctor-redact-*")
 	if err != nil {
 		return err
 	}
@@ -89,6 +90,10 @@ func (r Redactor) RedactFile(path string) error {
 		_ = os.Remove(tmp.Name())
 	}
 
+	if err := privatefile.Restrict(tmp.Name()); err != nil {
+		cleanup()
+		return err
+	}
 	reader := bufio.NewReaderSize(in, 64*1024)
 	for {
 		line, readErr := reader.ReadString('\n')
@@ -106,6 +111,11 @@ func (r Redactor) RedactFile(path string) error {
 			break
 		}
 	}
+	// Windows does not allow replacing the source while the input handle is open.
+	if err := in.Close(); err != nil {
+		cleanup()
+		return err
+	}
 	if err := tmp.Sync(); err != nil {
 		cleanup()
 		return err
@@ -114,7 +124,7 @@ func (r Redactor) RedactFile(path string) error {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+	if err := privatefile.Verify(tmp.Name()); err != nil {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
@@ -122,5 +132,5 @@ func (r Redactor) RedactFile(path string) error {
 		_ = os.Remove(tmp.Name())
 		return err
 	}
-	return nil
+	return privatefile.Verify(path)
 }

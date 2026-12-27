@@ -227,7 +227,7 @@ func decodeChecks(n *node) (map[string]CheckConfig, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := rejectUnknown(cm, path, "adapter", "enabled", "command", "depends_on", "timeout", "retry", "resource_class", "priority"); err != nil {
+		if err := rejectUnknown(cm, path, "adapter", "enabled", "always_run", "command", "depends_on", "timeout", "retry", "resource_class", "priority"); err != nil {
 			return nil, err
 		}
 		var check CheckConfig
@@ -243,6 +243,12 @@ func decodeChecks(n *node) (map[string]CheckConfig, error) {
 				return nil, err
 			}
 			check.Enabled = &value
+		}
+		if x := cm["always_run"]; x != nil {
+			check.AlwaysRun, err = expectBool(x, path+".always_run")
+			if err != nil {
+				return nil, err
+			}
 		}
 		if x := cm["command"]; x != nil {
 			check.Command, err = decodeCommand(x, path+".command")

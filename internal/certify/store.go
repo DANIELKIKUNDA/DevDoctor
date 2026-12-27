@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 )
 
 type Store struct{ StateDir string }
@@ -26,7 +27,7 @@ func (s Store) Save(r Result) error {
 	if err := atomicfile.Write(target, b, 0o600); err != nil {
 		return err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "ledger.ndjson"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	f, err := privatefile.Open(filepath.Join(dir, "ledger.ndjson"), os.O_CREATE|os.O_APPEND|os.O_WRONLY)
 	if err != nil {
 		return err
 	}

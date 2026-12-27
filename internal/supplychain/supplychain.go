@@ -298,3 +298,6 @@ func severityRank(v string) int {
 }
 
 var _ = errors.Is
+
+// SensitivePath identifies credential-like file names without reading contents.
+func SensitivePath(path string) bool { return isSensitiveTrackedPath(path) }

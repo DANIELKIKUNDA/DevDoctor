@@ -69,3 +69,4 @@ if ! grep -q '"verdict": "CERTIFIED"' "$OUT/report-agent.json"; then
   exit 1
 fi
 printf 'TypeScript acceptance fixture: controlled failure detected, correction certified.\n'
+DEVDOCTOR_BINARY="$BINARY" sh "$ROOT/scripts/validate-typescript-architecture.sh"

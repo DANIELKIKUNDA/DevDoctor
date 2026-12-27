@@ -13,3 +13,7 @@ coverage.out
 Thumbs.db
 .vscode/
 .idea/
+
+# Python test bytecode
+__pycache__/
+*.pyc

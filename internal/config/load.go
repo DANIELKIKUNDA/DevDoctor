@@ -50,6 +50,22 @@ func Load(filesystem ports.FileSystem, projectRoot, requestedProfile string) (Re
 		return Resolved{}, apperr.New(apperr.CodeConfigInvalid, op, "DevDoctor configuration exceeds the 1 MiB safety limit")
 	}
 
+	return Parse(data, root, requestedProfile)
+}
+
+// Parse validates the same schema and resolved paths as Load, without reading
+// or writing a configuration file. Used for read-only proposal previews.
+func Parse(data []byte, projectRoot, requestedProfile string) (Resolved, error) {
+	const op = "config.Parse"
+	root, err := filepath.Abs(projectRoot)
+	if err != nil {
+		return Resolved{}, apperr.Wrap(apperr.CodeConfigInvalid, op, "cannot resolve project root", err)
+	}
+	root = filepath.Clean(root)
+	configPath := filepath.Join(root, filepath.FromSlash(configRelPath))
+	if len(data) > maxConfigBytes {
+		return Resolved{}, apperr.New(apperr.CodeConfigInvalid, op, "DevDoctor configuration exceeds the 1 MiB safety limit")
+	}
 	rootNode, err := parseYAML(data)
 	if err != nil {
 		e := apperr.Wrap(apperr.CodeConfigInvalid, op, "invalid DevDoctor YAML configuration", err)

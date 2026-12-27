@@ -43,6 +43,7 @@ type ProfileExecutionConfig struct {
 type CheckConfig struct {
 	Adapter       string
 	Enabled       *bool
+	AlwaysRun     bool
 	Command       CommandConfig
 	DependsOn     []string
 	Timeout       TimeoutConfig

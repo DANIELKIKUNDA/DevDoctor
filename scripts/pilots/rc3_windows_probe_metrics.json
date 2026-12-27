@@ -1,0 +1,106 @@
+{
+  "fixture": {
+    "python": 632,
+    "typescript": 160,
+    "opaque_resources": 800,
+    "project_code_executed": false,
+    "network": false
+  },
+  "machine": {
+    "platform": "Windows-2025Server-10.0.26100-SP0",
+    "machine": "AMD64",
+    "logical_cpus": 4,
+    "processor": "AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD",
+    "python": "3.12.10",
+    "physical_ram_gib": 15.99
+  },
+  "before_version": "DevDoctor 0.1.0-dev (commit unknown, built unknown)",
+  "after_version": "DevDoctor 0.1.0-dev (commit unknown, built unknown)",
+  "reference": "8ba3e6cd8a88e339457304cf85b73fd5ed9d3cb6",
+  "policy_sha256": "e468c0e537e371753bed4f8de10853db4fd78252f568101915690e7b83958917",
+  "legacy_result_equal": true,
+  "profiled_result_equal": true,
+  "expected_exit_code": 10,
+  "existing": 1,
+  "new": 1,
+  "resolved": 1,
+  "rounds": {
+    "before": [
+      {
+        "wall_seconds": 1.9907,
+        "sampled_peak_devdoctor_working_set_mib": 15.816
+      },
+      {
+        "wall_seconds": 1.9478,
+        "sampled_peak_devdoctor_working_set_mib": 15.066
+      },
+      {
+        "wall_seconds": 1.8438,
+        "sampled_peak_devdoctor_working_set_mib": 15.598
+      }
+    ],
+    "after": [
+      {
+        "wall_seconds": 2.2927,
+        "sampled_peak_devdoctor_working_set_mib": 15.941
+      },
+      {
+        "wall_seconds": 2.3044,
+        "sampled_peak_devdoctor_working_set_mib": 15.047
+      },
+      {
+        "wall_seconds": 1.8978,
+        "sampled_peak_devdoctor_working_set_mib": 15.871
+      }
+    ]
+  },
+  "medians_seconds": {
+    "before": 1.9478,
+    "after": 2.2927
+  },
+  "profiled": {
+    "wall_seconds": 1.9123,
+    "sampled_peak_devdoctor_working_set_mib": 15,
+    "timing": {
+      "command": "architecture.timings",
+      "stages_ms": {
+        "baseline.inventory": 12.7408,
+        "baseline.python": 197.2634,
+        "baseline.resolution_and_rules": 113.0661,
+        "baseline.typescript": 209.1333,
+        "baseline_preparation": 411.3625,
+        "cleanup": 227.085,
+        "comparison": 53.497,
+        "current.inventory": 11.9671,
+        "current.python": 201.2674,
+        "current.resolution_and_rules": 103.5204,
+        "current.typescript": 205.6983,
+        "git_end_head": 27.3936,
+        "git_reference": 114.4953,
+        "worktree_validation": 11.292
+      },
+      "counters": {
+        "baseline_directories_created": 31,
+        "baseline_files_created": 1592,
+        "baseline_source_files_created": 792,
+        "git_commands_prepared": 9,
+        "python_ast_attempts": 2,
+        "python_probe_attempts": 2,
+        "typescript_ast_attempts": 2
+      },
+      "total_ms": 1901.787
+    }
+  },
+  "after_second_pass_under_10s": true,
+  "memory_scope": "sampled peak working set of devdoctor process only, excluding child analyzers",
+  "evidence": {
+    "repo": "DANIELKIKUNDA/DevDoctor",
+    "run_id": 51986449668,
+    "job_id": 160734523651,
+    "artifact_id": 17926734504,
+    "verified_rc2_commit": "927a81b533570192858e9d96a972ec651375a660",
+    "verified_rc2_tree": "be0bb6928f6b5e8d78c1651a18323620a1a59d58",
+    "instrumented_rc2_commit": "f2b487cd12d1d1307d7352b453efc46c3757f282",
+    "method": "No optimization; initial instrumentation probe only. Windows native CI, synthetic fixture. User's PC not measured."
+  }
+}

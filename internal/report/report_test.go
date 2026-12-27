@@ -2,10 +2,11 @@ package report
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile"
 	"time"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/diagnostics"
@@ -55,12 +56,8 @@ func TestGenerateAndSaveReportsRedactsAndMeasures(t *testing.T) {
 	}
 	for _, name := range []string{"report-agent.json", "report-human.md"} {
 		p := filepath.Join(stateDir, "runs", runID, name)
-		info, err := os.Stat(p)
-		if err != nil {
+		if err := privatefile.Verify(p); err != nil {
 			t.Fatal(err)
-		}
-		if info.Mode().Perm()&0o077 != 0 {
-			t.Fatalf("%s too permissive: %o", name, info.Mode().Perm())
 		}
 	}
 }
