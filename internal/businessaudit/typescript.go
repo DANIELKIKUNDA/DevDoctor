@@ -20,10 +20,21 @@ func pathWithin(root, path string) bool {
 	return e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 func resolveTSProvider(project, executable, configured string) (string, []byte, error) {
+	// Canonicalize both comparison roots: macOS /var may resolve to
+	// /private/var, and Windows has analogous directory aliases.
+	project, e := filepath.EvalSymlinks(project)
+	if e != nil || !filepath.IsAbs(project) {
+		return "", nil, errors.New("canonical project root unavailable")
+	}
 	bundled := configured == ""
 	candidate := configured
 	if bundled {
-		candidate = filepath.Join(filepath.Dir(executable), "providers", "typescript.js")
+		// Resolve only the executable directory; do not follow provider links.
+		parent, err := filepath.EvalSymlinks(filepath.Dir(executable))
+		if err != nil || !filepath.IsAbs(parent) {
+			return "", nil, errors.New("canonical executable directory unavailable")
+		}
+		candidate = filepath.Join(parent, "providers", "typescript.js")
 	}
 	if !filepath.IsAbs(candidate) {
 		return "", nil, errors.New("TypeScript provider absolute path required")
@@ -58,6 +69,10 @@ func (b *boundedOutput) Write(p []byte) (int, error) {
 	return b.Buffer.Write(p)
 }
 func parseTypeScript(ctx context.Context, project string, sources map[string][]byte) (map[string]pythonItem, error) {
+	project, e := filepath.EvalSymlinks(project)
+	if e != nil || !filepath.IsAbs(project) {
+		return nil, errors.New("canonical project root unavailable")
+	}
 	node, e := exec.LookPath("node")
 	if e != nil || !filepath.IsAbs(node) {
 		return nil, errors.New("trusted Node unavailable")

@@ -7,6 +7,7 @@ import re
 import os
 import pathlib
 import shutil
+import shlex
 import subprocess
 import tempfile
 import time
@@ -68,6 +69,45 @@ def invoke(binary, project, mode, args, record, label):
             summary[k + "_count"] = len(v)
         elif k == "coverage" and isinstance(v, dict):
             summary[k] = {a:b for a,b in v.items() if isinstance(b,(int,float,bool))}
+    if mode == "behavior":
+        # Fixed engine reason strings and count/hash metadata only; never raw
+        # observed stdout/stderr, test input, or unrecognized message text.
+        reasons = {
+            "project unavailable", "approved contract invalid", "Git reference unavailable",
+            "untracked path inventory unavailable",
+            "nonignored untracked files must be staged or removed before behavior comparison",
+            "private temporary location unavailable", "temporary snapshot cleanup failed",
+            "harness copy failed", "isolated runtime unavailable", "snapshot preparation failed",
+            "pinned baseline snapshot failed", "tracked candidate snapshot failed",
+            "candidate changed during capture", "comparison cancelled", "candidate changed during test",
+            "one or more scenarios could not be compared",
+            "observed behavior differs from approved baseline or expected exit",
+            "snapshots identical; no changed code was certified",
+            "scenario not run after cancellation", "unexpected observed exit code",
+            "baseline observation malformed or required field missing",
+            "candidate observation malformed or required field missing", "observed output differs",
+        } | {side+" "+message for side in ("baseline","candidate") for message in (
+            "execution timed out or was cancelled","output exceeded limit","isolation cleanup failed",
+            "isolation verification failed","execution unavailable or incomplete")}
+        def safe_reason(row):
+            why=row.get("reason")
+            return why if isinstance(why,str) and why in reasons else ("unrecognized_reason" if why else None)
+        summary["reason"]=safe_reason(data)
+        summary["scenarios"]=[]
+        for row in data.get("scenarios",[]):
+            if not isinstance(row,dict):
+                continue
+            item={"status":row.get("status") if row.get("status") in ("pass","failed","error") else "unknown",
+                  "reason":safe_reason(row),
+                  "differing_fields_count":len(row.get("differing_fields") or [])}
+            for side in ("baseline","candidate"):
+                obs=row.get(side)
+                if isinstance(obs,dict):
+                    item[side]={k:v for k,v in obs.items()
+                        if (k in ("exit_code","duration_ms") and isinstance(v,int))
+                        or (k in ("output_sha256","comparison_sha256") and isinstance(v,str)
+                            and re.fullmatch(r"[a-f0-9]{64}",v))}
+            summary["scenarios"].append(item)
     record[label] = {"exit_code": p.returncode, "envelope_status": doc.get("status"), "wall_seconds": round(time.monotonic()-t,3), "summary": summary}
     return p.returncode, data
 
@@ -256,6 +296,35 @@ def route_checks(data,p1,p2,p3,p4,record):
     record["route_traps"]={"matched":1,"method_mismatch_advisory":1,"string_decoy_advisory":1,"approved_external":1,"dynamic_call_unresolved":1}
 
 
+def invoice_harness(app_path):
+    # The Go engine canonicalizes numeric JSON values: 100 is represented
+    # as 1e2. Accept those exact equivalent values only and reject all other
+    # payloads. app_path is a trusted fixture path, not project input.
+    return """#!/bin/sh
+set -eu
+[ "$1" = invoice ]
+payload=$(cat)
+case "$payload" in
+  '{"quantity":2,"unit_price":1e2}'|'{"quantity":2,"unit_price":100}') set -- 100 2;;
+  *) exit 19;;
+esac
+/bin/sh """+shlex.quote(str(app_path))+' "$1" "$2"\n'
+
+
+def check_invoice_harness(app):
+    # Independent local smoke of our own synthetic fixture only. Not an
+    # engine/Docker acceptance or execution of a user's project.
+    script=invoice_harness(app)
+    for payload in ('{"quantity":2,"unit_price":1e2}', '{"quantity":2,"unit_price":100}'):
+        p=subprocess.run(["/bin/sh","-c",script,"fixture","invoice"],input=payload,
+                         text=True,capture_output=True,timeout=5)
+        need(p.returncode==0 and json.loads(p.stdout)=={"amount":200,"status":"accepted"},
+             "fixture harness canonical input self-check failed")
+    for payload in ('{"quantity":2,"unit_price":101}', '{"quantity":3,"unit_price":1e2}'):
+        p=subprocess.run(["/bin/sh","-c",script,"fixture","invoice"],input=payload,
+                         text=True,capture_output=True,timeout=5)
+        need(p.returncode==19 and not p.stdout, "fixture accepted unexpected input")
+
 def run_behavior(binary, temp, record):
     image_id=os.environ.get("DEVDOCTOR_RC5_BEHAVIOR_IMAGE")
     if not image_id or not shutil.which("docker"):
@@ -277,7 +346,9 @@ def run_behavior(binary, temp, record):
     trusted=temp/"behavior-trusted"
     trusted.mkdir()
     harness=trusted/"harness.sh"
-    write(harness,'''#!/bin/sh\nset -eu\n[ "$1" = invoice ]\npayload=$(cat)\ncase "$payload" in '{"quantity":2,"unit_price":100}') set -- 100 2;; *) exit 19;; esac\n/bin/sh /project/invoice.sh "$1" "$2"\n''')
+    check_invoice_harness(app)
+    record["fixture_harness_self_check"]="pass"
+    write(harness,invoice_harness("/project/invoice.sh"))
     harness.chmod(0o700)
     contract=new_policy(trusted,"contract",{"version":1,"base_commit":base,"image_id":image_id,"harness":{"path":"harness.sh","sha256":sha(harness)},"scenarios":[{"id":"invoice","input":{"unit_price":100,"quantity":2},"expected_exit":0,"compare":"json","fields":["/amount","/status"],"timeout_seconds":10}]})
     digest=sha(contract)
@@ -292,7 +363,13 @@ def run_behavior(binary, temp, record):
     app.write_text('''unit=$1; count=$2; printf '{"amount":%s,"status":"accepted"}\n' "$((unit * count + 1))"
 ''')
     c,d=invoke(binary,project,"behavior",[contract,digest],record,"regression")
-    need(c!=0 and d.get("status")=="failed","business regression not rejected")
+    need(c==10 and d.get("status")=="failed","business regression not rejected")
+    rows=d.get("scenarios",[])
+    need(len(rows)==1 and rows[0].get("reason")=="observed output differs"
+         and rows[0].get("differing_fields")==["/amount"]
+         and rows[0].get("baseline",{}).get("exit_code")==0
+         and rows[0].get("candidate",{}).get("exit_code")==0,
+         "regression must be a real differing amount, not an execution failure")
     c,d=invoke(binary,project,"behavior",[contract,"0"*64],record,"invalid_digest")
     need(c!=0,"tampered contract approval was accepted")
     git(project,"restore","invoice.sh")

@@ -173,4 +173,39 @@ func TestTrustedBundledTypeScriptDigest(t *testing.T) {
 	if e != nil || len(verified) != len(raw) {
 		t.Fatalf("official bundled digest: %v", e)
 	}
+	alias := filepath.Join(t.TempDir(), "bin-alias")
+	if err := os.Symlink(bin, alias); err != nil {
+		t.Logf("directory symlink unavailable: %v", err)
+		return
+	}
+	if _, verified, e := resolveTSProvider(root, filepath.Join(alias, "devdoctor"), ""); e != nil || len(verified) != len(raw) {
+		t.Fatalf("bundled executable parent alias: %v", e)
+	}
+	linkedBin := t.TempDir()
+	if err := os.Symlink(filepath.Join(bin, "providers"), filepath.Join(linkedBin, "providers")); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, e := resolveTSProvider(root, filepath.Join(linkedBin, "devdoctor"), ""); e == nil {
+		t.Fatal("linked bundled provider directory accepted")
+	}
+
+}
+
+func TestProviderRejectsCanonicalProjectAlias(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "real")
+	project := filepath.Join(real, "project")
+	put(t, project, "typescript.js", "danger")
+	alias := filepath.Join(dir, "alias")
+	if e := os.Symlink(real, alias); e != nil {
+		t.Skipf("directory symlink unavailable: %v", e)
+	}
+	bin := t.TempDir()
+	aliasProject := filepath.Join(alias, "project")
+	if _, _, e := resolveTSProvider(aliasProject, filepath.Join(bin, "devdoctor"), filepath.Join(project, "typescript.js")); e == nil {
+		t.Fatal("canonical provider within aliased project accepted")
+	}
+	if _, _, e := resolveTSProvider(project, filepath.Join(bin, "devdoctor"), filepath.Join(aliasProject, "typescript.js")); e == nil {
+		t.Fatal("aliased provider within canonical project accepted")
+	}
 }
