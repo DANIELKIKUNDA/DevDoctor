@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func quickFixture(t *testing.T) (string, string, string) {
@@ -330,6 +331,12 @@ func TestQuickCRLFConservativeGlobalConfigAndExplicitLocalPreference(t *testing.
 	native := git(t, root, "diff", "--name-only", base, "--")
 	if native != "a.py" {
 		t.Fatalf("fixture did not reproduce native normalization: %q", native)
+	}
+	// Force a fresh comparison even if native Git has already refreshed its
+	// index stat-cache entry for the unchanged b.py. No content changes.
+	stamp := time.Now().Add(2 * time.Minute)
+	if err := os.Chtimes(filepath.Join(root, "b.py"), stamp, stamp); err != nil {
+		t.Fatal(err)
 	}
 	files, _, e := quickChanges(context.Background(), root, base)
 	if e != nil || strings.Join(files, ",") != "a.py,b.py" {
