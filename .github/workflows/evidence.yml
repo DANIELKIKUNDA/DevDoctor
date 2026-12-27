@@ -1,0 +1,46 @@
+name: Architecture evidence
+on:
+  push:
+    branches: [feat/architecture-evidence-v1]
+permissions:
+  contents: read
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23.x'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - shell: bash
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/compiler" --ignore-scripts --no-audit --no-fund typescript@5.8.3
+          ts="$RUNNER_TEMP/compiler/node_modules/typescript"
+          export DEVDOCTOR_TYPESCRIPT_MODULE="$(python -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve())' "$ts/lib/typescript.js")"
+          go test -count=1 ./internal/architecture -run 'Test(ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
+          pkg=github.com/DANIELKIKUNDA/DevDoctor/internal/version
+          flags="-X $pkg.Version=1.0.0-rc.8-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
+          go build -ldflags "$flags" -trimpath ./cmd/devdoctor
+          mkdir -p build-evidence
+          if [ "$RUNNER_OS" = Windows ]; then
+            python scripts/package-windows.py devdoctor.exe build-evidence/DevDoctor-Windows-preview.zip --typescript-package "$ts"
+          else
+            python scripts/package-linux.py devdoctor build-evidence/DevDoctor-Linux-preview.tar.gz --typescript-package "$ts"
+          fi
+          cp docs/GRAPH_RULES.md build-evidence/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DevDoctor-preview-${{ matrix.os }}
+          path: build-evidence/
+          retention-days: 14

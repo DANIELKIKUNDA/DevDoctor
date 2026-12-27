@@ -72,6 +72,10 @@ func Brief(d DeltaReport) RepairBrief {
 
 func correction(code string) string {
 	switch code {
+	case "ARCH_REACHABLE_FORBIDDEN":
+		return "Break the prohibited import path. Inspect re-exports and move implementation behind an approved port."
+	case "ARCH_FILE_CYCLE":
+		return "Remove a cycle edge by extracting a shared contract or inverting the dependency."
 	case "ARCH_DEPENDENCY_FORBIDDEN", "ARCH_IMPORT_FORBIDDEN":
 		return "Depend on an allowed port or domain abstraction; put technical implementation and wiring in the authorized outer layer."
 	case "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE":

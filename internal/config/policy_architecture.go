@@ -32,6 +32,8 @@ type ArchitectureRule struct {
 	Allow              []string
 	Deny               []string
 	DenyImports        []string
+	DenyReachable      []string
+	DenyCycles         bool
 	DenyPythonSQL      bool
 	DenyTypeScriptHTTP bool
 }
@@ -233,7 +235,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 			if e != nil {
 				return p, e
 			}
-			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql", "deny_typescript_http"); e != nil {
+			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql", "deny_typescript_http", "deny_reachable", "deny_cycles"); e != nil {
 				return p, e
 			}
 			var r ArchitectureRule
@@ -245,6 +247,23 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 			}
 			if z := mm["deny"]; z != nil {
 				r.Deny, e = expectStringSlice(z, path+".deny")
+				if e != nil {
+					return p, e
+				}
+			}
+			if z := mm["deny_reachable"]; z != nil {
+				r.DenyReachable, e = expectStringSlice(z, path+".deny_reachable")
+				if e != nil {
+					return p, e
+				}
+				for _, to := range r.DenyReachable {
+					if to == id {
+						return p, fmt.Errorf("%s cannot forbid reaching itself; use deny_cycles", path)
+					}
+				}
+			}
+			if z := mm["deny_cycles"]; z != nil {
+				r.DenyCycles, e = expectBool(z, path+".deny_cycles")
 				if e != nil {
 					return p, e
 				}
@@ -341,7 +360,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 		if _, ok := p.Groups[from]; !ok {
 			return p, fmt.Errorf("rule references unknown group %s", from)
 		}
-		for _, to := range append(append([]string{}, r.Allow...), r.Deny...) {
+		for _, to := range append(append(append([]string{}, r.Allow...), r.Deny...), r.DenyReachable...) {
 			if _, ok := p.Groups[to]; !ok {
 				return p, fmt.Errorf("rule %s references unknown group %s", from, to)
 			}

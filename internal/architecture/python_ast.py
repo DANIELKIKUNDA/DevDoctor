@@ -78,76 +78,137 @@ TABLE_TYPES = {"sqlalchemy.Table", "sqlalchemy.sql.schema.Table"}
 CORE_MODULES = {"sqlalchemy", "sqlalchemy.sql", "sqlalchemy.sql.expression", "sqlalchemy.sql.dml"}
 
 def orm_writes(tree):
-    aliases = {}
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for name in node.names:
-                if name.name == "sqlalchemy" or name.name.startswith("sqlalchemy."):
-                    aliases[name.asname or name.name.split(".")[0]] = name.name if name.asname else name.name.split(".")[0]
-        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module and (
-                node.module == "sqlalchemy" or node.module.startswith("sqlalchemy.")):
-            for name in node.names:
-                aliases[name.asname or name.name] = node.module + "." + name.name
-
-    def qualified(expr):
-        if isinstance(expr, ast.Name):
-            return aliases.get(expr.id, "")
-        if isinstance(expr, ast.Attribute):
-            prefix = qualified(expr.value)
-            return prefix + "." + expr.attr if prefix else ""
-        if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
-            try:
-                return qualified(ast.parse(expr.value, mode="eval").body)
-            except (SyntaxError, ValueError, RecursionError):
-                return ""
-        return ""
-
-    def kind(name):
-        if name in SESSION_TYPES:
-            return "session"
-        if name in TABLE_TYPES:
-            return "table"
-        return ""
-
-    typed = {}
-    def record(target, typ):
-        if typ and isinstance(target, ast.Name):
-            typed.setdefault(target.id, set()).add(typ)
-        elif typ and isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name):
-            typed.setdefault(target.value.id + "." + target.attr, set()).add(typ)
-
-    def constructed(expr):
-        return kind(qualified(expr.func)) if isinstance(expr, ast.Call) else ""
-
-    for node in ast.walk(tree):
-        if isinstance(node, ast.arg) and node.annotation:
-            record(ast.Name(id=node.arg), kind(qualified(node.annotation)))
-        elif isinstance(node, ast.AnnAssign):
-            record(node.target, kind(qualified(node.annotation)) or constructed(node.value))
-        elif isinstance(node, ast.Assign):
-            for target in node.targets:
-                record(target, constructed(node.value))
-        elif isinstance(node, (ast.With, ast.AsyncWith)):
-            for item in node.items:
-                record(item.optional_vars, constructed(item.context_expr))
-
+    """Resolve declarations per lexical scope. Never evaluate application code."""
     found = []
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.Call):
-            continue
-        name = qualified(node.func)
-        module, _, member = name.rpartition(".")
-        mutation = module in CORE_MODULES and member in CORE_MUTATIONS
-        if isinstance(node.func, ast.Attribute):
-            target = node.func.value
-            key = target.id if isinstance(target, ast.Name) else (
-                target.value.id + "." + target.attr
-                if isinstance(target, ast.Attribute) and isinstance(target.value, ast.Name) else "")
-            candidates = typed.get(key, set()) | {constructed(target)}
-            mutation = mutation or ("session" in candidates and node.func.attr in SESSION_MUTATIONS)
-            mutation = mutation or ("table" in candidates and node.func.attr in CORE_MUTATIONS)
-        if mutation:
-            found.append({"line": node.lineno, "fingerprint": fingerprint(node)})
+    sessions, tables = "<session>", "<table>"
+
+    class Visitor(ast.NodeVisitor):
+        def __init__(self, env, fields=None):
+            self.env = env
+            self.fields = fields
+
+        def value(self, expr):
+            if isinstance(expr, ast.Name):
+                return self.env.get(expr.id, "")
+            if isinstance(expr, ast.Attribute):
+                parent = self.value(expr.value)
+                if parent == "<self>" and self.fields is not None:
+                    return self.fields.get(expr.attr, "")
+                return parent + "." + expr.attr if parent else ""
+            if isinstance(expr, ast.Call):
+                return self.instance(self.value(expr.func))
+            return ""
+
+        def instance(self, name):
+            if name in SESSION_TYPES:
+                return sessions
+            if name in TABLE_TYPES:
+                return tables
+            return ""
+
+        def annotation(self, expr):
+            if isinstance(expr, ast.Constant) and isinstance(expr.value, str):
+                try:
+                    expr = ast.parse(expr.value, mode="eval").body
+                except (SyntaxError, ValueError, RecursionError):
+                    return ""
+            return self.instance(self.value(expr))
+
+        def bind(self, target, value):
+            if isinstance(target, ast.Name):
+                self.env[target.id] = value
+            elif isinstance(target, (ast.List, ast.Tuple)):
+                for item in target.elts:
+                    self.bind(item, "")
+            elif isinstance(target, ast.Attribute) and self.value(target.value) == "<self>":
+                if self.fields is not None:
+                    self.fields[target.attr] = value
+
+        def visit_Import(self, node):
+            for name in node.names:
+                head = name.name.split(".")[0]
+                self.env[name.asname or head] = name.name if name.asname else head
+
+        def visit_ImportFrom(self, node):
+            for name in node.names:
+                self.env[name.asname or name.name] = (
+                    node.module + "." + name.name if node.module and not node.level else "")
+
+        def visit_Assign(self, node):
+            self.visit(node.value)
+            value = self.value(node.value)
+            for target in node.targets:
+                self.visit(target)
+                self.bind(target, value)
+
+        def visit_AnnAssign(self, node):
+            self.generic_visit(node)
+            self.bind(node.target, self.annotation(node.annotation) or self.value(node.value))
+
+        def visit_withitem(self, node):
+            self.generic_visit(node)
+            self.bind(node.optional_vars, self.value(node.context_expr))
+
+        def visit_ClassDef(self, node):
+            for expr in scope_header(node):
+                self.visit(expr)
+            fields = {}
+            methods = []
+            body = Visitor(dict(self.env), fields)
+            for item in node.body:
+                if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    methods.append(item)
+                else:
+                    body.visit(item)
+            # Each method inherits only the class declarations and constructor.
+            for method in sorted(methods, key=lambda m: m.name != "__init__"):
+                local = fields if method.name == "__init__" else dict(fields)
+                Visitor(dict(self.env), local).function(method, True)
+            self.env[node.name] = ""
+
+        def function(self, node, method=False):
+            for expr in scope_header(node):
+                self.visit(expr)
+            args = node.args
+            body = [node.body] if isinstance(node, ast.Lambda) else node.body
+            declared = ImportScope()
+            classify_scope(declared, body, args)
+            env = dict(self.env)
+            for key in declared.bindings.keys() - declared.globals - declared.nonlocals:
+                env.pop(key, None)
+            for i, arg in enumerate([*args.posonlyargs, *args.args, *args.kwonlyargs]):
+                env[arg.arg] = ("<self>" if method and i == 0 and arg.arg == "self"
+                                else self.annotation(arg.annotation))
+            child = Visitor(env, self.fields if method else dict(self.fields or {}))
+            for item in body:
+                child.visit(item)
+
+        visit_FunctionDef = visit_AsyncFunctionDef = visit_Lambda = function
+
+        def comprehension(self, node):
+            child = Visitor(dict(self.env), self.fields)
+            for gen in node.generators:
+                child.visit(gen.iter)
+                child.bind(gen.target, "")
+                for cond in gen.ifs:
+                    child.visit(cond)
+            if isinstance(node, ast.DictComp):
+                child.visit(node.key)
+                child.visit(node.value)
+            else:
+                child.visit(node.elt)
+
+        visit_ListComp = visit_SetComp = visit_DictComp = visit_GeneratorExp = comprehension
+
+        def visit_Call(self, node):
+            module, _, member = self.value(node.func).rpartition(".")
+            if ((module in CORE_MODULES and member in CORE_MUTATIONS)
+                    or (module == sessions and member in SESSION_MUTATIONS)
+                    or (module == tables and member in CORE_MUTATIONS)):
+                found.append({"line": node.lineno, "fingerprint": fingerprint(node)})
+            self.generic_visit(node)
+
+    Visitor({}).visit(tree)
     return found
 
 

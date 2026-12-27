@@ -48,7 +48,11 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 
 func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) (Report, error) {
 	root := tree.root
+	var edges map[string][]sourceDependency
 	for _, rule := range p.Rules {
+		if rule.DenyCycles || len(rule.DenyReachable) > 0 {
+			edges = map[string][]sourceDependency{}
+		}
 		if rule.DenyTypeScriptHTTP && !p.TypeScriptAST {
 			return Report{}, fmt.Errorf("deny_typescript_http requires typescript_ast: true")
 		}
@@ -287,6 +291,12 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 				}
 			}
 		}
+		if edges != nil && ext != ".go" {
+			if ext != ".py" && !p.TypeScriptAST {
+				return r, fmt.Errorf("file graph checks require typescript_ast for JS/TS")
+			}
+			edges[rel] = deps
+		}
 		for _, dep := range deps {
 			if finding := contextDependency(contextID, rel, dep, p); finding != nil {
 				r.Violations++
@@ -329,6 +339,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			}
 		}
 	}
+	checkPaths(&r, edges, classify, p.Rules)
 	if p.RequireCoverage {
 		ids := make([]string, 0, len(p.Groups))
 		for id := range p.Groups {
