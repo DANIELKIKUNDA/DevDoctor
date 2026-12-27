@@ -1,36 +1,113 @@
 {
   "name": "devdoctor",
   "displayName": "DevDoctor — Architecture et qualité",
-  "description": "Contrôle local des nouvelles violations d'architecture, à la demande, avec le binaire DevDoctor approuvé.",
-  "version": "0.2.3",
+  "description": "Contrôle rapide et contrôle local d’architecture à la demande avec le binaire DevDoctor approuvé.",
+  "version": "0.2.4",
   "publisher": "volcano-tech",
-  "engines": { "vscode": "^1.85.0" },
-  "categories": ["Linters", "Other"],
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Linters",
+    "Other"
+  ],
   "preview": true,
   "main": "./extension.js",
-  "repository": { "type": "git", "url": "https://github.com/DANIELKIKUNDA/DevDoctor.git" },
-  "activationEvents": ["onCommand:devdoctor.configure", "onCommand:devdoctor.review", "onCommand:devdoctor.clear", "onCommand:devdoctor.forget"],
-  "extensionKind": ["workspace"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DANIELKIKUNDA/DevDoctor.git"
+  },
+  "activationEvents": [
+    "onCommand:devdoctor.configure",
+    "onCommand:devdoctor.review",
+    "onCommand:devdoctor.clear",
+    "onCommand:devdoctor.forget",
+    "onCommand:devdoctor.quick",
+    "onCommand:devdoctor.copyQuick",
+    "onCommand:devdoctor.gateInfo"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
   "capabilities": {
-    "untrustedWorkspaces": { "supported": false, "description": "Le lancement du binaire local exige un espace de travail approuvé." },
-    "virtualWorkspaces": { "supported": false }
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Le lancement du binaire local exige un espace de travail approuvé."
+    },
+    "virtualWorkspaces": {
+      "supported": false
+    }
   },
   "contributes": {
     "commands": [
-      { "command": "devdoctor.configure", "title": "DevDoctor : Configurer les références approuvées" },
-      { "command": "devdoctor.review", "title": "DevDoctor : Vérifier l'architecture" },
-      { "command": "devdoctor.clear", "title": "DevDoctor : Effacer les diagnostics" },
-      { "command": "devdoctor.forget", "title": "DevDoctor : Oublier les références de ce projet" }
+      {
+        "command": "devdoctor.configure",
+        "title": "DevDoctor : Configurer les références approuvées"
+      },
+      {
+        "command": "devdoctor.review",
+        "title": "DevDoctor : Vérifier l'architecture"
+      },
+      {
+        "command": "devdoctor.clear",
+        "title": "DevDoctor : Effacer les diagnostics"
+      },
+      {
+        "command": "devdoctor.forget",
+        "title": "DevDoctor : Oublier les références de ce projet"
+      },
+      {
+        "command": "devdoctor.quick",
+        "title": "DevDoctor : Vérifier les modifications"
+      },
+      {
+        "command": "devdoctor.copyQuick",
+        "title": "DevDoctor : Copier le rapport rapide pour l’agent"
+      },
+      {
+        "command": "devdoctor.gateInfo",
+        "title": "DevDoctor : Informations sur le contrôle complet"
+      }
     ],
     "menus": {
       "commandPalette": [
-        { "command": "devdoctor.configure", "when": "isWorkspaceTrusted" },
-        { "command": "devdoctor.review", "when": "isWorkspaceTrusted" },
-        { "command": "devdoctor.clear" },
-        { "command": "devdoctor.forget", "when": "isWorkspaceTrusted" }
+        {
+          "command": "devdoctor.configure",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "devdoctor.review",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "devdoctor.clear"
+        },
+        {
+          "command": "devdoctor.forget",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "devdoctor.quick",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "devdoctor.copyQuick",
+          "when": "isWorkspaceTrusted"
+        },
+        {
+          "command": "devdoctor.gateInfo",
+          "when": "isWorkspaceTrusted"
+        }
       ]
     }
   },
-  "scripts": { "test": "node --test test/*.test.js" },
-  "files": ["extension.js", "core.js", "README.md", "CHANGELOG.md"]
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "files": [
+    "extension.js",
+    "core.js",
+    "README.md",
+    "CHANGELOG.md"
+  ]
 }

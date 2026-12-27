@@ -102,6 +102,11 @@ func scanPython(ctx context.Context, tree scanTree, paths []string, readOnly map
 				continue
 			}
 		}
+		// A verified empty Git blob may be represented by a nil slice.
+		// JSON null is not base64; transmit the actual empty byte string.
+		if b == nil {
+			b = []byte{}
+		}
 		sources[rel] = b
 		countTiming(ctx, "python_sources_parsed")
 	}

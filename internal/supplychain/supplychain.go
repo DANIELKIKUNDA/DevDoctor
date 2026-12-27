@@ -206,7 +206,13 @@ func parsePackageJSON(path, rel string) ([]Component, error) {
 func gitTracked(ctx context.Context, root string) ([]string, error) {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "git", "ls-files", "-z")
+	cmd := exec.CommandContext(cctx, "git", "--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath="+os.DevNull, "-c", "protocol.allow=never", "ls-files", "-z")
+	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="}
+	for _, v := range os.Environ() {
+		if !strings.HasPrefix(strings.ToUpper(v), "GIT_") {
+			cmd.Env = append(cmd.Env, v)
+		}
+	}
 	cmd.Dir = root
 	b, err := cmd.Output()
 	if err != nil {

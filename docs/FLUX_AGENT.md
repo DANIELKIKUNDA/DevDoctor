@@ -4,6 +4,10 @@ DevDoctor ne consomme pas de tokens IA lui-même. Il aide à éviter des
 allers-retours inutiles, mais l'économie réelle dépend des agents et du
 projet. Les limites et les décisions métier restent humaines.
 
+**RC6 :** le [cycle de correction borné](FLUX_RC6.md) rend cette consigne
+exécutable et fournit le contrôle ciblé des vérifications approuvées. Les
+commandes historiques ci-dessous restent disponibles.
+
 ## Une configuration, puis plusieurs travaux
 
 1. Le responsable lance le Studio, confirme le périmètre des couches,

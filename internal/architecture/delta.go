@@ -424,7 +424,7 @@ func validateReference(ctx context.Context, root, base string) (string, error) {
 
 func gitCommand(ctx context.Context, root string, args ...string) *exec.Cmd {
 	countTiming(ctx, "git_commands_prepared")
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "protocol.allow=never"}, args...)...)
 	cmd.Dir = root
 	// Do not let replace refs or repository-selection environment redirect the base.
 	for _, v := range os.Environ() {

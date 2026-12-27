@@ -46,6 +46,12 @@ dans Windows. Vos règles, votre fichier et votre commit restent inchangés.
 La commande terminal `studio-open` avec le fichier et l’empreinte
 d'origine reste aussi utilisable. Voir [STUDIO.md](STUDIO.md).
 
+### Contrôle des modifications RC6
+
+Dans le Studio, cliquez sur **Contrôle ciblé** avec la même approbation.
+Le rapport court et les conseils sont directement disponibles. Pour le cycle
+limité à deux corrections et les vrais tests ciblés, voir [le guide RC6](FLUX_RC6.md).
+
 ### Audits complémentaires RC5
 
 Dans le Studio, ouvrez **Audits complémentaires** pour analyser les routes,
@@ -70,7 +76,7 @@ Dans PowerShell, depuis le dossier où se trouve le ZIP, comparez son SHA-256
 avec celui communiqué séparément par le distributeur :
 
 ```powershell
-Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.5.zip -Algorithm SHA256
+Get-FileHash .\DevDoctor-Windows-x64-1.0.0-rc.6.zip -Algorithm SHA256
 ```
 
 Adaptez le nom au fichier téléchargé. Extrayez seulement après comparaison,

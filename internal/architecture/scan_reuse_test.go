@@ -201,3 +201,48 @@ func TestRC4VirtualEligibilityConservative(t *testing.T) {
 		t.Fatal("unsupported source should be streamed and verified, not retained")
 	}
 }
+
+func TestRC6EmptyPythonBlobParity(t *testing.T) {
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{"src/domain/model.py": "pass\n", "src/application/__init__.py": "", "src/application/service.py": "pass\n", "src/infrastructure/db.py": "pass\n"})
+	base := commitVirtualFixture(t, root)
+	d, timing, err := assertDeltaParity(t, root, base, deltaPolicy)
+	if err != nil || len(d.New) != 0 || timing.Counters["baseline_virtual_projection"] != 1 {
+		t.Fatalf("empty blob failed: %v %+v", err, timing.Counters)
+	}
+	writeFixture(t, root, map[string]string{"src/application/__init__.py": "query='SELECT id FROM students'\n"})
+	d, _, err = assertDeltaParity(t, root, base, deltaPolicy)
+	if err != nil || len(d.New) != 1 || d.New[0].Code != "ARCH_SQL_FORBIDDEN" {
+		t.Fatalf("changed empty blob failed: %v %+v", err, d.New)
+	}
+}
+
+func TestRC6EmptyTypeScriptBlobParity(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_TYPESCRIPT_MODULE") == "" {
+		t.Skip("trusted TypeScript provider required")
+	}
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{"src/domain/model.ts": "", "src/infra/adapter.ts": "export const value=1;\n"})
+	base := commitVirtualFixture(t, root)
+	policy := `version: 1
+require_coverage: true
+typescript_ast: true
+groups:
+  domain:
+    paths: ["src/domain/**"]
+  infra:
+    paths: ["src/infra/**"]
+rules:
+  domain:
+    deny: ["infra"]
+`
+	d, timing, err := assertDeltaParity(t, root, base, policy)
+	if err != nil || len(d.New) != 0 || timing.Counters["baseline_virtual_projection"] != 1 {
+		t.Fatalf("empty TS blob failed: %v %+v", err, timing.Counters)
+	}
+	writeFixture(t, root, map[string]string{"src/domain/model.ts": "import {value} from '../infra/adapter';\n"})
+	d, _, err = assertDeltaParity(t, root, base, policy)
+	if err != nil || len(d.New) != 1 || d.New[0].Code != "ARCH_DEPENDENCY_FORBIDDEN" {
+		t.Fatalf("changed empty TS blob failed: %v %+v", err, d.New)
+	}
+}

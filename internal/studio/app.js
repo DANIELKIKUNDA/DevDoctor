@@ -203,7 +203,7 @@ loadProjects();
 
 // The browser can request a fresh scan only against the pins selected at
 // startup. Never send a proposed YAML, filesystem path, or baseline as input.
-let reviewBusy=false, reviewApproved=false;
+let reviewBusy=false, reviewApproved=false, workflowQuickBusy=false;
 const statusText={pass:'Aucune nouvelle violation',failed:'Nouvelles violations',error:'Contrôle non terminé'};
 function displayReview(result) {
  $('review-result').hidden=!result;
@@ -255,7 +255,7 @@ async function loadReview(){
   const data=await r.json();reviewApproved=data.approved;approvedArchitecture=data.approved;$('policy-upgrade-panel').hidden=!data.approved;
   $('home-title').textContent=data.approved?'Contrôlez vos modifications':'Préparez votre premier contrôle';
   $('home-approval-status').textContent=data.approved?'Référence approuvée':'Propositions à valider';
-  $('home-quick-review').hidden=!data.approved;$('home-quick-review').disabled=!data.approved||reviewBusy;
+  $('home-quick-review').hidden=!data.approved;$('workflow-quick-card').hidden=!data.approved;$('workflow-quick-run').disabled=!data.approved||workflowQuickBusy;$('home-quick-review').disabled=!data.approved||reviewBusy||workflowQuickBusy;
   if(data.approved&&!current)$('architecture-state').textContent='Référence approuvée';
   $('home-architecture').firstChild.textContent=data.approved?'Préparer une nouvelle proposition ':'Configurer l’architecture ';
   $('review-approval').textContent=data.approved?'Référence approuvée':'Non configuré';
@@ -267,11 +267,11 @@ async function loadReview(){
   if(!data.history?.length)$('review-history').append(node('li','Aucun contrôle réalisé.'));
   $('review-status').textContent='';
  }catch(e){$('review-status').textContent=e.message;}
- finally{$('review-refresh').disabled=false;$('review-run').disabled=!reviewApproved||reviewBusy;$('home-quick-review').disabled=!reviewApproved||reviewBusy;}
+ finally{$('review-refresh').disabled=false;$('review-run').disabled=!reviewApproved||reviewBusy;$('home-quick-review').disabled=!reviewApproved||reviewBusy||workflowQuickBusy;}
 }
 $('review-refresh').onclick=loadReview;
 $('review-run').onclick=async()=>{
- if(reviewBusy||!reviewApproved)return;
+ if(reviewBusy||workflowQuickBusy||!reviewApproved)return;
  reviewBusy=true;$('review-run').disabled=true;$('review-refresh').disabled=true;$('home-quick-review').disabled=true;
  $('review-status').textContent='Analyse des sources et de la référence approuvée…';
  $('review-result').hidden=true;
@@ -283,7 +283,56 @@ $('review-run').onclick=async()=>{
  }catch(e){$('review-status').textContent=e.message;}
  finally{reviewBusy=false;$('review-run').disabled=!reviewApproved;$('review-refresh').disabled=false;$('home-quick-review').disabled=!reviewApproved;}
 };
-$('home-quick-review').onclick=()=>{$('review-card').scrollIntoView({block:'start'});$('review-run').click();};
+$('home-quick-review').onclick=()=>{$('workflow-quick-card').scrollIntoView({block:'start'});$('workflow-quick-run').click();};
+function displayWorkflowQuick(result){
+ const b=result.architecture,pass=result.status==='pass';
+ const partial=b?.scope_status==='partial'||!!b?.advisories_total||!!b?.warnings_total;
+ const message=result.status==='failed'?'Nouveaux écarts détectés : corrigez avant de continuer.':pass?(partial?'Aucun nouvel écart dans le périmètre analysé ; des limites ou avertissements restent à examiner.':'Aucun nouvel écart détecté. Le gate complet reste obligatoire avant livraison.'):'Contrôle bloqué ou non établi. Ne concluez pas à une conformité.';
+ $('workflow-quick-message').textContent=message+(result.reason?' '+result.reason:'');
+ $('workflow-quick-message').className='review-message '+(pass?(partial?'warning':'ok'):'error');
+ $('workflow-quick-changed').textContent=String(result.changed_count??'—');
+ $('workflow-quick-new').textContent=String(b?.new_count??'—');
+ $('workflow-quick-existing').textContent=String(b?.existing_count??'—');
+ $('workflow-quick-duration').textContent=(Number(result.duration_ms||0)/1000).toLocaleString('fr-FR',{maximumFractionDigits:2})+' s';
+ $('workflow-quick-scope').textContent=b?b.checked_files+' source(s) analysée(s) par les règles approuvées. Périmètre '+(b.scope_status==='partial'?'partiel':'déclaré')+'. Ce résultat est ponctuel ; relancez après toute modification.':'Aucun résultat d’architecture vérifiable. Consultez le contrôle d’architecture détaillé.';
+ $('workflow-quick-files').replaceChildren(...(result.changed_files||[]).map(f=>node('li',f)));
+ $('workflow-quick-omitted').textContent=result.changed_files_truncated?'Liste abrégée ; le nombre total est affiché.':'';
+ $('workflow-quick-actions').replaceChildren(...(b?.actions||[]).map(a=>{const li=node('li');li.append(node('strong',a.title),node('p',(a.file||'')+(a.line?' · ligne '+a.line:'')),node('p',a.correction));return li;}));
+ $('workflow-quick-warning').textContent=b?((b.actions_omitted||0)?b.actions_omitted+' action(s) supplémentaire(s). ':'')+(b.warnings_total||0)+' avertissement(s) et '+(b.advisories_total||0)+' conseil(s) ; consultez le contrôle d’architecture détaillé.':'';
+ $('workflow-quick-agent').hidden=!b||result.status!=='failed';
+ $('workflow-quick-report-text').value='DevDoctor · Contrôle ciblé statique · '+result.status+'\nRéférence : '+result.base_commit+'\nPolitique SHA-256 : '+result.policy_sha256+'\n'+(result.worktree_sha256?'Instantané SHA-256 : '+result.worktree_sha256+'\n':'')+message+(result.reason?' '+result.reason:'')+'\nFichiers modifiés : '+result.changed_count+' ; nouvelles violations : '+(b?.new_count??'non établi')+' ; durée : '+result.duration_ms+' ms.\n'+(b?.actions||[]).map(a=>[a.title,a.file+(a.line?' : '+a.line:''),a.correction].join(' · ')).join('\n')+'\n'+((b?.actions_omitted||0)?b.actions_omitted+' action(s) supplémentaire(s).\n':'')+'Aucune certification de livraison. Le gate complet approuvé reste obligatoire.';
+ $('workflow-quick-report-copy-status').textContent='';
+ // Only include an independently approved command, not untrusted file names,
+ // source strings or report content in instructions sent to a coding agent.
+ const approvedCommand=$('agent-command-text').value;
+ const command=approvedCommand.includes('architecture review-approved')?approvedCommand.replace('architecture review-approved','workflow quick'):approvedCommand;
+ const workflowCommands=approvedCommand.includes('architecture review-approved')?'\nPour un cycle contrôlé : demandez au responsable un nouveau chemin de session JSON absolu et privé, hors du projet. Lancez cette commande avec workflow start (à la place de workflow quick), puis le chemin de session ; pour chaque recontrôle, workflow step avec le même chemin. Suivez decision.action et ne recréez jamais une session pour dépasser la limite.':'';
+ $('workflow-quick-agent-text').value='Vérifie les nouveaux écarts d’architecture avec les références déjà approuvées. Ne modifie ni la politique, ni la référence Git, ni les exemptions ni les contrôles. Corrige seulement le code concerné, en préservant le comportement et les tests. Relance un contrôle frais après chaque correction. Deux tentatives maximum ; si un écart reste, arrête-toi et explique-le au responsable. Ne livre rien avant le gate complet indépendant approuvé.'+(command?'\nCommande de contrôle d’architecture approuvée :\n'+command:'\nUtilise les références et la commande de contrôle déjà approuvées par le responsable.')+workflowCommands;
+ $('workflow-quick-copy-status').textContent='';
+ $('workflow-quick-result').hidden=false;
+}
+$('workflow-quick-report-copy').onclick=async()=>{
+ const field=$('workflow-quick-report-text');
+ try{await navigator.clipboard.writeText(field.value);$('workflow-quick-report-copy-status').textContent='Rapport copié.';}
+ catch(e){field.focus();field.select();$('workflow-quick-report-copy-status').textContent='Texte sélectionné ; utilisez Copier.';}
+};
+$('workflow-quick-copy').onclick=async()=>{
+ const field=$('workflow-quick-agent-text');
+ try{await navigator.clipboard.writeText(field.value);$('workflow-quick-copy-status').textContent='Instruction copiée.';}
+ catch(e){field.focus();field.select();$('workflow-quick-copy-status').textContent='Texte sélectionné ; utilisez Copier.';}
+};
+$('workflow-quick-run').onclick=async()=>{
+ if(workflowQuickBusy||reviewBusy||!reviewApproved)return;
+ workflowQuickBusy=true;for(const id of ['workflow-quick-run','home-quick-review','review-run','review-refresh'])$(id).disabled=true;
+ $('workflow-quick-status').textContent='Vérification Git et architecture avec la référence approuvée…';
+ $('workflow-quick-result').hidden=true;
+ try{
+  const r=await fetch('workflow-quick',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({confirm:true})});
+  if(!r.ok)throw Error('Contrôle non établi. Vérifiez la configuration approuvée ou réessayez après le contrôle en cours.');
+  displayWorkflowQuick(await r.json());$('workflow-quick-status').textContent='';
+ }catch(e){$('workflow-quick-status').textContent=e.message;}
+ finally{workflowQuickBusy=false;for(const id of ['workflow-quick-run','home-quick-review','review-run'])$(id).disabled=!reviewApproved;$('review-refresh').disabled=false;}
+};
 loadReview();
 
 $('self-test-run').onclick=async()=>{

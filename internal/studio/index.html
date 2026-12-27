@@ -24,11 +24,26 @@
 <section class="hero"><p class="eyebrow">ESPACE DE TRAVAIL LOCAL</p><h1>Votre qualité, sous contrôle.</h1><p>Configurez les vérifications de votre projet sans modifier son code.</p><div class="stats"><div><small>PROJET</small><strong id="project">Chargement…</strong></div><div><small>SOURCES INVENTORIÉES</small><strong id="sources">—</strong></div><div><small>DOSSIERS CLASSÉS</small><strong id="selected">0</strong></div></div></section>
 <div id="notice" class="notice" role="status">La politique générée est une proposition. Vous devrez la vérifier et l'approuver séparément.</div>
 <section id="home-panel" aria-labelledby="home-title">
-<div class="home-header"><div><p class="eyebrow">DÉMARRAGE</p><h2 id="home-title">Préparez votre premier contrôle</h2></div><span class="status-chip" id="home-approval-status">Propositions à valider</span><button id="home-quick-review" type="button" hidden disabled>Lancer le contrôle</button></div>
+<div class="home-header"><div><p class="eyebrow">DÉMARRAGE</p><h2 id="home-title">Préparez votre premier contrôle</h2></div><span class="status-chip" id="home-approval-status">Propositions à valider</span><button id="home-quick-review" type="button" hidden disabled>Contrôle ciblé</button></div>
 <div class="dashboard-grid">
 <article class="dashboard-card"><span class="card-index">01 · ARCHITECTURE</span><h3>Protégez les couches</h3><p>Choisissez votre modèle, confirmez les dossiers et préparez la politique.</p><p id="architecture-state" class="state-text" role="status">À configurer</p><button id="home-architecture" type="button" disabled>Configurer l’architecture <span aria-hidden="true">→</span></button></article>
 <article class="dashboard-card"><span class="card-index">02 · QUALITÉ</span><h3>Choisissez vos tests</h3><p>Construisez une configuration adaptée aux outils et aux ressources du projet.</p><p id="quality-state" class="state-text" role="status">À configurer</p><button id="home-quality" type="button" disabled>Configurer les tests <span aria-hidden="true">→</span></button></article>
 </div>
+<section class="panel review-card" id="workflow-quick-card" aria-labelledby="workflow-quick-title" hidden>
+<div class="workflow-head"><div><p class="eyebrow">APRÈS UN LOT DE MODIFICATIONS</p><h3 id="workflow-quick-title">Contrôle ciblé</h3><p>Repérez les changements Git et les nouveaux écarts d’architecture avec vos règles déjà approuvées. Aucune commande du projet n’est exécutée.</p></div><span class="status-chip">Statique · local</span></div>
+<div class="toolbar"><button id="workflow-quick-run" type="button" disabled>Contrôler ce lot</button></div>
+<p id="workflow-quick-status" role="status" aria-live="polite"></p>
+<div id="workflow-quick-result" hidden>
+<p id="workflow-quick-message" class="review-message"></p>
+<div class="stats review-stats"><div><small>FICHIERS MODIFIÉS</small><strong id="workflow-quick-changed"></strong></div><div><small>NOUVEAUX ÉCARTS</small><strong id="workflow-quick-new"></strong></div><div><small>PRÉEXISTANTS</small><strong id="workflow-quick-existing"></strong></div><div><small>DURÉE</small><strong id="workflow-quick-duration"></strong></div></div>
+<p id="workflow-quick-scope" class="muted"></p>
+<details><summary>Voir les fichiers modifiés depuis la référence approuvée</summary><ul id="workflow-quick-files" class="path-list"></ul><p id="workflow-quick-omitted" class="muted"></p></details>
+<h4>Écarts à examiner</h4><ol id="workflow-quick-actions" class="review-actions"></ol><p id="workflow-quick-warning" class="muted"></p>
+<details id="workflow-quick-report"><summary>Rapport court à copier</summary><textarea id="workflow-quick-report-text" readonly rows="6" aria-label="Rapport court"></textarea><button id="workflow-quick-report-copy" class="secondary" type="button">Copier le rapport</button><p id="workflow-quick-report-copy-status" role="status"></p></details>
+<details id="workflow-quick-agent" hidden><summary>Instruction courte à transmettre à Claude ou Codex</summary><p>Deux tentatives de correction au maximum. Demandez à l’agent de ne modifier aucune référence ni d’ignorer un échec. Cette instruction ne remplace pas un contrôle indépendant.</p><textarea id="workflow-quick-agent-text" readonly rows="5" aria-label="Instruction pour l’agent"></textarea><button id="workflow-quick-copy" class="secondary" type="button">Copier l’instruction</button><p id="workflow-quick-copy-status" role="status"></p></details>
+</div>
+<div class="notice subtle"><strong>Avant toute livraison :</strong> exécutez le gate complet approuvé de votre projet (tests, sécurité, persistance et CI selon la configuration). Ce contrôle ciblé ne remplace jamais ces vérifications ; aucun gate n’est lancé depuis cet écran.</div>
+</section>
 <section class="panel review-card" id="review-card" aria-labelledby="review-title">
 <div class="workflow-head"><div><p class="eyebrow">AVANT LA LIVRAISON</p><h3 id="review-title">Contrôle d’architecture</h3><p>Comparez le code actuel à une référence Git et à des règles approuvées. Aucun script du projet n’est lancé.</p></div><span class="status-chip" id="review-approval">Chargement…</span></div>
 <p id="review-setup" class="muted">Lecture de la configuration de confiance…</p>

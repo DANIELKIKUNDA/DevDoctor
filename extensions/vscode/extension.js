@@ -6,8 +6,8 @@ function activate(context){
     const out=vscode.window.createOutputChannel('DevDoctor');
     const diagnostics=vscode.languages.createDiagnosticCollection('devdoctor');
     context.subscriptions.push(out,diagnostics);
-    let busy=false, epoch=0;
-    function clear(){epoch++;diagnostics.clear();}
+    let busy=false, epoch=0, lastQuick=null;
+    function clear(){epoch++;lastQuick=null;diagnostics.clear();}
     function roots(){
         const folders=vscode.workspace.workspaceFolders||[];
         if(!vscode.workspace.isTrusted)throw Error('Ouvrez uniquement un espace de travail de confiance.');
@@ -78,7 +78,7 @@ function activate(context){
             grouped.get(file).issues.push(issue);
         }
     }
-    async function review(){
+    async function review(quick=false){
         if(busy){vscode.window.showInformationMessage('Un contrôle DevDoctor est déjà en cours.');return;}
         const folder=await choose();if(!folder)return;
         if(busy)return;
@@ -87,6 +87,7 @@ function activate(context){
         }
         const profile=context.globalState.get(key(folder));
         if(!profile){vscode.window.showWarningMessage('Configurez d’abord les références approuvées de ce projet.');return;}
+        if(quick&&!profile.manifest){vscode.window.showWarningMessage('Le contrôle rapide exige une approbation Studio. Configurez les références approuvées ; votre ancien contrôle d’architecture reste disponible.');return;}
         busy=true;clear();const current=epoch;
         try{
             const p=await core.validateProfile(folder.uri.fsPath,profile,roots().map(f=>f.uri.fsPath));
@@ -94,7 +95,9 @@ function activate(context){
             roots();
             let report;
             try{
-                report=await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:'DevDoctor : contrôle frais d’architecture',cancellable:true},(_,token)=>core.runReview(p,token));
+                report=await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,
+                    title:quick?'DevDoctor : contrôle rapide des modifications':'DevDoctor : contrôle frais d’architecture',cancellable:true},
+                    (_,token)=>quick?core.runQuick(p,token,undefined,undefined,()=>roots()):core.runReview(p,token));
             }catch(e){
                 // A structural coverage error is still a blocking error. Its
                 // observed current paths can be shown without pretending that
@@ -102,27 +105,44 @@ function activate(context){
                 const c=e?.coverageDiagnostics;
                 if(!c)throw e;
                 if(current!==epoch){vscode.window.showWarningMessage('Le projet a changé pendant le contrôle : relancez DevDoctor.');return;}
-                out.clear();out.appendLine('DevDoctor — CONTRÔLE NON TERMINÉ : livraison bloquée ('+e.diagnosticCode+').');
+                out.clear();out.appendLine(quick?'DevDoctor — CONTRÔLE RAPIDE NON TERMINÉ : aucune certification ('+e.diagnosticCode+').':'DevDoctor — CONTRÔLE NON TERMINÉ : livraison bloquée ('+e.diagnosticCode+').');
                 printCoverageDiagnostics(c);
                 const grouped=new Map();
                 for(const file of c.currentFiles)await addDiagnostic(grouped,p,{file,line:0,code:'ARCH_COVERAGE_UNCLASSIFIED'},vscode.DiagnosticSeverity.Error);
                 if(current!==epoch){clear();out.appendLine('Résultat périmé : des modifications ont été détectées.');return;}
                 for(const {uri,issues} of grouped.values())diagnostics.set(uri,issues);
                 out.show(true);
-                vscode.window.showErrorMessage('DevDoctor : contrôle bloqué, '+c.filesTotal+' fichier(s) non classé(s) observés. Consultez Sortie.');
+                vscode.window.showErrorMessage('DevDoctor : '+(quick?'contrôle rapide bloqué':'contrôle bloqué')+', '+c.filesTotal+' fichier(s) non classé(s) observés. Consultez Sortie.');
                 return;
             }
             if(current!==epoch){vscode.window.showWarningMessage('Le projet a changé pendant le contrôle : relancez DevDoctor.');return;}
             const grouped=new Map();out.clear();
-            out.appendLine('DevDoctor — '+new Date().toLocaleString());
-            out.appendLine(report.status==='pass'?
+            out.appendLine('DevDoctor — '+folder.name+' — '+new Date().toLocaleString());
+            if(quick){
+                const q=report.quick;
+                out.appendLine('CONTRÔLE RAPIDE DES MODIFICATIONS — aucune certification de livraison.');
+                if(q.worktreeSha256){
+                    out.appendLine(q.changedCount+' modification(s) de fichiers depuis la référence approuvée.');
+                    for(const file of q.changedFiles)out.appendLine('  '+file);
+                    if(q.truncated)out.appendLine((q.changedCount-q.changedFiles.length)+' chemin(s) non affiché(s).');
+                }else out.appendLine('Inventaire des modifications non vérifié.');
+                out.appendLine('Durée : '+(q.durationMs/1000).toLocaleString('fr-FR')+' s.');
+                if(q.reason)out.appendLine('Motif : '+core.explainQuickReason(q.reason));
+                out.appendLine('Ce contrôle ne lance aucun test métier, de sécurité, de base de données ni de livraison.');
+                out.appendLine(report.status==='blocked'?'Contrôle rapide BLOQUÉ : impossible de conclure.':
+                    report.status==='failed'?'Nouvelles violations détectées : corriger avant de poursuivre.':
+                    (!report.coverage||report.coverage.status==='partial'?'Aucune nouvelle violation dans le périmètre analysé. Contrôle partiel ou couverture inconnue.':'Aucune nouvelle violation dans le périmètre analysé.'));
+            }else out.appendLine(report.status==='pass'?
                 (!report.coverage||report.coverage.status==='partial'?'Aucune nouvelle violation dans le périmètre analysé. Contrôle partiel ou couverture inconnue.':'Aucune nouvelle violation dans le périmètre analysé.'):
                 'Nouvelles violations : livraison à bloquer.');
             if(report.coverage){
                 const c=report.coverage;
                 out.appendLine('Couverture '+(c.status==='partial'?'PARTIELLE':'des sources reconnues')+' : '+c.checked+'/'+c.total+' analysées ; '+c.unclassified+' non classées, '+c.excluded+' exclues, '+c.unsupported+' non prises en charge, '+c.rejected+' non analysables et '+c.limited+' en analyse limitée.');
                 if(c.pruned)out.appendLine(c.pruned+' dossier(s) techniques ignorés (nombre de fichiers non connu).');
-            }else out.appendLine('Couverture globale non fournie par cette ancienne version du moteur.');
+            }else{
+                out.appendLine(quick?'Analyse architecturale non vérifiée.':'Couverture globale non fournie par cette ancienne version du moteur.');
+                if(quick)out.appendLine('Pour le détail des diagnostics et de la couverture, lancez DevDoctor : Vérifier l’architecture.');
+            }
             const warningText={ARCH_SAME_SOURCE:'Référence identique : aucun nouveau code comparé.',ARCH_LOCAL_MAIN_BEHIND:'Code en retard sur main locale.',ARCH_LOCAL_MAIN_DIVERGENCE:'Code divergent de main locale.',
                 ARCH_POLICY_RECURSIVE_PATTERNS_MISSING:'Motifs des futurs modules absents ou incomplets.',
                 ARCH_POLICY_PORTS_UNCLASSIFIED:'Des dossiers ports peuvent rester hors des couches.',
@@ -131,8 +151,10 @@ function activate(context){
                 ARCH_POLICY_STRICT_SCOPE_MISSING:'Périmètre strict absent ; les fichiers non classés ne bloquent pas ce contrôle.',
                 ARCH_POLICY_DYNAMIC_IMPORTS_MISSING:'Contrôle des imports dynamiques absent.'};
             for(const code of report.advisories)out.appendLine('ATTENTION : '+(warningText[code]||'Avertissement du moteur ('+code+'). Consultez le rapport détaillé.'));
-            out.appendLine('Fichiers : '+report.checked+' | Préexistants : '+report.existing+' | Nouveaux : '+report.added+' | Résolus : '+report.resolved);
-            out.appendLine('Les signalements préexistants restent à examiner. Ce rapport est un instantané, pas une certification métier.');
+            if(!quick||report.architectureAvailable){
+                out.appendLine('Fichiers : '+report.checked+' | Préexistants : '+report.existing+' | Nouveaux : '+report.added+' | Résolus : '+report.resolved);
+                out.appendLine('Les signalements préexistants restent à examiner. Ce rapport est un instantané, pas une certification métier.');
+            }
             printCoverageDiagnostics(report.coverageDiagnostics);
             if(report.actionsOmitted)out.appendLine(report.actionsOmitted+' action(s) non affichée(s) ; le total des violations reste '+report.added+'.');
             if(report.warnings.length)out.appendLine('Avertissements non bloquants : '+report.warnings.length+'. Ils restent à examiner.');
@@ -149,14 +171,52 @@ function activate(context){
             for(const {uri,issues} of grouped.values())diagnostics.set(uri,issues);
             out.show(true);
             const uncertain=!report.coverage||report.coverage.status==='partial'||report.advisories.length>0||report.warnings.length>0||report.actionsOmitted>0;
-            const msg=report.status==='pass'?(uncertain?'DevDoctor : aucune nouvelle violation dans le périmètre analysé ; limites et avertissements dans Sortie.':'DevDoctor : aucune nouvelle violation.'):
-                'DevDoctor : '+report.added+' nouvelle(s) violation(s). Livraison à bloquer.'+(report.actionsOmitted?' '+report.actionsOmitted+' non affichée(s).':'')+' Consultez Problèmes et Sortie.';
-            if(report.status==='pass'&&!uncertain)vscode.window.showInformationMessage(msg);else vscode.window.showWarningMessage(msg);
+            if(quick){
+                // Keep only this validated, current quick report in memory.
+                // Copying is always a separate user command; edits clear it.
+                roots();
+                if(current!==epoch){clear();return;}
+                lastQuick={folder:folder.uri.toString(),name:folder.name,epoch:current,report:report.agentReport};
+                out.appendLine('Pour transmettre le rapport compact : DevDoctor : Copier le rapport rapide pour l’agent.');
+                out.appendLine('Pour la livraison : DevDoctor : Informations sur le contrôle complet. Approbations distinctes requises.');
+                const message=report.status==='blocked'?'DevDoctor : contrôle rapide bloqué, aucune certification. Consultez Sortie.':
+                    report.status==='failed'?'DevDoctor : '+report.added+' nouvelle(s) violation(s), contrôle rapide non réussi. Consultez Problèmes et Sortie.':
+                    uncertain?'DevDoctor : aucune nouvelle violation dans le périmètre analysé ; limites et avertissements dans Sortie. Contrôle rapide seulement.':
+                    'DevDoctor : contrôle rapide réussi. La livraison n’est pas certifiée.';
+                if(report.status==='pass'&&!uncertain)vscode.window.showInformationMessage(message);else vscode.window.showWarningMessage(message);
+            }else{
+                const msg=report.status==='pass'?(uncertain?'DevDoctor : aucune nouvelle violation dans le périmètre analysé ; limites et avertissements dans Sortie.':'DevDoctor : aucune nouvelle violation.'):
+                    'DevDoctor : '+report.added+' nouvelle(s) violation(s). Livraison à bloquer.'+(report.actionsOmitted?' '+report.actionsOmitted+' non affichée(s).':'')+' Consultez Problèmes et Sortie.';
+                if(report.status==='pass'&&!uncertain)vscode.window.showInformationMessage(msg);else vscode.window.showWarningMessage(msg);
+            }
         }finally{busy=false;}
+    }
+    async function copyQuick(){
+        const folders=roots(),saved=lastQuick;
+        if(!saved||saved.epoch!==epoch||!folders.some(f=>f.uri.toString()===saved.folder)||
+            vscode.workspace.textDocuments.some(doc=>doc.isDirty&&doc.uri.scheme==='file'&&vscode.workspace.getWorkspaceFolder(doc.uri)?.uri.toString()===saved.folder)){
+            vscode.window.showWarningMessage('Lancez un contrôle rapide actuel avant de copier son rapport.');
+            return;
+        }
+        await vscode.env.clipboard.writeText(JSON.stringify(saved.report));
+        if(saved.epoch!==epoch)vscode.window.showWarningMessage('Rapport copié, mais des modifications ont été observées depuis le contrôle.');
+        else vscode.window.showInformationMessage('Rapport rapide compact de '+saved.name+' copié ; aucune certification de livraison.');
+    }
+    async function gateInfo(){
+        roots();
+        out.appendLine('CONTRÔLE COMPLET DE LIVRAISON (information seulement)');
+        out.appendLine('Utilisez un manifeste de livraison distinct, relu et épinglé par le responsable, puis lancez dans le terminal :');
+        out.appendLine('devdoctor --project CHEMIN_PROJET --format agent-json gate MANIFESTE_LIVRAISON SHA256_APPROUVE');
+        out.appendLine('Le contrôle rapide statique de VS Code ne lance aucun test ni script du projet. Aucun contrôle complet n’a été lancé par cette commande.');
+        out.show(true);
+        vscode.window.showInformationMessage('DevDoctor : instructions du contrôle complet dans Sortie. Aucun test lancé.');
     }
     context.subscriptions.push(
         vscode.commands.registerCommand('devdoctor.configure',()=>guarded(configure)),
-        vscode.commands.registerCommand('devdoctor.review',()=>guarded(review)),
+        vscode.commands.registerCommand('devdoctor.review',()=>guarded(()=>review(false))),
+        vscode.commands.registerCommand('devdoctor.quick',()=>guarded(()=>review(true))),
+        vscode.commands.registerCommand('devdoctor.copyQuick',()=>guarded(copyQuick)),
+        vscode.commands.registerCommand('devdoctor.gateInfo',()=>guarded(gateInfo)),
         vscode.commands.registerCommand('devdoctor.clear',()=>{clear();out.clear();}),
         vscode.commands.registerCommand('devdoctor.forget',()=>guarded(async()=>{const f=await choose();if(f){await context.globalState.update(key(f),undefined);clear();vscode.window.showInformationMessage('Références locales oubliées.');}})),
         // No commands run on edits. Invalidate visible diagnostics when VS Code

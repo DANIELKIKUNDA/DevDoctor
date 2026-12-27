@@ -40,6 +40,7 @@ type Check struct {
 	Adapter        string   `json:"adapter"`
 	Argv           []string `json:"argv"`
 	TimeoutSeconds int      `json:"timeout_seconds"`
+	QuickPaths     []string `json:"quick_paths,omitempty"`
 }
 type Plan struct {
 	Inputs         []PinnedInput
@@ -240,6 +241,14 @@ func (m *Manifest) validate() error {
 			return fmt.Errorf("unsupported check category or adapter")
 		}
 		counts[c.Category]++
+		if len(c.QuickPaths) > 64 {
+			return fmt.Errorf("too many approved quick paths")
+		}
+		for _, path := range c.QuickPaths {
+			if !quickPatternValid(path) {
+				return fmt.Errorf("invalid approved quick path")
+			}
+		}
 		if len(c.Argv) == 0 || len(c.Argv) > 64 || strings.TrimSpace(c.Argv[0]) == "" {
 			return fmt.Errorf("required check must have direct argv")
 		}

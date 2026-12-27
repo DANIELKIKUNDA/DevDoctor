@@ -87,3 +87,7 @@ substitute for a required architecture gate or behavior tests. The explicit
 approved behavior comparator uses independently isolated local Docker
 scenarios. See the [French end-user guide](docs/AUDITS_RC5.md) and the
 [independent multi-project robot](docs/RC5_PILOT.md).
+
+### RC6 change-aware workflow
+
+Use the existing approved Studio manifest for a read-only compact workflow quick review. For explicitly approved checks on disposable copies, workflow quick-gate selects relevant commands and reports skipped checks. Bounded workflow start / step (or start-gate / step-gate) persists the correction budget; a fresh independent gate is still required before delivery. See [the French guide](docs/FLUX_RC6.md).

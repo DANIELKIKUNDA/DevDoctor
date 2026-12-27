@@ -8,6 +8,8 @@ devdoctor --project /path/to/disposable-checkout --format agent-json \
   gate /trusted/gate.json APPROVED_MANIFEST_SHA256
 ```
 
+RC6 adds optional approved per-check quick_paths for development feedback only; the delivery gate always runs every required check. See [the RC6 workflow](FLUX_RC6.md).
+
 The trusted manifest is outside the audited checkout. Obtain its SHA-256
 and approved base commit from a reviewed source outside the candidate
 branch. Do not regenerate pins or change check commands to make an AI

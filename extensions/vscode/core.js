@@ -83,7 +83,7 @@ async function validatePins(root, profile, otherRoots = []) {
     if ((await fileDigest(policy, 1024*1024)) !== profile.policySha256.toLowerCase()) {
         throw new Error('Empreinte de la politique différente : vérifier les règles approuvées.');
     }
-    return { project, binary, policy, binarySha256:profile.binarySha256.toLowerCase(), policySha256:profile.policySha256.toLowerCase(), base:profile.base.toLowerCase() };
+    return { project, binary, policy, workspaceRoots, binarySha256:profile.binarySha256.toLowerCase(), policySha256:profile.policySha256.toLowerCase(), base:profile.base.toLowerCase() };
 }
 
 function safeCode(c) { return typeof c === 'string' && CODE.test(c) ? c : 'ARCH_UNKNOWN'; }
@@ -161,7 +161,7 @@ function parseItems(items) {
     });
 }
 
-function parseReport(raw, exitCode, profile) {
+function parseReport(raw, exitCode, profile, quick=false) {
     let data;
     try { data = JSON.parse(raw); } catch { throw new Error('Rapport DevDoctor non valide.'); }
     if (!data || data.schema_version !== 1) throw new Error('Version de rapport DevDoctor inconnue.');
@@ -190,20 +190,27 @@ function parseReport(raw, exitCode, profile) {
     const actions=parseItems(r.actions);
     const warnings=parseItems(r.warnings===undefined?[]:r.warnings);
     const coverageDiagnostics=parseCoverageDiagnostics(r.coverage_diagnostics);
-    // Only the known strict-coverage aggregation can omit compact actions.
-    // A successful comparison cannot have baseline strict-coverage findings.
-    // Never turn omitted or unclassified checks into a successful result.
+    // Legacy architecture reports may omit only the strict-coverage
+    // aggregate. RC6 workflow.quick additionally caps all visible actions
+    // at 100; omitted findings remain exact and never become successes.
     if(coverageDiagnostics){
         const c=coverageDiagnostics;
         const visible=actions.filter(a=>a.code==='ARCH_COVERAGE_UNCLASSIFIED');
         const visibleFiles=new Set(visible.map(a=>a.file));
-        if(data.status!=='failed'||!c.baselineScanComplete||!c.currentScanComplete||c.baselineFilesTotal!==0||
-           c.currentFilesTotal!==c.filesTotal||c.filesTotal>r.new_count||
-           omitted!==c.filesOmitted||visible.length!==c.currentFiles.length||visibleFiles.size!==visible.length||
-           c.currentFiles.some(f=>!visibleFiles.has(f)))throw new Error('Agrégat de couverture incompatible avec le résultat.');
+        const commonInvalid=data.status!=='failed'||!c.baselineScanComplete||!c.currentScanComplete||
+            c.baselineFilesTotal!==0||c.currentFilesTotal!==c.filesTotal||c.filesTotal>r.new_count||
+            visibleFiles.size!==visible.length||visible.some(a=>!c.currentFiles.includes(a.file));
+        if(commonInvalid)throw new Error('Agrégat de couverture incompatible avec le résultat.');
+        if(quick){
+            if(omitted<c.filesTotal-visible.length||actions.length>100||
+               (omitted>c.filesOmitted&&actions.length!==100))throw new Error('Troncature rapide incohérente.');
+        }else if(omitted!==c.filesOmitted||visible.length!==c.currentFiles.length||
+            c.currentFiles.some(f=>!visibleFiles.has(f)))throw new Error('Agrégat de couverture incompatible avec le résultat.');
     }else if(omitted!==0){
-        throw new Error('Diagnostics omis sans agrégat de couverture.');
+        if(!quick||data.status!=='failed'||actions.length!==100||r.new_count<=100)
+            throw new Error('Diagnostics omis sans agrégat de couverture.');
     }
+    if(quick&&actions.length>100)throw new Error('Rapport rapide trop volumineux.');
     let coverage=null;
     if(r.inventory!==undefined){
         const inv=r.inventory;
@@ -223,6 +230,141 @@ function parseReport(raw, exitCode, profile) {
         actionsOmitted:omitted,warnings,coverage,coverageDiagnostics,advisories };
 }
 
+// RC6 quick workflow is a different envelope: validate it independently,
+// reuse the already strict architecture parser, and never reinterpret a
+// partial/blocked result as a delivery certification.
+function parseQuickReport(raw, exitCode, profile) {
+    let data;
+    try { data=JSON.parse(raw); } catch { throw new Error('Rapport rapide DevDoctor non valide.'); }
+    const invalid=()=>{throw new Error('Rapport rapide incomplet ou références incohérentes.');};
+    if(!data||data.schema_version!==1)invalid();
+    if(data.status==='error'&&exitCode===2&&data.error?.code==='DD-USAGE')throw new Error('Le contrôle rapide exige le moteur DevDoctor RC6 approuvé. Vérifiez sa version et les références.');
+    if(data.status==='error'&&exitCode===3){
+        // Standard engine error, not a successfully observed quick result.
+        const ref=safeCode(data.error?.details?.diagnostic_code);
+        const error=new Error('Contrôle rapide non terminé ('+ref+'). Vérifiez les références et l’environnement.');
+        if(data.error?.details?.files_total!==undefined)error.coverageDiagnostics=parseCoverageDiagnostics(data.error.details);
+        error.diagnosticCode=ref;throw error;
+    }
+    const codes={pass:0,failed:10,blocked:14};
+    if(data.command!=='workflow.quick'||!Object.prototype.hasOwnProperty.call(codes,data.status)||
+       data.exit_code!==exitCode||codes[data.status]!==exitCode)invalid();
+    const r=data.result;
+    if(!r||r.status!==data.status||r.base_commit!==profile.base||r.policy_sha256!==profile.policySha256||
+       r.delivery_certified!==false||!validCount(r.changed_count)||!validCount(r.duration_ms)||
+       typeof r.changed_files_truncated!=='boolean'||!Array.isArray(r.changed_files)||
+       r.changed_files.length!==Math.min(r.changed_count,50)||
+       r.changed_files_truncated!==(r.changed_count>50)||!r.changed_files.every(safeRelative)||
+       new Set(r.changed_files).size!==r.changed_files.length)invalid();
+    const tree=r.worktree_sha256;
+    if(data.status==='blocked'){
+        if(tree!==undefined&&tree!==''&&(typeof tree!=='string'||!SHA.test(tree)))invalid();
+    }else if(typeof tree!=='string'||!SHA.test(tree))invalid();
+    if(r.reason!==undefined&&typeof r.reason!=='string')invalid();
+    const expectedNext={pass:'run_approved_tests_and_full_gate',failed:'correct_then_recheck'};
+    if(data.status!=='blocked'&&(r.next_action!==expectedNext[data.status]||r.reason))invalid();
+    let reason='';
+    if(data.status==='blocked'){
+        if(typeof r.reason!=='string'||(!/^[a-z][a-z0-9_]{0,80}$/.test(r.reason)&&!CODE.test(r.reason)))invalid();
+        reason=r.reason;
+    }
+    let arch=null;
+    if(r.architecture!=null){
+        const a=r.architecture;
+        if(!a||!GIT.test(a.head_commit||'')||!validCount(a.new_count))invalid();
+        const nestedStatus=a.new_count===0?'pass':'failed',nestedExit=a.new_count===0?0:10;
+        arch=parseReport(JSON.stringify({schema_version:1,command:'architecture.repair',status:nestedStatus,exit_code:nestedExit,result:a}),nestedExit,profile,true);
+        if(!arch.coverage)invalid();
+        if((data.status==='pass'&&(arch.added!==0||arch.coverage.status!=='complete'))||(data.status==='failed'&&arch.added===0))invalid();
+        if(data.status==='blocked'&&(arch.added!==0||arch.coverage.status!=='partial'||reason!=='partial_coverage'||r.next_action!=='review_scope'))invalid();
+    }else if(data.status!=='blocked'||r.next_action!=='stop_and_review')invalid();
+    const quick={status:data.status,exitCode,base:r.base_commit,policySha256:r.policy_sha256,
+        worktreeSha256:typeof tree==='string'&&SHA.test(tree)?tree.toLowerCase():'',
+        changedCount:r.changed_count,changedFiles:r.changed_files.slice(),truncated:r.changed_files_truncated,
+        durationMs:r.duration_ms,deliveryCertified:false,reason,nextAction:r.next_action};
+    // Copy only validated data, not raw engine text (which may contain
+    // candidate-controlled import names or arbitrary messages). The agent
+    // receives the same workflow identity, explicit projection label,
+    // counts and actionable relative file/line data, never trusted paths.
+    const clipboard={schema_version:1,command:'workflow.quick',status:data.status,exit_code:exitCode,
+        projection:'vscode-validated-compact',result:{status:data.status,base_commit:quick.base,
+            policy_sha256:quick.policySha256,worktree_sha256:quick.worktreeSha256,
+            changed_count:quick.changedCount,changed_files:quick.changedFiles,
+            changed_files_truncated:quick.truncated,duration_ms:quick.durationMs,delivery_certified:false,
+            ...(quick.reason?{reason:quick.reason}:{}),next_action:quick.nextAction,
+            architecture:arch?compactArchitecture(arch,r.architecture,profile):null}};
+    return {...(arch||{checked:0,existing:0,added:0,resolved:0,actions:[],actionsOmitted:0,warnings:[],coverage:null,coverageDiagnostics:null,advisories:[]}),
+        status:data.status,quick,architectureAvailable:!!arch,agentReport:clipboard};
+}
+const quickReasons=Object.freeze({
+    repository_root_required:'Ouvrez la racine du dépôt Git approuvé.',
+    worktree_fingerprint_unavailable:'Impossible de vérifier l’état des fichiers du projet.',
+    git_changes_unavailable:'Impossible d’identifier les modifications depuis la référence.',
+    worktree_changed_during_review:'Des fichiers ont changé pendant le contrôle : relancez-le.',
+    approval_changed_or_unavailable:'L’approbation ou la politique a changé ; le responsable doit vérifier les références.',
+    partial_coverage:'Couverture partielle : le responsable doit examiner le périmètre avant de conclure.'
+});
+function explainQuickReason(code){
+    return quickReasons[code]||(CODE.test(code||'')?'Analyse architecturale non vérifiée ('+code+').':'Motif technique à examiner dans le rapport DevDoctor.');
+}
+
+function compactArchitecture(arch,raw,profile){
+    const items=values=>values.map(a=>({code:a.code,file:a.file,line:a.line,from:a.from,to:a.to,import:a.dependency}));
+    const c=arch.coverage;
+    const result={base_commit:profile.base,head_commit:raw.head_commit.toLowerCase(),
+        policy_sha256:profile.policySha256,current_tree:'working-tree',
+        checked_files:arch.checked,existing_count:arch.existing,new_count:arch.added,resolved_count:arch.resolved,
+        actions:items(arch.actions),actions_omitted:arch.actionsOmitted,warnings:items(arch.warnings),
+        advisories:arch.advisories.map(code=>({code})),
+        inventory:{scope_status:c.status,source_files:c.total,checked_files:c.checked,
+            unclassified_files:c.unclassified,excluded_files:c.excluded,unsupported_files:c.unsupported,
+            rejected_files:c.rejected,limited_files:c.limited,excluded_directory_count:c.pruned}};
+    if(arch.coverageDiagnostics){
+        const d=arch.coverageDiagnostics;
+        result.coverage_diagnostics={files:d.files,files_total:d.filesTotal,files_omitted:d.filesOmitted,
+            baseline_files:d.baselineFiles,baseline_files_total:d.baselineFilesTotal,baseline_scan_complete:d.baselineScanComplete,
+            current_files:d.currentFiles,current_files_total:d.currentFilesTotal,current_scan_complete:d.currentScanComplete,
+            directories:d.directories.map(dir=>({directory:dir.directory,files:dir.files,files_total:dir.filesTotal,
+                files_omitted:dir.filesOmitted,baseline_files_total:dir.baselineFilesTotal,current_files_total:dir.currentFilesTotal,
+                layer_choices:dir.layers,layer_choices_omitted:dir.layersOmitted,options:['classify','exclude']})),
+            directories_total:d.directoriesTotal,directories_omitted:d.directoriesOmitted};
+    }
+    return result;
+}
+function quickArgs(p){
+    if(!path.isAbsolute(p.manifest||'')||!SHA.test(p.manifestSha256||''))throw new Error('Le contrôle rapide exige un fichier d’approbation Studio épinglé. Configurez les références du projet.');
+    return ['--project',p.project,'--format','agent-json','workflow','quick',p.manifest,p.manifestSha256];
+}
+async function quickEnvironment(p){
+    const env={...process.env};
+    const workspaceRoots=p.workspaceRoots||[p.project];
+    for(const key of Object.keys(env)){
+        const name=key.toUpperCase();
+        if(name.startsWith('DEVDOCTOR_APPROVED_')||name.startsWith('GIT_')||
+            (name.startsWith('PYTHON')||name.startsWith('DYLD_')||['NODE_OPTIONS','NODE_PATH','LD_PRELOAD','LD_LIBRARY_PATH','LD_AUDIT','GCONV_PATH','BASH_ENV','ENV'].includes(name)))delete env[key];
+        else if(name==='PATH'){
+            const entries=[];
+            for(const value of (env[key]||'').split(path.delimiter)){
+                const literal=value.trim().replace(/^"(.*)"$/,'$1');
+                if(!path.isAbsolute(literal))continue;
+                try{
+                    const canonical=await fs.realpath(literal);
+                    if(workspaceRoots.every(root=>!inside(root,canonical))&&(await fs.stat(canonical)).isDirectory())entries.push(canonical);
+                }catch{}
+            }
+            // Never inherit an empty/relative PATH entry (which can resolve
+            // executables from an audited working directory).
+            env[key]=entries.join(path.delimiter);
+        }else if(name==='DEVDOCTOR_TYPESCRIPT_MODULE'){
+            let canonical;
+            try{canonical=path.isAbsolute(env[key]||'')?await fs.realpath(env[key]):null;}catch{}
+            if(!canonical||workspaceRoots.some(root=>inside(root,canonical)))throw new Error('Le fournisseur TypeScript doit être installé et approuvé hors des dépôts candidats.');
+            env[key]=canonical;
+        }
+    }
+    return env;
+}
+
 async function safeLocation(root, relative) {
     if (!safeRelative(relative)) return null;
     const target=path.resolve(root,...relative.split('/'));
@@ -238,15 +380,13 @@ function childArgs(p) {
     return ['--project',p.project,'--base',p.base,'--format','agent-json','architecture','review',p.policy,p.policySha256];
 }
 
-function runReview(p, token, spawnProcess=spawn, timeoutMs=180000) {
+function runPinned(p,args,parser,env,token,spawnProcess=spawn,timeoutMs=180000) {
     return new Promise((resolve,reject)=>{
         if(token?.isCancellationRequested){reject(new Error('Contrôle annulé.'));return;}
         // Explicit arguments, no shell, no executable or policy from the repo.
         // Remove inherited shortcuts; the pinned values above are authoritative.
         // The caller keeps the executable in a trusted folder outside the project.
-        const env={...process.env};
-        for(const key of Object.keys(env))if(key.toUpperCase().startsWith('DEVDOCTOR_APPROVED_'))delete env[key];
-        const child=spawnProcess(p.binary,childArgs(p),{cwd:path.dirname(p.binary),env,shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']});
+        const child=spawnProcess(p.binary,args,{cwd:path.dirname(p.binary),env,shell:false,windowsHide:true,stdio:['ignore','pipe','pipe']});
         let done=false, bytes=0, chunks=[], timer, sub;
         function complete(err,result){
             if(done)return;done=true;clearTimeout(timer);sub?.dispose();
@@ -263,7 +403,7 @@ function runReview(p, token, spawnProcess=spawn, timeoutMs=180000) {
         child.once('error',()=>complete(new Error('Impossible de démarrer le binaire DevDoctor.')));
         child.once('close',(code)=>{
             if(done)return;
-            try {complete(null,parseReport(Buffer.concat(chunks).toString('utf8'),code,p));}
+            try {complete(null,parser(Buffer.concat(chunks).toString('utf8'),code,p));}
             catch(err){complete(err);}
         });
         timer=setTimeout(()=>stop('Délai dépassé. Lancez le contrôle dans le terminal pour un grand projet.'),timeoutMs);
@@ -271,6 +411,18 @@ function runReview(p, token, spawnProcess=spawn, timeoutMs=180000) {
         if(done)sub?.dispose();
         if(token?.isCancellationRequested)stop('Contrôle annulé.');
     });
+}
+
+function runReview(p, token, spawnProcess=spawn, timeoutMs=180000) {
+    const env={...process.env};
+    for(const key of Object.keys(env))if(key.toUpperCase().startsWith('DEVDOCTOR_APPROVED_'))delete env[key];
+    return runPinned(p,childArgs(p),parseReport,env,token,spawnProcess,timeoutMs);
+}
+async function runQuick(p,token,spawnProcess=spawn,timeoutMs=180000,checkTrust=()=>{}){
+    const args=quickArgs(p);
+    const env=await quickEnvironment(p);
+    checkTrust();
+    return runPinned(p,args,parseQuickReport,env,token,spawnProcess,timeoutMs);
 }
 
 const guidance = Object.freeze({
@@ -287,4 +439,4 @@ const guidance = Object.freeze({
     ARCH_IMPORT_CYCLE:['Dépendance circulaire.','Rompre le cycle par une abstraction autorisée.']
 });
 function explain(code) {return guidance[code]||['Violation à examiner.','Consulter le rapport complet et vérifier le périmètre avant toute correction.'];}
-module.exports={inside,fileDigest,validateProfile,parseReport,safeLocation,childArgs,runReview,explain,SHA,GIT};
+module.exports={inside,fileDigest,validateProfile,parseReport,parseQuickReport,safeLocation,childArgs,quickArgs,runReview,runQuick,quickEnvironment,explainQuickReason,explain,SHA,GIT};

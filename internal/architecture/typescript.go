@@ -132,6 +132,11 @@ func scanTypeScript(ctx context.Context, tree scanTree, files []string, httpFile
 				continue
 			}
 		}
+		// A verified empty Git blob may be represented by a nil slice.
+		// JSON null is not base64; transmit the actual empty byte string.
+		if data == nil {
+			data = []byte{}
+		}
 		sources[rel] = data
 		countTiming(ctx, "typescript_sources_parsed")
 	}

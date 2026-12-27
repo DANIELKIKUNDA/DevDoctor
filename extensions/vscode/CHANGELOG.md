@@ -1,3 +1,11 @@
+# 0.2.4 (candidat privé RC6)
+
+- Commande facultative « Vérifier les modifications » : contrôle rapide statique avec approbation Studio épinglée.
+- Rapport compact validé copiable explicitement pour l'agent, invalidé sur les modifications observées.
+- Périmètre partiel et contrôle bloqué distingués du succès ; aucun résultat de développement ne certifie la livraison.
+- Compatibilité avec les anciens profils pour le contrôle d'architecture historique.
+- Informations du gate complet, sans exécution de commande ni installation automatique.
+
 # 0.2.3 (candidat privé RC3)
 
 - Diagnostics de couverture stricte groupés, avec nombre exact de fichiers et troncature explicite ; aucune réussite annoncée en cas de blocage.

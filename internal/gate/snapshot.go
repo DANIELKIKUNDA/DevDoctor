@@ -17,9 +17,30 @@ import (
 func gitRead(ctx context.Context, root string, args ...string) ([]byte, error) {
 	sub, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(sub, "git", args...)
+	provider, err := exec.LookPath("git")
+	if err != nil {
+		return nil, fmt.Errorf("Git executable unavailable")
+	}
+	provider, err = realAbs(provider)
+	if err != nil {
+		return nil, fmt.Errorf("Git executable unavailable")
+	}
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return nil, fmt.Errorf("project unavailable")
+	}
+	for parent := filepath.Dir(provider); ; parent = filepath.Dir(parent) {
+		info, e := os.Stat(parent)
+		if e != nil || os.SameFile(info, rootInfo) {
+			return nil, fmt.Errorf("trusted Git must be outside the project")
+		}
+		if filepath.Dir(parent) == parent {
+			break
+		}
+	}
+	cmd := exec.CommandContext(sub, provider, append([]string{"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + os.DevNull, "-c", "protocol.allow=never"}, args...)...)
 	cmd.Dir = root
-	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_NO_REPLACE_OBJECTS=1"}
+	cmd.Env = []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull, "GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1", "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL="}
 	for _, entry := range os.Environ() {
 		k, _, _ := strings.Cut(entry, "=")
 		if !strings.HasPrefix(strings.ToUpper(k), "GIT_") {

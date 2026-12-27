@@ -83,3 +83,6 @@ main[data-view=architecture] .workflow-head,main[data-view=quality] .workflow-he
 #audits-panel select{max-width:100%}
 #audits-panel details{margin:12px 0}#audit-run{margin-top:16px}
 #audit-metrics{margin:10px 0}
+#workflow-quick-agent-text,#workflow-quick-report-text{display:block;width:100%;min-height:7em;resize:vertical;background:#111c2c;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit}
+#workflow-quick-files{max-height:230px;overflow:auto}
+#workflow-quick-card .notice{margin-top:14px}

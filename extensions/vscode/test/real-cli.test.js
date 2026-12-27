@@ -30,3 +30,36 @@ test('actual DevDoctor: clean, two violations, clean; no automatic fixes', {skip
     assert.equal(await fs.readFile(probe,'utf8'),bytes);
     await fs.unlink(probe);assert.equal((await core.runReview(p)).status,'pass');assert.equal(git('status','--short'),'');
 });
+
+test('actual RC6 quick: clean, violations, partial coverage blocked, clean; exact approved manifest unchanged', {skip:!process.env.DEVDOCTOR_TEST_BINARY},async t=>{
+    const dir=await fs.mkdtemp(path.join(os.tmpdir(),'dd-vscode-quick-real-'));t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+    const root=path.join(dir,'project'),policy=path.join(dir,'approved.yaml'),manifest=path.join(dir,'approval.json');
+    for(const p of ['domain','application','infra'])await fs.mkdir(path.join(root,'src',p),{recursive:true});
+    await fs.writeFile(path.join(root,'src/domain/model.py'),'class Student: pass\n');
+    await fs.writeFile(path.join(root,'src/application/service.py'),'def enroll(): pass\n');
+    await fs.writeFile(path.join(root,'src/infra/db.py'),'class Repo: pass\n');
+    const git=(...args)=>cp.execFileSync('git',['-C',root,...args],{encoding:'utf8'}).trim();
+    git('init','-q');git('add','.');git('-c','user.name=Test','-c','user.email=test@example.invalid','-c','commit.gpgsign=false','commit','-qm','baseline');
+    const base=git('rev-parse','HEAD');
+    await fs.writeFile(policy,'version: 1\nrequire_coverage: true\ncoverage_scope: ["src/**/*.py"]\npython_roots: ["src"]\ngroups:\n  domain:\n    paths: ["src/domain/**"]\n  application:\n    paths: ["src/application/**"]\n  infrastructure:\n    paths: ["src/infra/**"]\nrules:\n  application:\n    deny: ["infrastructure"]\n    deny_imports: ["sqlalchemy"]\n    deny_python_sql: true\n');
+    const binary=await fs.realpath(process.env.DEVDOCTOR_TEST_BINARY);
+    await fs.writeFile(manifest,JSON.stringify([{project:await fs.realpath(root),base_commit:base,policy:await fs.realpath(policy),policy_sha256:await core.fileDigest(policy,1024*1024)}]));
+    const profile={binary,binarySha256:await core.fileDigest(binary,100*1024*1024),manifest,manifestSha256:await core.fileDigest(manifest,1024*1024)};
+    const validated=await core.validateProfile(root,profile);
+    let result=await core.runQuick(validated);
+    assert.equal(result.status,'pass');assert.equal(result.quick.changedCount,0);assert.equal(result.quick.deliveryCertified,false);
+    const probe=path.join(root,'src/application/probe.py');
+    await fs.writeFile(probe,'import sqlalchemy\nquery = "SELECT id FROM students"\n');
+    result=await core.runQuick(validated);
+    assert.equal(result.status,'failed');assert.equal(result.added,2);assert.equal(result.quick.changedCount,1);
+    assert.deepEqual(result.quick.changedFiles,['src/application/probe.py']);
+    assert.deepEqual(new Set(result.actions.map(a=>a.code)),new Set(['ARCH_SQL_FORBIDDEN','ARCH_IMPORT_FORBIDDEN']));
+    await fs.unlink(probe);
+    const outsideScope=path.join(root,'unclassified.js');await fs.writeFile(outsideScope,'export const x=1;\n');
+    result=await core.runQuick(validated);
+    assert.equal(result.status,'blocked');assert.equal(result.quick.reason,'partial_coverage');assert.equal(result.coverage.status,'partial');
+    assert.equal(result.agentReport.result.delivery_certified,false);
+    await fs.unlink(outsideScope);assert.equal((await core.runQuick(validated)).status,'pass');
+    assert.equal(await core.fileDigest(manifest,1024*1024),profile.manifestSha256);
+    assert.equal(git('status','--short'),'');
+});

@@ -55,6 +55,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/devdoctor-rc5-ts" --ignore-scripts --no-audit --no-fund typescript@5.8.3
           export DEVDOCTOR_TYPESCRIPT_MODULE="$(python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$RUNNER_TEMP/devdoctor-rc5-ts/node_modules/typescript/lib/typescript.js")"
           go test ./internal/routeaudit ./internal/businessaudit ./internal/tenantaudit ./internal/audit -count=1 -v
+          go test ./internal/architecture -run "^TestRC6EmptyTypeScriptBlobParity$" -count=1 -v
           case "${RUNNER_OS}" in
             Windows) bin=./devdoctor.exe ;;
             *) bin=./devdoctor ;;
@@ -66,6 +67,27 @@ jobs:
         with:
           name: devdoctor-rc5-static-${{ matrix.os }}
           path: ${{ runner.temp }}/devdoctor-rc5-static.json
+          if-no-files-found: ignore
+      - name: RC6 independent workflow robot and editor integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          export DEVDOCTOR_TYPESCRIPT_MODULE="$(python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$RUNNER_TEMP/devdoctor-rc5-ts/node_modules/typescript/lib/typescript.js")"
+          case "${RUNNER_OS}" in
+            Windows) bin=./devdoctor.exe; old="$RUNNER_TEMP/devdoctor-rc5-reference.exe" ;;
+            *) bin=./devdoctor; old="$RUNNER_TEMP/devdoctor-rc5-reference" ;;
+          esac
+          export DEVDOCTOR_TEST_BINARY="$(python -c 'import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve())' "$bin")"
+          git worktree add --detach "$RUNNER_TEMP/devdoctor-rc5-baseline" a9a868d79e8bddd02484a7cbaa70eaa3d7c1affc
+          (cd "$RUNNER_TEMP/devdoctor-rc5-baseline" && go build -trimpath -o "$old" ./cmd/devdoctor)
+          python -B scripts/validate-rc6.py --rc5 "$old" --devdoctor "$bin" --synthetic-only --output "$RUNNER_TEMP/devdoctor-rc6-workflow.json"
+          (cd extensions/vscode && npm test)
+      - name: Upload RC6 independent workflow evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: devdoctor-rc6-workflow-${{ matrix.os }}
+          path: ${{ runner.temp }}/devdoctor-rc6-workflow.json
           if-no-files-found: ignore
       - name: Run the packaged French architecture policy example
         shell: bash
@@ -209,7 +231,7 @@ jobs:
           go build -o "$RUNNER_TEMP/devdoctor" ./cmd/devdoctor
           node scripts/test-studio-browser.cjs "$RUNNER_TEMP/devdoctor"
           node scripts/test-studio-audits-browser.cjs "$RUNNER_TEMP/devdoctor"
-          go test ./internal/studio -run 'Graphical|LegacyBrowser|PolicyUpgradeBrowser' -count=1 -v
+          go test ./internal/studio -run 'Graphical|LegacyBrowser|PolicyUpgradeBrowser|WorkflowQuickBrowser' -count=1 -v
 
   premium-acceptance:
     name: premium-acceptance
