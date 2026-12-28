@@ -3,6 +3,7 @@ package architecture
 import (
 	"bytes"
 	"context"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -20,7 +21,21 @@ type jsImport struct {
 	Spec string `json:"spec"`
 	Line int    `json:"line"`
 }
+var effectMessages=map[string]string{
+	"ARCH_TS_CQRS_WRITE":"write operation on a configured read-only client",
+	"ARCH_TS_CLOCK":"ambient clock used in a deterministic layer",
+	"ARCH_TS_RANDOM":"random source used in a deterministic layer",
+	"ARCH_TS_ENV":"ambient environment read in a configuration-independent layer",
+}
+
+type jsEffect struct{
+	Code string `json:"code"`
+	jsHTTP
+}
+
 type jsResult struct {
+	Effects []jsEffect `json:"effects"`
+	EffectsChecked bool `json:"effects_checked"`
 	Imports             []jsImport           `json:"imports"`
 	UnverifiableImports []unverifiableImport `json:"unverifiable_imports"`
 	HTTP                []jsHTTP             `json:"http"`
@@ -61,6 +76,10 @@ func trustedTypeScriptProvider(root string) (string, error) {
 }
 
 func scanTypeScript(ctx context.Context, tree scanTree, files []string, httpFiles []string, dynamicImports ...bool) (map[string]jsResult, error) {
+	return scanWithEffects(ctx,tree,files,httpFiles,nil,dynamicImports...)
+}
+
+func scanWithEffects(ctx context.Context, tree scanTree, files []string, httpFiles []string, effects map[string]config.TypeScriptEffects, dynamicImports ...bool) (map[string]jsResult,error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
@@ -125,6 +144,12 @@ func scanTypeScript(ctx context.Context, tree scanTree, files []string, httpFile
 		}
 		if cache != nil {
 			key := reuseKey(rel, data, marked[rel], dynamic)
+			if e,ok:=effects[rel];ok{
+				// Scope reuse to the exact configuration as well as the source.
+				encoded,err:=json.Marshal(e)
+				if err!=nil{return nil,err}
+				key.Path=rel+"\x00"+string(encoded)
+			}
 			keys[rel] = key
 			if old, ok := cache.js[key]; ok {
 				res[rel] = old
@@ -156,7 +181,8 @@ func scanTypeScript(ctx context.Context, tree scanTree, files []string, httpFile
 		Sources        map[string][]byte `json:"sources"`
 		HTTPFiles      []string          `json:"http_files"`
 		DynamicImports bool              `json:"dynamic_imports"`
-	}{sources, pendingHTTP, dynamic})
+		Effects map[string]config.TypeScriptEffects `json:"effect_rules,omitempty"`
+	}{sources, pendingHTTP, dynamic,effects})
 	if err != nil {
 		return nil, err
 	}
@@ -194,6 +220,7 @@ func scanTypeScript(ctx context.Context, tree scanTree, files []string, httpFile
 		if r.Error != "" {
 			return nil, fmt.Errorf("%s: %s", file, r.Error)
 		}
+		if effects[file].Enabled()&&!r.EffectsChecked{return nil,fmt.Errorf("TypeScript effect analysis omitted %s",file)}
 		res[file] = r
 		if cache != nil {
 			cache.rememberJS(keys[file], r)

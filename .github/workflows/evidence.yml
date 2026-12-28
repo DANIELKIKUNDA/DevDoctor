@@ -1,7 +1,7 @@
 name: Architecture evidence
 on:
   push:
-    branches: [feat/architecture-evidence-v1, qualification/v1-rc7]
+    branches: [feat/architecture-evidence-v1, qualification/v1-rc7, qualification/devdoctor-international]
 permissions:
   contents: read
 jobs:
@@ -22,15 +22,31 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check Go formatting
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p formatted
+          for file in $(gofmt -l internal/architecture internal/config internal/cli); do
+            mkdir -p "formatted/$(dirname "$file")"
+            gofmt "$file" > "formatted/$file"
+          done
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: formatted
+          path: formatted/
+          if-no-files-found: ignore
+          retention-days: 2
       - shell: bash
         run: |
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/compiler" --ignore-scripts --no-audit --no-fund typescript@5.8.3
           ts="$RUNNER_TEMP/compiler/node_modules/typescript"
           export DEVDOCTOR_TYPESCRIPT_MODULE="$(python -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve())' "$ts/lib/typescript.js")"
-          go test -count=1 ./internal/architecture -run 'Test(ReadOnlySQLFunctionEffects|SmallMemoryBatches|PythonMissedDetections|TypeScriptMissedNetworkAPIs|ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
+          go test -count=1 ./internal/architecture -run 'Test(EffectRules|ReadOnlySQLFunctionEffects|SmallMemoryBatches|PythonMissedDetections|TypeScriptMissedNetworkAPIs|ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
           pkg=github.com/DANIELKIKUNDA/DevDoctor/internal/version
-          flags="-X $pkg.Version=1.0.0-rc.9-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
+          flags="-X $pkg.Version=1.0.0-rc.10-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
           go build -ldflags "$flags" -trimpath ./cmd/devdoctor
           mkdir -p build-evidence
           if [ "$RUNNER_OS" = Windows ]; then

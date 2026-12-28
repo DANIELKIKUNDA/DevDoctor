@@ -3,6 +3,18 @@ package architecture
 // FrenchFinding describes a finding without reproducing its source code.
 func FrenchFinding(code string) (string, string) {
 	switch code {
+	case "ARCH_TS_CLOCK":
+		return "Horloge système utilisée directement.", "Fournir l’instant au calcul ou injecter une horloge contrôlable."
+	case "ARCH_TS_RANDOM":
+		return "Valeur aléatoire dans un calcul reproductible.", "Générer la valeur à l’extérieur et la transmettre au calcul."
+	case "ARCH_TS_ENV":
+		return "Configuration globale lue directement.", "Valider la configuration au démarrage et injecter le paramètre nécessaire."
+	case "ARCH_TS_EFFECTS_EMPTY":
+		return "Aucune source JS ou TS analysée pour cette règle.", "Vérifier le groupe et les chemins attendus."
+	case "ARCH_FILE_CYCLE":
+		return "Dépendance circulaire entre fichiers.", "Extraire un contrat partagé ou inverser la dépendance."
+	case "ARCH_REACHABLE_FORBIDDEN":
+		return "Dépendance indirecte interdite.", "Examiner les réexportations et passer par un port autorisé."
 	case "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE":
 		return "Import dynamique non vérifiable.", "Utiliser un nom de module littéral ou une dépendance explicite validée ; le moteur ne peut pas deviner une cible calculée."
 	case "ARCH_HTTP_FORBIDDEN":
@@ -11,7 +23,7 @@ func FrenchFinding(code string) (string, string) {
 		return "Requête SQL dans une couche interdite.", "Déplacer le SQL dans un adaptateur de persistance derrière un port ; conserver les paramètres, les transactions et l'isolation des clients."
 	case "ARCH_IMPORT_FORBIDDEN", "ARCH_DEPENDENCY_FORBIDDEN":
 		return "Dépendance interdite entre couches.", "Utiliser un port ou une abstraction autorisée ; déplacer la mise en œuvre technique dans la couche autorisée."
-	case "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN":
+	case "ARCH_TS_CQRS_WRITE", "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN":
 		return "Écriture interdite dans le côté lecture CQRS.", "Déplacer l'écriture dans un adaptateur de commandes derrière un port, en conservant les règles de transaction et d'isolation."
 	case "ARCH_CONTEXT_EDGE_FORBIDDEN":
 		return "Dépendance interdite entre contextes métier.", "Utiliser un contrat d'intégration approuvé ou faire valider la carte des contextes."

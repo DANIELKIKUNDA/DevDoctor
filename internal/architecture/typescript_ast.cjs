@@ -3,7 +3,7 @@
 const fs = require("node:fs");
 const ts = require(process.argv[1]);
 const crypto = require("node:crypto");
-const {sources, http_files, dynamic_imports} = JSON.parse(fs.readFileSync(0, "utf8"));
+const {sources, http_files, dynamic_imports, effect_rules} = JSON.parse(fs.readFileSync(0, "utf8"));
 const httpFiles = new Set(http_files || []);
 const result = Object.create(null);
 for (const [name, encoded] of Object.entries(sources)) {
@@ -89,7 +89,71 @@ for (const [name, encoded] of Object.entries(sources)) {
       imports.push({spec: node.text, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1});
     }
   };
+  // Resolve literal property paths and immutable local aliases only. The checker
+  // runs on this SourceFile, without loading tsconfig, project code or libraries.
+  const rule = effect_rules?.[name];
+  const effects = [];
+  const clients = new Set(rule?.clients || []);
+  const writes = new Set(["create","createMany","createManyAndReturn","update","updateMany",
+    "updateManyAndReturn","upsert","insert","delete","deleteMany","save","remove",
+    "destroy","increment","decrement","$executeRaw","$executeRawUnsafe"]);
+  const property = node => ts.isPropertyAccessExpression(node) ? node.name.text :
+    ts.isElementAccessExpression(node) && node.argumentExpression &&
+    ts.isStringLiteralLike(node.argumentExpression) ? node.argumentExpression.text : "";
+  const roots = new Set(["Date","Math","crypto","process","performance","globalThis","window","global","self"]);
+  const pathOf = (node, depth=0) => {
+    if (depth>12) return [];
+    node = unwrap(node);
+    if (node.kind===ts.SyntaxKind.ThisKeyword) return ["this"];
+    if (ts.isMetaProperty(node) && node.keywordToken===ts.SyntaxKind.ImportKeyword && node.name.text==="meta") return ["import.meta"];
+    const prop=property(node);
+    if (prop) {
+      const owner=pathOf(node.expression,depth+1);
+      return owner.length ? [...owner,prop] : [];
+    }
+    if (!ts.isIdentifier(node)) return [];
+    if (clients.has(node.text)) return [node.text];
+    if (roots.has(node.text) && globalIdentifier(node)) return [node.text];
+    checker ||= buildChecker();
+    const d=checker.getSymbolAtLocation(node)?.valueDeclaration;
+    if (d && ts.isVariableDeclaration(d) && d.initializer && ts.isVariableDeclarationList(d.parent) &&
+        (d.parent.flags & ts.NodeFlags.Const)) return pathOf(d.initializer,depth+1);
+    if (d && ts.isBindingElement(d) && ts.isObjectBindingPattern(d.parent) && !d.dotDotDotToken) {
+      const v=d.parent.parent, field=d.propertyName || d.name;
+      if (ts.isVariableDeclaration(v) && v.initializer && ts.isVariableDeclarationList(v.parent)
+          && (v.parent.flags & ts.NodeFlags.Const) && (ts.isIdentifier(field)||ts.isStringLiteral(field))) {
+        const base=pathOf(v.initializer,depth+1);
+        if (base.length) return [...base,field.text];
+      }
+    }
+    return [];
+  };
+  const effect = (node,code,api) => effects.push({code,api,
+    line:sf.getLineAndCharacterOfPosition(node.getStart(sf)).line+1,
+    fingerprint:crypto.createHash("sha256").update(code+":"+api+":"+node.getText(sf)).digest("hex")});
+  const inspectEffects = node => {
+    const call=ts.isCallExpression(node), construct=ts.isNewExpression(node), tagged=ts.isTaggedTemplateExpression(node);
+    const env=rule.environment && property(node)==="env";
+    if (!call && !construct && !tagged && !env) return;
+    const expr=env ? node : (tagged ? node.tag : node.expression);
+    let path=pathOf(expr);
+    if (!path.length) return;
+    if (["globalThis","global","window","self"].includes(path[0])) path=path.slice(1);
+    const api=path.join(".");
+    if (env) {
+      if (api==="process.env" || api==="import.meta.env") effect(node,"ARCH_TS_ENV",api);
+      return;
+    }
+    if (rule.clock && ((api==="Date" && (call || (construct && !node.arguments?.length))) ||
+        (call && ["Date.now","performance.now"].includes(api)))) effect(node,"ARCH_TS_CLOCK",api);
+    if (rule.random && call && ["Math.random","crypto.randomUUID","crypto.getRandomValues"].includes(api))
+      effect(node,"ARCH_TS_RANDOM",api);
+    const n=path[0]==="this"?2:1, method=path.at(-1);
+    if ((call||tagged) && path.length>n && clients.has(path.slice(0,n).join(".")) && writes.has(method))
+      effect(node,"ARCH_TS_CQRS_WRITE",method);
+  };
   const visit = (node) => {
+    if (rule) inspectEffects(node);
     if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
       add(node.moduleSpecifier);
     } else if (ts.isImportEqualsDeclaration(node)
@@ -127,6 +191,6 @@ for (const [name, encoded] of Object.entries(sources)) {
   visit(sf);
   imports.sort((a, b) => a.line - b.line || (a.spec < b.spec ? -1 : a.spec > b.spec ? 1 : 0));
   unverifiable_imports.sort((a, b) => a.line - b.line || a.fingerprint.localeCompare(b.fingerprint));
-  result[name] = {imports, http, unverifiable_imports};
+  result[name] = {imports, http, unverifiable_imports, effects, effects_checked: !!rule};
 }
 process.stdout.write(JSON.stringify(result));

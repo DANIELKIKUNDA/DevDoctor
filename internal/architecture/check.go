@@ -50,7 +50,13 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 	tree.targets = map[string]string{}
 	root := tree.root
 	var edges map[string][]sourceDependency
-	for _, rule := range p.Rules {
+	effects:=map[string]config.TypeScriptEffects{}
+	active:=map[string]int{}
+	for name, rule := range p.Rules {
+		if rule.TypeScriptEffects.Enabled(){
+			if !p.TypeScriptAST{return Report{},fmt.Errorf("effect rules require typescript_ast: true")}
+			active[name]=0
+		}
 		if rule.DenyCycles || len(rule.DenyReachable) > 0 {
 			edges = map[string][]sourceDependency{}
 		}
@@ -179,7 +185,12 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			pythonFiles = append(pythonFiles, rel)
 		} else if ext != ".go" && p.TypeScriptAST {
 			tsFiles = append(tsFiles, rel)
-			if p.Rules[classify.groupFor(rel)].DenyTypeScriptHTTP {
+			group:=classify.groupFor(rel)
+			if effect:=p.Rules[group].TypeScriptEffects; effect.Enabled(){
+				effects[rel]=effect
+				active[group]++
+			}
+			if p.Rules[group].DenyTypeScriptHTTP {
 				httpFiles = append(httpFiles, rel)
 			}
 		}
@@ -204,7 +215,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		return r, err
 	}
 	finishTS := stopTiming(ctx, "typescript")
-	tsImports, err := scanTypeScript(ctx, tree, tsFiles, httpFiles, p.DynamicImports)
+	tsImports, err := scanWithEffects(ctx, tree, tsFiles, httpFiles, effects, p.DynamicImports)
 	finishTS()
 	if err != nil {
 		return r, err
@@ -256,6 +267,12 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 				return r, fmt.Errorf("deny_unverifiable_dynamic_imports requires typescript_ast: true for classified JavaScript/TypeScript sources")
 			}
 			addDynamicImportFindings(&r, rel, from, p, tsImports[rel].UnverifiableImports)
+		}
+		for _,effect:=range tsImports[rel].Effects{
+			msg,known:=effectMessages[effect.Code]
+			if !known||effect.Line<=0||!sha256Hash.MatchString(effect.Fingerprint){return r,fmt.Errorf("invalid effect diagnostic")}
+			r.Violations++
+			r.Findings=append(r.Findings, Finding{Code:effect.Code,Severity:"error",File:rel,Line:effect.Line,From:from,Import:effect.API,Fingerprint:effect.Fingerprint,Message:msg})
 		}
 		if p.Rules[from].DenyTypeScriptHTTP {
 			for _, call := range tsImports[rel].HTTP {
@@ -391,6 +408,13 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 				r.Findings = append(r.Findings, Finding{Code: "ARCH_COVERAGE_SCOPE_EMPTY", Severity: "error", File: pattern, Message: "declared coverage scope matched no recognized source files"})
 			}
 		}
+	}
+	var missing []string
+	for group,count:=range active{if count==0{missing=append(missing,group)}}
+	sort.Strings(missing)
+	for _,group:=range missing{
+		r.Violations++
+		r.Findings=append(r.Findings,Finding{Code:"ARCH_TS_EFFECTS_EMPTY",Severity:"error",From:group,Message:"effect rule has no analyzed JavaScript or TypeScript source"})
 	}
 	r.Inventory.finish()
 	if tree.projected == nil && ctx.Value(proposalCoverageScanKey{}) == nil {

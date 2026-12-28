@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -36,6 +37,48 @@ type ArchitectureRule struct {
 	DenyCycles         bool
 	DenyPythonSQL      bool
 	DenyTypeScriptHTTP bool
+	TypeScriptEffects
+}
+
+// TypeScriptEffects applies only to JS/TS sources of the configured group.
+type TypeScriptEffects struct {
+	ReadOnlyClients []string `json:"clients,omitempty"`
+	DenyClock bool `json:"clock,omitempty"`
+	DenyRandom bool `json:"random,omitempty"`
+	DenyEnvironment bool `json:"environment,omitempty"`
+}
+
+func (e TypeScriptEffects) Enabled() bool {
+	return len(e.ReadOnlyClients)>0 || e.DenyClock || e.DenyRandom || e.DenyEnvironment
+}
+
+var clientName = regexp.MustCompile(`^(this\.)?[a-zA-Z_$][a-zA-Z0-9_$]*$`)
+
+func parseEffects(mm map[string]*node, path string, ast bool, r *ArchitectureRule) error {
+	for _,item:=range []struct{ key string; field *bool }{
+		{"deny_typescript_clock",&r.DenyClock},
+		{"deny_typescript_random",&r.DenyRandom},
+		{"deny_typescript_environment",&r.DenyEnvironment},
+	}{
+		if v:=mm[item.key]; v!=nil{
+			b,err:=expectBool(v,path+"."+item.key)
+			if err!=nil{return err}
+			*item.field=b
+		}
+	}
+	if v:=mm["read_only_typescript_clients"];v!=nil{
+		names,err:=expectStringSlice(v,path+".read_only_typescript_clients")
+		if err!=nil{return err}
+		if len(names)==0||len(names)>64{return fmt.Errorf("%s requires 1 to 64 named clients",path)}
+		seen:=map[string]bool{}
+		for _,name:=range names{
+			if len(name)>100||!clientName.MatchString(name)||seen[name]||name=="this"{return fmt.Errorf("%s requires unique client names such as prisma or this.db",path)}
+			seen[name]=true
+		}
+		r.ReadOnlyClients=names
+	}
+	if r.TypeScriptEffects.Enabled()&&!ast{return fmt.Errorf("%s effect rules require typescript_ast: true",path)}
+	return nil
 }
 type ArchitectureWaiver struct {
 	From    string
@@ -235,10 +278,11 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 			if e != nil {
 				return p, e
 			}
-			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql", "deny_typescript_http", "deny_reachable", "deny_cycles"); e != nil {
+			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql", "deny_typescript_http", "read_only_typescript_clients", "deny_typescript_clock", "deny_typescript_random", "deny_typescript_environment", "deny_reachable", "deny_cycles"); e != nil {
 				return p, e
 			}
 			var r ArchitectureRule
+			if e=parseEffects(mm,path,p.TypeScriptAST,&r); e!=nil{return p,e}
 			if z := mm["allow"]; z != nil {
 				r.Allow, e = expectStringSlice(z, path+".allow")
 				if e != nil {

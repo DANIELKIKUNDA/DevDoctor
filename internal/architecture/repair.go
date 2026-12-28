@@ -72,6 +72,14 @@ func Brief(d DeltaReport) RepairBrief {
 
 func correction(code string) string {
 	switch code {
+	case "ARCH_TS_CLOCK":
+		return "Pass in the time or inject a clock controlled by the caller."
+	case "ARCH_TS_RANDOM":
+		return "Generate the random value outside this calculation and pass it in."
+	case "ARCH_TS_ENV":
+		return "Validate configuration at startup and inject the required setting."
+	case "ARCH_TS_EFFECTS_EMPTY":
+		return "Check the group and paths. No JavaScript or TypeScript file was analyzed for this rule."
 	case "ARCH_REACHABLE_FORBIDDEN":
 		return "Break the prohibited import path. Inspect re-exports and move implementation behind an approved port."
 	case "ARCH_FILE_CYCLE":
@@ -86,7 +94,7 @@ func correction(code string) string {
 		return "Move SQL to a persistence adapter behind a port; preserve parameters, transaction and tenant scope."
 	case "ARCH_AMBIGUOUS_GROUP", "ARCH_AMBIGUOUS_TARGET":
 		return "Resolve the ambiguous source or import classification; request policy-owner review if the intended boundary is unclear."
-	case "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN":
+	case "ARCH_TS_CQRS_WRITE","ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN":
 		return "Keep this query/read adapter read-only; move the mutation to a command-side adapter behind an allowed port and retain transaction and tenant rules."
 	case "ARCH_CONTEXT_EDGE_FORBIDDEN":
 		return "Do not couple these bounded contexts directly; use an approved integration contract or request review of the context map."
