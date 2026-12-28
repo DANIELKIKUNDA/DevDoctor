@@ -14,6 +14,10 @@ import (
 )
 
 func (r *Runner) runWorkflow(opts globalOptions, args []string) int {
+	if opts.Help && opts.Lang == "en" {
+		fmt.Fprintln(r.deps.Stdout, "DevDoctor | Quality checks\nworkflow quick APPROVAL_JSON SHA256\nworkflow quick-gate GATE_MANIFEST SHA256\nworkflow start|step APPROVAL_JSON SHA256 SESSION_JSON\nworkflow start-gate|step-gate GATE_MANIFEST SHA256 SESSION_JSON\nDevelopment checks only. Release certification is separate. External sessions allow up to two repair requests.")
+		return ExitOK
+	}
 	if opts.Help {
 		fmt.Fprintln(r.deps.Stdout, "DevDoctor | Cycle qualité\nworkflow quick APPROBATION_JSON SHA256\nworkflow quick-gate MANIFESTE_GATE SHA256\nworkflow start|step APPROBATION_JSON SHA256 SESSION_JSON\nworkflow start-gate|step-gate MANIFESTE_GATE SHA256 SESSION_JSON\nContrôles de développement : jamais une certification de livraison. Sessions externes, deux demandes de correction maximum.")
 		return ExitOK
@@ -189,21 +193,31 @@ func (r *Runner) printWorkflow(opts globalOptions, sub, status string, code int,
 		return code
 	}
 	w := r.deps.Stdout
-	if opts.Lang=="en"{
-		fmt.Fprintf(w,"DevDoctor | Change review (%s) · %s\n",sub,status)
-		switch q:=report.(type){
+	if opts.Lang == "en" {
+		fmt.Fprintf(w, "DevDoctor | Change review (%s) · %s\n", sub, status)
+		switch q := report.(type) {
 		case workflowquick.Report:
-			if q.Reason!="" {fmt.Fprintf(w,"Reason: %q\n",q.Reason)}
-			fmt.Fprintln(w,"Next action:",q.NextAction)
-			if q.Architecture!=nil{englishReview(w,*q.Architecture)}
+			if q.Reason != "" {
+				fmt.Fprintf(w, "Reason: %q\n", q.Reason)
+			}
+			fmt.Fprintln(w, "Next action:", q.NextAction)
+			if q.Architecture != nil {
+				englishReview(w, *q.Architecture)
+			}
 		case gate.QuickReport:
-			fmt.Fprintf(w,"%d changed files, %d checks selected, %d skipped, %d ms.\n",q.ChangedCount,q.SelectedCount,q.SkippedCount,q.DurationMS)
-			for _,s:=range q.Stages{fmt.Fprintf(w,"  %s | %s (%q)\n",s.Status,s.ID,s.Detail)}
-			if q.Architecture!=nil{englishReview(w,*q.Architecture)}
-			fmt.Fprintln(w,"Approved commands run on a disposable copy without system-level isolation.")
+			fmt.Fprintf(w, "%d changed files, %d checks selected, %d skipped, %d ms.\n", q.ChangedCount, q.SelectedCount, q.SkippedCount, q.DurationMS)
+			for _, s := range q.Stages {
+				fmt.Fprintf(w, "  %s | %s (%q)\n", s.Status, s.ID, s.Detail)
+			}
+			if q.Architecture != nil {
+				englishReview(w, *q.Architecture)
+			}
+			fmt.Fprintln(w, "Approved commands run on a disposable copy without system-level isolation.")
 		}
-		if d!=nil{fmt.Fprintf(w,"Action: %s · %d checks, %d/%d correction requests.\n",d.Action,d.Checks,d.Corrections,d.MaxCorrections)}
-		fmt.Fprintln(w,"Development check only. Run the full independent gate before release.")
+		if d != nil {
+			fmt.Fprintf(w, "Action: %s · %d checks, %d/%d correction requests.\n", d.Action, d.Checks, d.Corrections, d.MaxCorrections)
+		}
+		fmt.Fprintln(w, "Development check only. Run the full independent gate before release.")
 		return code
 	}
 	fmt.Fprintf(w, "DevDoctor | Contrôle des modifications (%s)\n", sub)

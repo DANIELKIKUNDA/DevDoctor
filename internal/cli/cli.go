@@ -43,7 +43,7 @@ type Dependencies struct {
 }
 
 type globalOptions struct {
-	Lang string
+	Lang            string
 	Project         string
 	ProjectExplicit bool
 	Profile         string
@@ -79,6 +79,9 @@ func (r *Runner) Run(args []string) int {
 
 	if opts.Timings && commandArgs[0] != "architecture" {
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli", "--timings is available for architecture delta, repair or review"))
+	}
+	if opts.Lang == "fr" && opts.Help && frenchHelp(r.deps.Stdout, commandArgs[0]) {
+		return ExitOK
 	}
 	switch commandArgs[0] {
 	case "help":
@@ -255,7 +258,7 @@ func (r *Runner) runVersion(opts globalOptions) int {
 		}
 		return writeJSON(r.deps.Stdout, payload)
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("DevDoctor %s (révision %s, compilation %s)\n","DevDoctor %s (commit %s, built %s)\n"), info.Version, info.Commit, info.Date)
+	fmt.Fprintf(r.deps.Stdout, opts.say("DevDoctor %s (révision %s, compilation %s)\n", "DevDoctor %s (commit %s, built %s)\n"), info.Version, info.Commit, info.Date)
 	return ExitOK
 }
 
@@ -326,12 +329,12 @@ func (r *Runner) runConfig(opts globalOptions, args []string) int {
 	if profile == "" {
 		profile = "(none)"
 	}
-	fmt.Fprintln(r.deps.Stdout, opts.say("Configuration DevDoctor valide","DevDoctor configuration: VALID"))
-	fmt.Fprintf(r.deps.Stdout, opts.say("Projet · %s (%s)\n","Project: %s (%s)\n"), resolved.Config.Project.Name, resolved.Config.Project.ID)
-	fmt.Fprintf(r.deps.Stdout, opts.say("Schéma · %d\n","Schema: %d\n"), resolved.Config.Version)
-	fmt.Fprintf(r.deps.Stdout, opts.say("Profil · %s\n","Profile: %s\n"), profile)
-	fmt.Fprintf(r.deps.Stdout, opts.say("Contrôles déclarés · %d\n","Checks declared: %d\n"), len(resolved.Config.Checks))
-	fmt.Fprintf(r.deps.Stdout, opts.say("Dossier de suivi · %s\n","State directory: %s\n"), resolved.StateDir)
+	fmt.Fprintln(r.deps.Stdout, opts.say("Configuration DevDoctor valide", "DevDoctor configuration: VALID"))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Projet · %s (%s)\n", "Project: %s (%s)\n"), resolved.Config.Project.Name, resolved.Config.Project.ID)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Schéma · %d\n", "Schema: %d\n"), resolved.Config.Version)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Profil · %s\n", "Profile: %s\n"), profile)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Contrôles déclarés · %d\n", "Checks declared: %d\n"), len(resolved.Config.Checks))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Dossier de suivi · %s\n", "State directory: %s\n"), resolved.StateDir)
 	return ExitOK
 }
 
@@ -368,7 +371,7 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 		if opts.Format == "agent-json" {
 			_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "run", "run_id": runID, "status": "blocked", "reason": "preflight_failed", "preflight": preflightSnapshot})
 		} else {
-			fmt.Fprintf(r.deps.Stdout, opts.say("Exécution DevDoctor %s BLOQUÉE par les prérequis\n","DevDoctor run %s BLOCKED by preflight\n"), runID)
+			fmt.Fprintf(r.deps.Stdout, opts.say("Exécution DevDoctor %s BLOQUÉE par les prérequis\n", "DevDoctor run %s BLOCKED by preflight\n"), runID)
 			for _, c := range preflightSnapshot.Checks {
 				if c.Status == preflight.StatusFail {
 					fmt.Fprintf(r.deps.Stdout, "  %s: %s\n", c.ID, c.Message)
@@ -429,7 +432,7 @@ func (r *Runner) runChecks(opts globalOptions, resumeID string) int {
 	issues = redactDiagnostics(redactor, issues)
 	if opts.Verbose {
 		for _, pe := range parseErrs {
-			fmt.Fprintf(r.deps.Stderr, opts.say("Avertissement d’analyse · %v\n","Diagnostic parser warning: %v\n"), pe)
+			fmt.Fprintf(r.deps.Stderr, opts.say("Avertissement d’analyse · %v\n", "Diagnostic parser warning: %v\n"), pe)
 		}
 	}
 
@@ -490,12 +493,12 @@ func (r *Runner) renderRun(opts globalOptions, state scheduler.RunState, issues 
 		_ = json.NewEncoder(r.deps.Stdout).Encode(agentReport)
 		return exit
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("Exécution DevDoctor %s\n","DevDoctor run %s\n"), state.RunID)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Exécution DevDoctor %s\n", "DevDoctor run %s\n"), state.RunID)
 	for _, id := range ids {
 		res := state.Checks[id]
-		fmt.Fprintf(r.deps.Stdout, opts.say("%-24s %-22s essais=%d\n","%-24s %-22s attempts=%d\n"), id, res.Status, res.Attempts)
+		fmt.Fprintf(r.deps.Stdout, opts.say("%-24s %-22s essais=%d\n", "%-24s %-22s attempts=%d\n"), id, res.Status, res.Attempts)
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("Bilan · réussis=%d échecs=%d délais dépassés=%d erreurs=%d bloqués=%d ignorés=%d anomalies=%d preuves=%d\n","Summary: pass=%d fail=%d timeout=%d error=%d blocked=%d skipped=%d issues=%d evidence=%d\n"), counts[domain.CheckPass], counts[domain.CheckFail], counts[domain.CheckTimeout], counts[domain.CheckError], counts[domain.CheckBlocked], counts[domain.CheckSkipped], len(issues), len(records))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Bilan · réussis=%d échecs=%d délais dépassés=%d erreurs=%d bloqués=%d ignorés=%d anomalies=%d preuves=%d\n", "Summary: pass=%d fail=%d timeout=%d error=%d blocked=%d skipped=%d issues=%d evidence=%d\n"), counts[domain.CheckPass], counts[domain.CheckFail], counts[domain.CheckTimeout], counts[domain.CheckError], counts[domain.CheckBlocked], counts[domain.CheckSkipped], len(issues), len(records))
 	for _, d := range issues {
 		fmt.Fprintf(r.deps.Stdout, "  %s %s %s:%d %s\n", d.IssueID, d.Code, d.File, d.Line, d.Message)
 	}
@@ -558,7 +561,7 @@ func (r *Runner) runCertify(opts globalOptions) int {
 		if opts.Format == "agent-json" {
 			_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "certify", "status": "blocked", "preflight": snapshot})
 		} else {
-			fmt.Fprintln(r.deps.Stdout, opts.say("Certification BLOQUÉE · prérequis non réunis","Certification BLOCKED: preflight is not ready"))
+			fmt.Fprintln(r.deps.Stdout, opts.say("Certification BLOQUÉE · prérequis non réunis", "Certification BLOCKED: preflight is not ready"))
 		}
 		return ExitBlocked
 	}
@@ -590,9 +593,9 @@ func (r *Runner) runCertify(opts globalOptions) int {
 		}
 		return ExitNotCertified
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("Certification %s: %s\nEmpreinte · %s\n","Certification %s: %s\nFingerprint: %s\n"), result.CertificationID, result.Verdict, result.Fingerprint)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Certification %s: %s\nEmpreinte · %s\n", "Certification %s: %s\nFingerprint: %s\n"), result.CertificationID, result.Verdict, result.Fingerprint)
 	for _, c := range result.Claims {
-		fmt.Fprintf(r.deps.Stdout, opts.say("%-24s %-22s bloquant=%t %s\n","%-24s %-22s blocking=%t %s\n"), c.ClaimID, c.Status, c.Blocking, strings.Join(c.Reasons, "; "))
+		fmt.Fprintf(r.deps.Stdout, opts.say("%-24s %-22s bloquant=%t %s\n", "%-24s %-22s blocking=%t %s\n"), c.ClaimID, c.Status, c.Blocking, strings.Join(c.Reasons, "; "))
 	}
 	if result.Verdict == "CERTIFIED" {
 		return ExitOK
@@ -613,11 +616,11 @@ func (r *Runner) runInspectRepository(opts globalOptions) int {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "inspect", "status": "pass", "repository": report})
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("Dépôt · fichiers=%d tests=%d configurations=%d\n","Repository: files=%d tests=%d configs=%d\n"), report.FileCount, report.TestFileCount, report.ConfigFileCount)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Dépôt · fichiers=%d tests=%d configurations=%d\n", "Repository: files=%d tests=%d configs=%d\n"), report.FileCount, report.TestFileCount, report.ConfigFileCount)
 	for _, t := range report.Technologies {
-		fmt.Fprintf(r.deps.Stdout, opts.say("Technologie · %-20s preuves=%v\n","Technology: %-20s evidence=%v\n"), t.Name, t.Evidence)
+		fmt.Fprintf(r.deps.Stdout, opts.say("Technologie · %-20s preuves=%v\n", "Technology: %-20s evidence=%v\n"), t.Name, t.Evidence)
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("Modules: %d fichiers Docker · %d procédures CI · %d\n","Modules: %d Docker files: %d CI workflows: %d\n"), len(report.Modules), len(report.DockerFiles), len(report.CIWorkflows))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Modules: %d fichiers Docker · %d procédures CI · %d\n", "Modules: %d Docker files: %d CI workflows: %d\n"), len(report.Modules), len(report.DockerFiles), len(report.CIWorkflows))
 	return ExitOK
 }
 
@@ -639,10 +642,10 @@ func (r *Runner) runInspectDatabase(opts globalOptions) int {
 		return ExitOK
 	}
 	if !report.Enabled {
-		fmt.Fprintln(r.deps.Stdout, opts.say("Base de données non configurée","Database Doctor: NOT CONFIGURED"))
+		fmt.Fprintln(r.deps.Stdout, opts.say("Base de données non configurée", "Database Doctor: NOT CONFIGURED"))
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("Base de données · lecture seule=%t schémas=%d colonnes=%d contraintes=%d index=%d migrations en attente=%d hors séquence=%d\n","Database Doctor: read_only=%t schemas=%d columns=%d constraints=%d indexes=%d pending_migrations=%d out_of_order=%d\n"), report.ReadOnly, len(report.Schemas), len(report.Columns), len(report.Constraints), len(report.Indexes), len(report.Migrations.Pending), len(report.Migrations.OutOfOrder))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Base de données · lecture seule=%t schémas=%d colonnes=%d contraintes=%d index=%d migrations en attente=%d hors séquence=%d\n", "Database Doctor: read_only=%t schemas=%d columns=%d constraints=%d indexes=%d pending_migrations=%d out_of_order=%d\n"), report.ReadOnly, len(report.Schemas), len(report.Columns), len(report.Constraints), len(report.Indexes), len(report.Migrations.Pending), len(report.Migrations.OutOfOrder))
 	return ExitOK
 }
 
@@ -687,19 +690,19 @@ func (r *Runner) runChangeCheck(opts globalOptions) int {
 		}
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("Modifications · référence=%s révision=%s branche=%s modifications locales=%t fichiers=%d\n","Change Doctor base=%s head=%s branch=%s dirty=%t changed=%d\n"), changeReport.Baseline, changeReport.Head, changeReport.Branch, changeReport.Dirty, changeReport.ChangedCount)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Modifications · référence=%s révision=%s branche=%s modifications locales=%t fichiers=%d\n", "Change Doctor base=%s head=%s branch=%s dirty=%t changed=%d\n"), changeReport.Baseline, changeReport.Head, changeReport.Branch, changeReport.Dirty, changeReport.ChangedCount)
 	for _, f := range changeReport.Changes {
-		fmt.Fprintf(r.deps.Stdout, opts.say("%-4s %-60s sensible=%v dans le périmètre=%t\n","%-4s %-60s sensitive=%v in_scope=%t\n"), f.Status, f.Path, f.Sensitive, f.InScope)
+		fmt.Fprintf(r.deps.Stdout, opts.say("%-4s %-60s sensible=%v dans le périmètre=%t\n", "%-4s %-60s sensitive=%v in_scope=%t\n"), f.Status, f.Path, f.Sensitive, f.InScope)
 	}
 	for _, f := range changeReport.Findings {
 		fmt.Fprintf(r.deps.Stdout, "[%s] %s %s %s\n", f.Severity, f.Code, f.Path, f.Message)
 	}
 	if strings.TrimSpace(resolved.PolicyPaths.Architecture) != "" {
-		fmt.Fprintf(r.deps.Stdout, opts.say("Architecture · analysés=%d violations=%d dérogations=%d\n","Architecture: checked=%d violations=%d waived=%d\n"), archReport.CheckedFiles, archReport.Violations, archReport.Waived)
+		fmt.Fprintf(r.deps.Stdout, opts.say("Architecture · analysés=%d violations=%d dérogations=%d\n", "Architecture: checked=%d violations=%d waived=%d\n"), archReport.CheckedFiles, archReport.Violations, archReport.Waived)
 		for _, f := range archReport.Findings {
-			if opts.Lang=="fr"{
-				title,advice:=architecture.FrenchFinding(f.Code)
-				fmt.Fprintf(r.deps.Stdout,"[%s] %s %q:%d %s %s\n",f.Severity,f.Code,f.File,f.Line,title,advice)
+			if opts.Lang == "fr" {
+				title, advice := architecture.FrenchFinding(f.Code)
+				fmt.Fprintf(r.deps.Stdout, "[%s] %s %q:%d %s %s\n", f.Severity, f.Code, f.File, f.Line, title, advice)
 				continue
 			}
 			location := f.File
@@ -732,9 +735,9 @@ func (r *Runner) runPreflight(opts globalOptions) int {
 		}
 		return ExitBlocked
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("Prérequis %s/%s prêt=%t empreinte=%s\n","Preflight %s/%s ready=%t fingerprint=%s\n"), snapshot.OS, snapshot.Arch, snapshot.Ready, snapshot.Fingerprint)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Prérequis %s/%s prêt=%t empreinte=%s\n", "Preflight %s/%s ready=%t fingerprint=%s\n"), snapshot.OS, snapshot.Arch, snapshot.Ready, snapshot.Fingerprint)
 	for _, c := range snapshot.Checks {
-		fmt.Fprintf(r.deps.Stdout, opts.say("%-28s %-5s observé=%s attendu=%s %s\n","%-28s %-5s observed=%s expected=%s %s\n"), c.ID, c.Status, c.Observed, c.Expected, c.Message)
+		fmt.Fprintf(r.deps.Stdout, opts.say("%-28s %-5s observé=%s attendu=%s %s\n", "%-28s %-5s observed=%s expected=%s %s\n"), c.ID, c.Status, c.Observed, c.Expected, c.Message)
 	}
 	if snapshot.Ready {
 		return ExitOK
@@ -755,7 +758,7 @@ func (r *Runner) runDiagnose(opts globalOptions, issueID string) int {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 1, "command": "diagnose", "run_id": runID, "diagnostic": d})
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, opts.say("%s [%s] %s\nFournisseur · %s\nContrôle · %s\nEmplacement · %s:%d:%d\nMessage: %s\nQualité · %s\nPreuve brute · %s\n","%s [%s] %s\nProvider: %s\nCheck: %s\nLocation: %s:%d:%d\nMessage: %s\nQuality: %s\nRaw artifact: %s\n"), d.IssueID, d.Severity, d.Code, d.Provider, d.CheckID, d.File, d.Line, d.Column, d.Message, d.DiagnosticQuality, d.RawArtifact)
+	fmt.Fprintf(r.deps.Stdout, opts.say("%s [%s] %s\nFournisseur · %s\nContrôle · %s\nEmplacement · %s:%d:%d\nMessage: %s\nQualité · %s\nPreuve brute · %s\n", "%s [%s] %s\nProvider: %s\nCheck: %s\nLocation: %s:%d:%d\nMessage: %s\nQuality: %s\nRaw artifact: %s\n"), d.IssueID, d.Severity, d.Code, d.Provider, d.CheckID, d.File, d.Line, d.Column, d.Message, d.DiagnosticQuality, d.RawArtifact)
 	return ExitOK
 }
 
@@ -942,9 +945,11 @@ func (r *Runner) fail(opts globalOptions, err error) int {
 		printFrenchReviewError(r.deps.Stderr, err)
 		return code
 	}
-	if opts.Lang=="fr"{
-		fmt.Fprintf(r.deps.Stderr,"Erreur [%s] : contrôle non établi. Vérifier les paramètres avec --help.\n",apperr.CodeOf(err))
-		if code==ExitUsage{fmt.Fprintln(r.deps.Stderr,"Détail technique :",safeErrorMessage(err))}
+	if opts.Lang == "fr" {
+		fmt.Fprintf(r.deps.Stderr, "Erreur [%s] : contrôle non établi. Vérifier les paramètres avec --help.\n", apperr.CodeOf(err))
+		if code == ExitUsage {
+			fmt.Fprintln(r.deps.Stderr, "Détail technique :", safeErrorMessage(err))
+		}
 		return code
 	}
 	fmt.Fprintf(r.deps.Stderr, "Error [%s]: %s\n", apperr.CodeOf(err), safeErrorMessage(err))
@@ -973,7 +978,7 @@ func writeJSON(w io.Writer, value any) int {
 }
 
 func parseGlobalOptions(args []string) (globalOptions, []string, error) {
-	opts := globalOptions{Project: ".", Format: "human", Lang:strings.ToLower(strings.TrimSpace(os.Getenv("DEVDOCTOR_LANG")))}
+	opts := globalOptions{Project: ".", Format: "human", Lang: strings.ToLower(strings.TrimSpace(os.Getenv("DEVDOCTOR_LANG")))}
 	remaining := make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -981,15 +986,19 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 			remaining = append(remaining, args[i+1:]...)
 			break
 		}
-		if arg=="--lang" || strings.HasPrefix(arg,"--lang=") {
-			value:=strings.TrimPrefix(arg,"--lang=")
-			if arg=="--lang"{
-				if i+1>=len(args){return opts,nil,apperr.New(apperr.CodeUsage,"cli","--lang fr|en")}
+		if arg == "--lang" || strings.HasPrefix(arg, "--lang=") {
+			value := strings.TrimPrefix(arg, "--lang=")
+			if arg == "--lang" {
+				if i+1 >= len(args) {
+					return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--lang fr|en")
+				}
 				i++
-				value=args[i]
+				value = args[i]
 			}
-			opts.Lang=strings.ToLower(strings.TrimSpace(value))
-			if opts.Lang!="fr" && opts.Lang!="en"{return opts,nil,apperr.New(apperr.CodeUsage,"cli","--lang fr|en")}
+			opts.Lang = strings.ToLower(strings.TrimSpace(value))
+			if opts.Lang != "fr" && opts.Lang != "en" {
+				return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--lang fr|en")
+			}
 			continue
 		}
 		if arg == "--timings" {
@@ -1086,7 +1095,9 @@ func parseGlobalOptions(args []string) (globalOptions, []string, error) {
 		remaining = append(remaining, arg)
 	}
 
-	if opts.Lang!=""&&opts.Lang!="fr"&&opts.Lang!="en"{return opts,nil,apperr.New(apperr.CodeUsage,"cli","DEVDOCTOR_LANG: fr|en")}
+	if opts.Lang != "" && opts.Lang != "fr" && opts.Lang != "en" {
+		return opts, nil, apperr.New(apperr.CodeUsage, "cli", "DEVDOCTOR_LANG: fr|en")
+	}
 	opts.Project = strings.TrimSpace(opts.Project)
 	if opts.Project == "" {
 		return opts, nil, apperr.New(apperr.CodeUsage, "cli", "--project cannot be empty")

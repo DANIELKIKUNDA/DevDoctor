@@ -25,19 +25,7 @@ jobs:
       - name: Check Go formatting
         if: runner.os == 'Linux'
         shell: bash
-        run: |
-          mkdir -p formatted
-          for file in $(gofmt -l internal/architecture internal/config internal/cli); do
-            mkdir -p "formatted/$(dirname "$file")"
-            gofmt "$file" > "formatted/$file"
-          done
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: formatted
-          path: formatted/
-          if-no-files-found: ignore
-          retention-days: 2
+        run: test -z "$(gofmt -l internal/architecture internal/config internal/cli)"
       - shell: bash
         run: |
           set -euo pipefail

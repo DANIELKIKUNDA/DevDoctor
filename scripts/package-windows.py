@@ -10,6 +10,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 # Explicit allowlist: do not accidentally bundle private project files.
 GUIDES = (
+    "INTERNATIONAL.md",
     "DEMARRAGE_WINDOWS.md", "DEMARRAGE_LINUX.md", "DEMO_5_MIN.md", "V1_ACCEPTANCE.md", "RC2_ACCEPTANCE.md", "RC3_ACCEPTANCE.md", "RC4_ACCEPTANCE.md",
     "STUDIO.md", "EXTENSION_VSCODE.md", "REGLES_ARCHITECTURE.md",
     "ROUTE_AUDIT.md", "TENANT_AUDIT.md", "BUSINESS_AUDIT.md", "BEHAVIOR_AUDIT.md", "AUDITS_RC5.md", "RC5_PILOT.md",
@@ -17,7 +18,7 @@ GUIDES = (
     "INTEGRATION_GITHUB.md", "PREMIUM_AUTOMATION.md", "PERSISTENCE.md",
     "CONFIGURATION_V1.md", "EXIT_CODES.md", "SECURITY.md",
 )
-EXAMPLES = ("extensions/vscode/README.md", "examples/github-actions/devdoctor-gate.yml",
+EXAMPLES = ("scripts/international-smoke.cjs", "extensions/vscode/README.md", "examples/github-actions/devdoctor-gate.yml",
             "examples/github-actions/run-approved-gate.py", "scripts/validate-rc5.py", "scripts/validate-rc6.py", "scripts/validate-rc7.py")
 
 
