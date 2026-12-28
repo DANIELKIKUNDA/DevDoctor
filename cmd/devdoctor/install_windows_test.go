@@ -51,7 +51,7 @@ func TestWindowsPortableInstallation(t *testing.T) {
 	}
 	install := func(wantSuccess bool, expectedMessage string) {
 		t.Helper()
-		cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-File", ps, "-InstallDir", targetDir)
+		cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ps, "-InstallDir", targetDir)
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != wantSuccess || !strings.Contains(string(out), expectedMessage) {
 			t.Fatalf("install success=%v wanted=%v message=%q: %v\n%s", err == nil, wantSuccess, expectedMessage, err, out)

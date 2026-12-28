@@ -20,6 +20,8 @@ import (
 type scanTree struct {
 	root      string
 	projected *virtualBaseline
+	// Import targets already looked up during this scan; nil disables the memo.
+	targets map[string]string
 }
 
 func (s scanTree) walk(fn fs.WalkDirFunc) error {

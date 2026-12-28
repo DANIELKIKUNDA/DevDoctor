@@ -20,8 +20,9 @@ for (const [name, encoded] of Object.entries(sources)) {
   // Bind only this source in memory, with no libraries, module resolution,
   // project configuration, filesystem lookups or type-check diagnostics.
   // An actual local declaration (including a parameter/import) shadows a global.
+  // Built only when a name of interest really appears: most files never need it.
   let checker;
-  if (httpFiles.has(name) || dynamic_imports) {
+  const buildChecker = () => {
     const opts = {noLib: true, noResolve: true, types: [], allowJs: true, target: ts.ScriptTarget.Latest};
     const host = {
       getSourceFile: file => file === name ? sf : undefined,
@@ -31,10 +32,11 @@ for (const [name, encoded] of Object.entries(sources)) {
       getCanonicalFileName: file => file, useCaseSensitiveFileNames: () => true,
       getNewLine: () => "\n",
     };
-    checker = ts.createProgram([name], opts, host).getTypeChecker();
-  }
+    return ts.createProgram([name], opts, host).getTypeChecker();
+  };
   const globalIdentifier = node => {
     if (!ts.isIdentifier(node)) return false;
+    checker ||= buildChecker();
     const symbol = checker.getSymbolAtLocation(node);
     return !symbol || !(symbol.declarations || []).length;
   };
@@ -43,9 +45,10 @@ for (const [name, encoded] of Object.entries(sources)) {
       || ts.isAsExpression(n) || ts.isTypeAssertionExpression(n)) n = n.expression;
     return n;
   };
+  const WATCHED = new Set(["fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport", "navigator"]);
   const apiName = expr => {
     expr = unwrap(expr);
-    if (ts.isIdentifier(expr) && globalIdentifier(expr)) return expr.text;
+    if (ts.isIdentifier(expr) && WATCHED.has(expr.text) && globalIdentifier(expr)) return expr.text;
     if (ts.isPropertyAccessExpression(expr) || ts.isElementAccessExpression(expr)) {
       const receiver = unwrap(expr.expression);
       if (!ts.isIdentifier(receiver) || !["globalThis", "window", "self", "global"].includes(receiver.text) || !globalIdentifier(receiver)) return "";
@@ -53,6 +56,33 @@ for (const [name, encoded] of Object.entries(sources)) {
       if (expr.argumentExpression && ts.isStringLiteral(expr.argumentExpression)) return expr.argumentExpression.text;
     }
     return "";
+  };
+  // Reading the global (const f = fetch) is reported too: calling the alias
+  // later would otherwise be invisible. A type such as typeof fetch is not a call.
+  const NETWORK_NEW = new Set(["XMLHttpRequest", "WebSocket", "EventSource", "WebTransport"]);
+  const isBeacon = expr => {
+    expr = unwrap(expr);
+    if (!ts.isPropertyAccessExpression(expr) || expr.name.text !== "sendBeacon") return false;
+    return apiName(expr.expression) === "navigator";
+  };
+  const callee = node => {
+    let n = node;
+    while (n.parent && unwrap(n.parent) !== n.parent && unwrap(n.parent) === unwrap(n)) n = n.parent;
+    return n.parent && ts.isCallExpression(n.parent) && n.parent.expression === n;
+  };
+  const fetchReference = node => {
+    if (apiName(node) !== "fetch" || callee(node)) return false;
+    if (ts.isIdentifier(node)) {
+      const p = node.parent;
+      if (ts.isPropertyAccessExpression(p) && p.name === node) return false;
+      if (ts.isPropertyAssignment(p) && p.name === node) return false;
+      if (ts.isQualifiedName(p) || ts.isTypeQueryNode(p) || ts.isTypeReferenceNode(p)) return false;
+      if ((ts.isMethodDeclaration(p) || ts.isPropertySignature(p) || ts.isMethodSignature(p)
+        || ts.isPropertyDeclaration(p) || ts.isEnumMember(p) || ts.isJsxAttribute(p)
+        || ts.isImportSpecifier(p) || ts.isExportSpecifier(p) || ts.isBindingElement(p)) && p.initializer !== node) return false;
+      return true;
+    }
+    return ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node);
   };
   const add = (node) => {
     if (node && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))) {
@@ -78,13 +108,19 @@ for (const [name, encoded] of Object.entries(sources)) {
           fingerprint: crypto.createHash("sha256").update(node.getText(sf)).digest("hex")});
       }
     }
-    if (httpFiles.has(name) && checker && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
+    if (httpFiles.has(name) && (ts.isCallExpression(node) || ts.isNewExpression(node))) {
       const api = apiName(node.expression);
       if ((ts.isCallExpression(node) && api === "fetch") ||
-          (ts.isNewExpression(node) && api === "XMLHttpRequest")) {
-        http.push({api, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+          (ts.isNewExpression(node) && NETWORK_NEW.has(api)) ||
+          (ts.isCallExpression(node) && isBeacon(node.expression))) {
+        http.push({api: api || "sendBeacon", line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
           fingerprint: crypto.createHash("sha256").update(node.getText(sf)).digest("hex")});
       }
+    }
+    if (httpFiles.has(name) && (ts.isIdentifier(node) || ts.isPropertyAccessExpression(node)
+        || ts.isElementAccessExpression(node)) && fetchReference(node)) {
+      http.push({api: "fetch", line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+        fingerprint: crypto.createHash("sha256").update("reference:" + node.getText(sf)).digest("hex")});
     }
     ts.forEachChild(node, visit);
   };
