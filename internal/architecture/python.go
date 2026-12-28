@@ -9,7 +9,9 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,7 +29,15 @@ type pythonSQL struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+// An attribute path such as pkg.other.value after import pkg.contract. Only a
+// path that resolves to a project module is a dependency.
+type pythonAttribute struct {
+	Candidates []string `json:"candidates"`
+	Line       int      `json:"line"`
+}
+
 type pythonResult struct {
+	AttributeImports    []pythonAttribute    `json:"attribute_imports"`
 	Imports             []pythonImport       `json:"imports"`
 	DynamicImports      []pythonImport       `json:"dynamic_imports"`
 	UnverifiableImports []unverifiableImport `json:"unverifiable_imports"`
@@ -123,27 +133,29 @@ func scanPython(ctx context.Context, tree scanTree, paths []string, readOnly map
 			marked = append(marked, rel)
 		}
 	}
-	payload, err := json.Marshal(struct {
-		Sources        map[string][]byte `json:"sources"`
-		ReadOnly       []string          `json:"read_only"`
-		DynamicImports bool              `json:"dynamic_imports"`
-	}{sources, marked, dynamic})
-	if err != nil {
-		return nil, err
-	}
 	deadline, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	countTiming(ctx, "python_ast_attempts")
-	cmd := exec.CommandContext(deadline, interpreter, "-I", "-S", "-c", pythonAST)
-	cmd.Stdin = bytes.NewReader(payload)
-	cmd.Dir = filepath.Dir(interpreter)
-	output, err := cmd.Output()
-	if err != nil {
-		return nil, diagnostic("ARCH_PYTHON_EXEC_FAILED", "The Python AST provider failed or timed out; verify a trusted Python 3 installation.", "", fmt.Errorf("Python AST analysis failed: %w", err))
+	batches := pythonBatches(sources)
+	outcomes := make([]map[string]pythonResult, len(batches))
+	failures := make([]error, len(batches))
+	var wait sync.WaitGroup
+	for i, batch := range batches {
+		countTiming(ctx, "python_ast_attempts")
+		wait.Add(1)
+		go func() {
+			defer wait.Done()
+			outcomes[i], failures[i] = parsePython(deadline, interpreter, batch, marked, dynamic)
+		}()
 	}
-	var parsed map[string]pythonResult
-	if err = json.Unmarshal(output, &parsed); err != nil {
-		return nil, diagnostic("ARCH_PYTHON_RESPONSE_INVALID", "The Python AST provider returned an invalid response.", "", fmt.Errorf("invalid Python analysis response: %w", err))
+	wait.Wait()
+	parsed := map[string]pythonResult{}
+	for i := range batches {
+		if failures[i] != nil {
+			return nil, failures[i]
+		}
+		for rel, item := range outcomes[i] {
+			parsed[rel] = item
+		}
 	}
 	for _, rel := range paths {
 		if _, pending := sources[rel]; !pending {
@@ -165,6 +177,61 @@ func scanPython(ctx context.Context, tree scanTree, paths []string, readOnly map
 		}
 	}
 	return result, nil
+}
+
+// Large projects are divided between a few interpreters. Each source is analyzed
+// alone, so the division cannot change a result; at most four processes keep the
+// memory use reasonable on a small computer.
+func pythonBatches(sources map[string][]byte) []map[string][]byte {
+	const perProcess = 150
+	n := min(4, max(1, runtime.NumCPU()/2), 1+len(sources)/perProcess)
+	names := make([]string, 0, len(sources))
+	for name := range sources {
+		names = append(names, name)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if a, b := len(sources[names[i]]), len(sources[names[j]]); a != b {
+			return a > b
+		}
+		return names[i] < names[j]
+	})
+	batches := make([]map[string][]byte, n)
+	for i := range batches {
+		batches[i] = map[string][]byte{}
+	}
+	for i, name := range names {
+		batches[i%n][name] = sources[name]
+	}
+	return batches
+}
+
+func parsePython(ctx context.Context, interpreter string, sources map[string][]byte, marked []string, dynamic bool) (map[string]pythonResult, error) {
+	readOnly := make([]string, 0)
+	for _, rel := range marked {
+		if _, ok := sources[rel]; ok {
+			readOnly = append(readOnly, rel)
+		}
+	}
+	payload, err := json.Marshal(struct {
+		Sources        map[string][]byte `json:"sources"`
+		ReadOnly       []string          `json:"read_only"`
+		DynamicImports bool              `json:"dynamic_imports"`
+	}{sources, readOnly, dynamic})
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, interpreter, "-I", "-S", "-c", pythonAST)
+	cmd.Stdin = bytes.NewReader(payload)
+	cmd.Dir = filepath.Dir(interpreter)
+	output, err := cmd.Output()
+	if err != nil {
+		return nil, diagnostic("ARCH_PYTHON_EXEC_FAILED", "The Python AST provider failed or timed out; verify a trusted Python 3 installation.", "", fmt.Errorf("Python AST analysis failed: %w", err))
+	}
+	var parsed map[string]pythonResult
+	if err = json.Unmarshal(output, &parsed); err != nil {
+		return nil, diagnostic("ARCH_PYTHON_RESPONSE_INVALID", "The Python AST provider returned an invalid response.", "", fmt.Errorf("invalid Python analysis response: %w", err))
+	}
+	return parsed, nil
 }
 
 // A Windows python3 alias may exist even when the usable installation is
@@ -247,7 +314,24 @@ func pythonDependencies(tree scanTree, rel string, roots []string, result python
 			out = append(out, sourceDependency{Import: spec, Line: imp.Line})
 		}
 	}
+	for _, attribute := range result.AttributeImports {
+		if target, name := pythonAttributeTarget(tree, roots, attribute.Candidates); target != "" {
+			out = append(out, sourceDependency{Import: name, TargetRel: target, Line: attribute.Line})
+		}
+	}
 	return out
+}
+
+func pythonAttributeTarget(tree scanTree, roots, candidates []string) (string, string) {
+	for _, name := range candidates {
+		for _, prefix := range roots {
+			path := filepath.Join(filepath.FromSlash(prefix), filepath.FromSlash(strings.ReplaceAll(name, ".", "/")))
+			if target := pythonTarget(tree, path); target != "" {
+				return target, name
+			}
+		}
+	}
+	return "", ""
 }
 
 func pythonTarget(tree scanTree, relative string) string {
@@ -255,6 +339,18 @@ func pythonTarget(tree scanTree, relative string) string {
 	if filepath.IsAbs(relative) || relative == ".." || strings.HasPrefix(filepath.ToSlash(relative), "../") {
 		return ""
 	}
+	if tree.targets != nil {
+		if known, ok := tree.targets[relative]; ok {
+			return known
+		}
+		found := pythonTargetOnDisk(tree, relative)
+		tree.targets[relative] = found
+		return found
+	}
+	return pythonTargetOnDisk(tree, relative)
+}
+
+func pythonTargetOnDisk(tree scanTree, relative string) string {
 	for _, candidate := range []string{relative + ".py", filepath.Join(relative, "__init__.py")} {
 		if st, e := tree.stat(candidate, false); e == nil && st.Mode().IsRegular() {
 			return filepath.ToSlash(candidate)

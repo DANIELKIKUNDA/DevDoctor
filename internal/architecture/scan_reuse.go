@@ -83,6 +83,12 @@ func (s *scanReuse) rememberPython(key astReuseKey, value pythonResult) {
 			weight += 64 + len(x.Module) + len(x.Name)
 		}
 	}
+	for _, x := range value.AttributeImports {
+		weight += 48
+		for _, name := range x.Candidates {
+			weight += 16 + len(name)
+		}
+	}
 	for _, list := range [][]pythonSQL{value.SQL, value.Writes, value.ORMWrites} {
 		for _, x := range list {
 			weight += 48 + len(x.Fingerprint)

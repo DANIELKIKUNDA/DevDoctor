@@ -53,13 +53,20 @@ elif action in ("read", "delete-read"):
 
 func TestSQLiteRealProcessPersistence(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgresql://do-not-propagate.invalid")
-	python, e := exec.LookPath("python3")
-	if e != nil {
-		python, e = exec.LookPath("python")
+	// On Windows, python3 is often only a Microsoft Store alias, which the
+	// verifier rightly refuses. Take the first interpreter that really runs.
+	python := ""
+	for _, name := range []string{"python3", "python"} {
+		path, e := exec.LookPath(name)
+		if e == nil && exec.Command(path, "-I", "-S", "-c", "import sqlite3").Run() == nil {
+			python = path
+			break
+		}
 	}
-	if e != nil {
+	if python == "" {
 		t.Fatal("Python 3 required")
 	}
+	var e error
 	root := t.TempDir()
 	script := filepath.Join(root, "app.py")
 	if e = os.WriteFile(script, []byte(sqliteFixture), 0600); e != nil {

@@ -67,6 +67,12 @@ waivers: {}
   prefixes using module/path boundaries, including external frameworks and
   database drivers. Static analysis cannot resolve every dynamic import,
   re-export, custom loader or dependency injection configuration.
+- An attribute path such as `pkg.other.value` after `import pkg.contract` is a
+  dependency on `pkg/other` when that project module exists. With
+  `dynamic_imports: true`, builtin `exec` and `eval` calls are unverifiable.
+- In `read_only_python_paths`, `commit()` is a write whatever the receiver. A
+  `SELECT` calling a database function that writes is NOT detected: run the
+  reads in a `READ ONLY` transaction as well.
 - `import_aliases` entries map a TypeScript/JavaScript import prefix ending in
   "/" to a project-relative directory; the longest matching prefix wins.
   This is explicit configuration, not a full TypeScript module resolver.
@@ -81,10 +87,13 @@ waivers: {}
 - `deny_typescript_http: true` on a group requires `typescript_ast: true`.
   It detects direct calls to the unshadowed global `fetch` and constructions
   of `XMLHttpRequest`, including literal properties on globalThis/window/self/global.
+  Any other use of the global `fetch` (`const f = fetch`), constructions of
+  `WebSocket`, `EventSource` or `WebTransport` and `navigator.sendBeacon` are
+  reported as well.
   The provider binds each selected source in memory with no modules, libraries,
   project configuration or program execution; local declarations and port methods
   named fetch are not treated as global calls. The fingerprint hashes call text;
-  the report never copies the URL or arguments. The check does not trace aliases,
+  the report never copies the URL or arguments. The check does not trace
   dynamic property names, externally declared globals or cross-file data flow.
   Use `deny_imports` for HTTP libraries and drivers; Python examples include
   `httpx`, `requests`, `aiohttp`, `urllib.request`, `urllib3`, `http.client`.

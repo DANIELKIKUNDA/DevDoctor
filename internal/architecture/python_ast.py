@@ -1,6 +1,7 @@
 # Embedded static analyzer. Input is base64 source bytes; never imports audited modules.
 import ast
 import base64
+import gc
 import json
 import hashlib
 import re
@@ -16,6 +17,12 @@ SQL = re.compile(
 )
 # Lex SQL-like literals before matching writes: ignore quoted data/identifiers
 # and comments rather than treating "SELECT 'DELETE FROM ...'" as a mutation.
+# "Select one from the list" is a sentence shown to a person, not a query.
+PROSE = re.compile(r"^\s*SELECT\b[^;=*(]*?\sFROM\s+(?:the|this|these|those|your|our)\s+[a-z]", re.IGNORECASE)
+
+def looks_sql(value):
+    return bool(SQL.match(value)) and not PROSE.match(value)
+
 SQL_TOKENS = re.compile(
     r"--[^\n]*|/\*[\s\S]*?\*/|\$(?P<tag>[A-Za-z_]\w*|)\$[\s\S]*?\$(?P=tag)\$"
     r"|(?:[eE])?'(?:''|\\.|[^'])*'|\"(?:\"\"|[^\"])*\"|\{x\}|[A-Za-z_][\w$]*|[^\s]",
@@ -206,6 +213,10 @@ def orm_writes(tree):
                     or (module == sessions and member in SESSION_MUTATIONS)
                     or (module == tables and member in CORE_MUTATIONS)):
                 found.append({"line": node.lineno, "fingerprint": fingerprint(node)})
+            elif (isinstance(node.func, ast.Attribute) and node.func.attr == "commit"
+                    and not node.args and not node.keywords):
+                # A read never needs commit(), whatever the receiver is called.
+                found.append({"line": node.lineno, "fingerprint": fingerprint(node)})
             self.generic_visit(node)
 
     Visitor({}).visit(tree)
@@ -241,7 +252,8 @@ class ImportScope:
             return next(iter(kinds)) if len(kinds) == 1 else "other"
         if self.parent:
             return self.parent.resolve(name)
-        return {"__import__": "builtin_import", "globals": "builtin_globals"}.get(name, "other")
+        return {"__import__": "builtin_import", "globals": "builtin_globals",
+                "exec": "builtin_exec", "eval": "builtin_exec"}.get(name, "other")
 
 
 SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda,
@@ -330,6 +342,9 @@ def import_entry(module, level, name, node):
     return {"module": module, "level": level, "name": name, "line": node.lineno}
 
 
+DYNAMIC_APIS = {"import_module", "__import__", "exec", "eval"}
+
+
 def dynamic_imports(tree):
     fixed, unknown = [], []
 
@@ -343,6 +358,10 @@ def dynamic_imports(tree):
                 api = "import_module"
             elif receiver == "builtins" and expr.attr == "__import__":
                 api = "builtin_import"
+        if api == "builtin_exec":
+            # The executed text may import anything: report it, never guess.
+            unknown.append({"line": call.lineno, "fingerprint": fingerprint(call)})
+            return
         if api not in {"import_module", "builtin_import"}:
             return
         name = fixed_string(call_arg(call, 0, "name"))
@@ -426,6 +445,52 @@ def dynamic_imports(tree):
     return fixed, unknown
 
 
+def attribute_imports(nodes):
+    # import a.b ; a.c.value also reaches module a.c once anything loaded it.
+    # Only names bound by imports alone are followed; Go keeps local modules only.
+    aliases, loaded, other = {}, set(), set()
+    for node in nodes:
+        if isinstance(node, ast.Import):
+            for name in node.names:
+                head = name.name.split(".")[0]
+                aliases.setdefault(name.asname or head, set()).add(name.name if name.asname else head)
+                loaded.add(name.name)
+        elif isinstance(node, ast.ImportFrom):
+            for name in node.names:
+                if node.module and not node.level:
+                    aliases.setdefault(name.asname or name.name, set()).add(node.module + "." + name.name)
+                    loaded.add(node.module + "." + name.name)
+                else:
+                    other.add(name.asname or name.name)
+        elif isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+            other.add(node.id)
+        elif isinstance(node, ast.arg):
+            other.add(node.arg)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            other.add(node.name)
+    found, inner = [], set()
+    if not aliases:
+        return found
+    for node in nodes:
+        if not isinstance(node, ast.Attribute) or id(node) in inner:
+            continue
+        parts, expr = [], node
+        while isinstance(expr, ast.Attribute):
+            inner.add(id(expr))
+            parts.append(expr.attr)
+            expr = expr.value
+        if not isinstance(expr, ast.Name) or expr.id in other or len(aliases.get(expr.id, ())) != 1:
+            continue
+        head = next(iter(aliases[expr.id]))
+        names = head.split(".") + parts[::-1]
+        # Longest first; the caller keeps the first that is a project module.
+        known = max([len(head.split("."))] + [i for i in range(1, len(names) + 1) if ".".join(names[:i]) in loaded])
+        chains = [".".join(names[:i]) for i in range(len(names), known, -1)]
+        if chains:
+            found.append({"candidates": chains, "line": node.lineno})
+    return found
+
+
 def analyze_source(filename, encoded, check_writes, dynamic):
     result = {"imports": [], "sql": [], "writes": [], "orm_writes": []}
     try:
@@ -444,38 +509,50 @@ def analyze_source(filename, encoded, check_writes, dynamic):
     except (SyntaxError, ValueError) as error:
         result["error"] = "invalid syntax at line " + str(getattr(error, "lineno", "?"))
         return result
+    nodes = list(ast.walk(tree))
     if dynamic:
-        result["dynamic_imports"], result["unverifiable_imports"] = dynamic_imports(tree)
+        # Compare parsed names (already normalized by Python), never source text.
+        names = {n.id if isinstance(n, ast.Name) else n.attr if isinstance(n, ast.Attribute) else n.name
+                 for n in nodes if isinstance(n, (ast.Name, ast.Attribute, ast.alias))}
+        used = names & DYNAMIC_APIS
+        result["dynamic_imports"], result["unverifiable_imports"] = dynamic_imports(tree) if used else ([], [])
+    result["attribute_imports"] = attribute_imports(nodes)
     joined_parts = set()
+    inert = set()
     docstrings = set()
     concat_parts = set()
-    for node in ast.walk(tree):
-        if check_writes and isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and literal_value(node) is not None:
+    for node in nodes:
+        if isinstance(node, ast.Expr) and isinstance(node.value, (ast.Constant, ast.JoinedStr)):
+            # A string on its own line is a comment: it is never executed.
+            inert.add(id(node.value))
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add) and literal_value(node) is not None:
             concat_parts.update(id(n) for n in ast.walk(node) if n is not node)
         if isinstance(node, ast.JoinedStr):
             joined_parts.update(id(n) for n in ast.walk(node) if n is not node)
         if isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.body:
             if isinstance(node.body[0], ast.Expr) and isinstance(node.body[0].value, ast.Constant) and isinstance(node.body[0].value.value, str):
                 docstrings.add(id(node.body[0].value))
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             for name in node.names:
                 result["imports"].append({"module": name.name, "level": 0, "name": "", "line": node.lineno})
         elif isinstance(node, ast.ImportFrom):
             for name in node.names:
                 result["imports"].append({"module": node.module or "", "level": node.level, "name": name.name, "line": node.lineno})
-        if id(node) in docstrings or id(node) in joined_parts:
+        if id(node) in docstrings or id(node) in joined_parts or id(node) in inert:
             continue
         value = ""
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             value = node.value
         elif isinstance(node, ast.JoinedStr):
             value = "".join(part.value if isinstance(part, ast.Constant) and isinstance(part.value, str) else "{x}" for part in node.values)
+        elif isinstance(node, ast.BinOp) and id(node) not in concat_parts:
+            value = literal_value(node) or ""
         if check_writes and id(node) not in concat_parts:
             combined = literal_value(node)
             if combined is not None and looks_mutating_sql(combined):
                 result["writes"].append({"line": node.lineno, "fingerprint": fingerprint(node)})
-        if SQL.match(value):
+        if id(node) not in concat_parts and looks_sql(value):
             result["sql"].append({"line": node.lineno, "fingerprint": hashlib.sha256(ast.dump(node, include_attributes=False).encode("utf-8")).hexdigest()})
     if check_writes:
         result["orm_writes"] = sorted(orm_writes(tree), key=lambda item: (item["line"], item["fingerprint"]))
@@ -485,6 +562,8 @@ def analyze_source(filename, encoded, check_writes, dynamic):
     return result
 
 
+# Syntax trees are released by reference counting; cycle scans only cost time.
+gc.disable()
 results = {}
 request = json.load(sys.stdin)
 read_only = set(request["read_only"])

@@ -47,6 +47,7 @@ func Check(ctx context.Context, root string, p config.ArchitecturePolicy) (Repor
 }
 
 func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) (Report, error) {
+	tree.targets = map[string]string{}
 	root := tree.root
 	var edges map[string][]sourceDependency
 	for _, rule := range p.Rules {
