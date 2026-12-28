@@ -117,3 +117,7 @@ group under `rules`. This flags that explicit dependency only; use persistence i
 checks to prove the configured adapter actually writes durable data.
 
 For legacy projects, see [architecture debt delta](ARCHITECTURE_DELTA.md).
+
+### V1 RC7 integrated kit
+
+At most two Python analysis processes per invocation. The read-only check additionally identifies explicit PostgreSQL notification, large-object write and advisory lock calls in literal SQL. Effects of arbitrary stored functions remain outside static coverage. Use a read-only transaction and a restricted database role.

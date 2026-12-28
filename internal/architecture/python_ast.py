@@ -57,7 +57,7 @@ def looks_mutating_sql(value):
     return bool(WRITE_SEQUENCE.search(text)
                 or re.search(r"(?:^|; )\s*(?:CALL|DO|COPY|GRANT|REVOKE|VACUUM|REINDEX)\b", text)
                 or re.search(r"(?:^|; |\) )SELECT\b[^;]*\bINTO\b", text)
-                or re.search(r"\b(?:NEXTVAL|SETVAL|PG_ADVISORY_LOCK|PG_ADVISORY_XACT_LOCK) \(", text))
+                or re.search(r"\b(?:NEXTVAL|SETVAL|PG_NOTIFY|PG_LOGICAL_EMIT_MESSAGE|LO_CREATE|LO_CREAT|LO_UNLINK|LO_PUT|LO_FROM_BYTEA|LOWRITE|PG_(?:TRY_)?ADVISORY_(?:XACT_)?LOCK(?:_SHARED)?) \(", text))
 
 def literal_value(node):
     if isinstance(node, ast.Constant) and isinstance(node.value, str):

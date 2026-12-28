@@ -1,7 +1,7 @@
 name: Architecture evidence
 on:
   push:
-    branches: [feat/architecture-evidence-v1]
+    branches: [feat/architecture-evidence-v1, qualification/v1-rc7]
 permissions:
   contents: read
 jobs:
@@ -28,9 +28,9 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/compiler" --ignore-scripts --no-audit --no-fund typescript@5.8.3
           ts="$RUNNER_TEMP/compiler/node_modules/typescript"
           export DEVDOCTOR_TYPESCRIPT_MODULE="$(python -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve())' "$ts/lib/typescript.js")"
-          go test -count=1 ./internal/architecture -run 'Test(ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
+          go test -count=1 ./internal/architecture -run 'Test(ReadOnlySQLFunctionEffects|SmallMemoryBatches|PythonMissedDetections|TypeScriptMissedNetworkAPIs|ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
           pkg=github.com/DANIELKIKUNDA/DevDoctor/internal/version
-          flags="-X $pkg.Version=1.0.0-rc.8-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
+          flags="-X $pkg.Version=1.0.0-rc.9-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
           go build -ldflags "$flags" -trimpath ./cmd/devdoctor
           mkdir -p build-evidence
           if [ "$RUNNER_OS" = Windows ]; then
@@ -43,4 +43,4 @@ jobs:
         with:
           name: DevDoctor-preview-${{ matrix.os }}
           path: build-evidence/
-          retention-days: 14
+          retention-days: 90

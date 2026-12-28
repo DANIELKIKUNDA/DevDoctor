@@ -180,11 +180,11 @@ func scanPython(ctx context.Context, tree scanTree, paths []string, readOnly map
 }
 
 // Large projects are divided between a few interpreters. Each source is analyzed
-// alone, so the division cannot change a result; at most four processes keep the
+// alone, so the division cannot change a result; at most two processes keep the
 // memory use reasonable on a small computer.
 func pythonBatches(sources map[string][]byte) []map[string][]byte {
 	const perProcess = 150
-	n := min(4, max(1, runtime.NumCPU()/2), 1+len(sources)/perProcess)
+	n := min(2, runtime.GOMAXPROCS(0), max(1, runtime.NumCPU()/2), 1+len(sources)/perProcess)
 	names := make([]string, 0, len(sources))
 	for name := range sources {
 		names = append(names, name)
