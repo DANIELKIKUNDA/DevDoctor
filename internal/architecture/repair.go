@@ -94,7 +94,7 @@ func correction(code string) string {
 		return "Move SQL to a persistence adapter behind a port; preserve parameters, transaction and tenant scope."
 	case "ARCH_AMBIGUOUS_GROUP", "ARCH_AMBIGUOUS_TARGET":
 		return "Resolve the ambiguous source or import classification; request policy-owner review if the intended boundary is unclear."
-	case "ARCH_TS_CQRS_WRITE","ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN":
+	case "ARCH_TS_CQRS_WRITE", "ARCH_CQRS_WRITE_FORBIDDEN", "ARCH_CQRS_ORM_WRITE_FORBIDDEN":
 		return "Keep this query/read adapter read-only; move the mutation to a command-side adapter behind an allowed port and retain transaction and tenant rules."
 	case "ARCH_CONTEXT_EDGE_FORBIDDEN":
 		return "Do not couple these bounded contexts directly; use an approved integration contract or request review of the context map."

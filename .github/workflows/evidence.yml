@@ -45,9 +45,11 @@ jobs:
           ts="$RUNNER_TEMP/compiler/node_modules/typescript"
           export DEVDOCTOR_TYPESCRIPT_MODULE="$(python -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve())' "$ts/lib/typescript.js")"
           go test -count=1 ./internal/architecture -run 'Test(EffectRules|ReadOnlySQLFunctionEffects|SmallMemoryBatches|PythonMissedDetections|TypeScriptMissedNetworkAPIs|ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
+          go test -count=1 ./internal/cli ./internal/config -run 'Test(InternationalLanguage|ArchitectureReview|ArchitectureDelta|ArchitecturePolicy)' -v
           pkg=github.com/DANIELKIKUNDA/DevDoctor/internal/version
           flags="-X $pkg.Version=1.0.0-rc.10-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
           go build -ldflags "$flags" -trimpath ./cmd/devdoctor
+          node scripts/international-smoke.cjs en
           mkdir -p build-evidence
           if [ "$RUNNER_OS" = Windows ]; then
             python scripts/package-windows.py devdoctor.exe build-evidence/DevDoctor-Windows-preview.zip --typescript-package "$ts"

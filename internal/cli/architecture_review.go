@@ -56,7 +56,7 @@ func printFrenchReview(w io.Writer, b architecture.RepairBrief) {
 		}
 		number++
 		title, advice := architecture.FrenchFinding(a.Code)
-		fmt.Fprintf(w, "\n%d. %s\n", number, title)
+		fmt.Fprintf(w, "\n%d. %s [%s]\n", number, title,a.Code)
 		if a.File != "" {
 			fmt.Fprintf(w, "   Fichier : %q", a.File)
 			if a.Line > 0 {

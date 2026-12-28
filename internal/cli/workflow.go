@@ -189,6 +189,23 @@ func (r *Runner) printWorkflow(opts globalOptions, sub, status string, code int,
 		return code
 	}
 	w := r.deps.Stdout
+	if opts.Lang=="en"{
+		fmt.Fprintf(w,"DevDoctor | Change review (%s) · %s\n",sub,status)
+		switch q:=report.(type){
+		case workflowquick.Report:
+			if q.Reason!="" {fmt.Fprintf(w,"Reason: %q\n",q.Reason)}
+			fmt.Fprintln(w,"Next action:",q.NextAction)
+			if q.Architecture!=nil{englishReview(w,*q.Architecture)}
+		case gate.QuickReport:
+			fmt.Fprintf(w,"%d changed files, %d checks selected, %d skipped, %d ms.\n",q.ChangedCount,q.SelectedCount,q.SkippedCount,q.DurationMS)
+			for _,s:=range q.Stages{fmt.Fprintf(w,"  %s | %s (%q)\n",s.Status,s.ID,s.Detail)}
+			if q.Architecture!=nil{englishReview(w,*q.Architecture)}
+			fmt.Fprintln(w,"Approved commands run on a disposable copy without system-level isolation.")
+		}
+		if d!=nil{fmt.Fprintf(w,"Action: %s · %d checks, %d/%d correction requests.\n",d.Action,d.Checks,d.Corrections,d.MaxCorrections)}
+		fmt.Fprintln(w,"Development check only. Run the full independent gate before release.")
+		return code
+	}
 	fmt.Fprintf(w, "DevDoctor | Contrôle des modifications (%s)\n", sub)
 	switch q := report.(type) {
 	case workflowquick.Report:

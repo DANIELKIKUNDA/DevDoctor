@@ -18,7 +18,7 @@ func (r *Runner) failArchitectureCoverage(opts globalOptions, failure *apperr.Er
 	}
 	if opts.Format != "agent-json" {
 		code := r.fail(opts, failure)
-		printCoverageDiagnostics(r.deps.Stderr, coverage)
+		if opts.Lang=="en"{englishCoverage(r.deps.Stderr,coverage)}else{printCoverageDiagnostics(r.deps.Stderr, coverage)}
 		return code
 	}
 	details := make(map[string]any, len(failure.Details)+12)

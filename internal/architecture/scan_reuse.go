@@ -107,7 +107,7 @@ func (s *scanReuse) rememberJS(key astReuseKey, value jsResult) {
 		weight += 48 + len(x.Spec)
 	}
 	for _, x := range value.Effects {
-		weight += 96 + len(x.API)+len(x.Code)+len(x.Fingerprint)
+		weight += 96 + len(x.API) + len(x.Code) + len(x.Fingerprint)
 	}
 	for _, x := range value.HTTP {
 		weight += 64 + len(x.API) + len(x.Fingerprint)

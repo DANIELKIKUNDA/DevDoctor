@@ -46,7 +46,7 @@ Commands:
   architecture self-test  Test built-in isolated architecture traps
   architecture delta Compare architecture debt against a pinned Git commit and policy
   architecture repair Generate a compact correction brief from a fresh pinned delta
-  architecture review French human summary or identical agent JSON; uses approved pins
+  architecture review Localized summary or stable agent JSON; uses approved pins
   architecture propose-upgrade Prepare new external policy; never replace approval
   studio            Local visual assistant for architecture policy proposals
   studio-desktop    Launch the Windows graphical Studio
@@ -59,6 +59,7 @@ Commands:
   help              Show this help
 
 Global options:
+  --lang fr|en              Architecture output language (DEVDOCTOR_LANG)
   --project <path>          Project root (default: current directory)
   --profile <name>          Execution profile override
   --timings                Emit architecture phase durations on stderr (JSON in agent mode)

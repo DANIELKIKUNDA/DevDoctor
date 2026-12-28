@@ -35,6 +35,13 @@ func (r *Runner) runAudit(opts globalOptions, args []string) int {
 				return ExitInternal
 			}
 		} else {
+			if opts.Lang=="en"{
+				w:=r.deps.Stdout
+				fmt.Fprintf(w,"DevDoctor | Behavior comparison: %s · %s\nBaseline sources: %d, candidate: %d, untracked: %d\n",rep.Status,rep.Reason,rep.BaselineFiles,rep.CandidateFiles,rep.NonignoredUntracked)
+				for _,s:=range rep.Scenarios{fmt.Fprintf(w,"%s · %s · %s · differences: %q\n",s.ID,s.Status,s.Reason,s.DifferingFields)}
+				fmt.Fprintln(w,"Results apply only to executed scenarios.")
+				return code
+			}
 			label := map[string]string{"pass": "Parcours configurés équivalents", "failed": "Différence de comportement détectée", "error": "Comparaison non établie"}[rep.Status]
 			if label == "" {
 				label = "Comparaison non établie"
@@ -70,7 +77,7 @@ func (r *Runner) runAudit(opts globalOptions, args []string) int {
 	if err != nil {
 		return r.fail(opts, apperr.Wrap(apperr.CodeConfigInvalid, "cli.audit", "rapport non disponible", err))
 	}
-	printAuditSummary(r.deps.Stdout, summary)
+	if opts.Lang=="en"{printEnglishAudit(r.deps.Stdout,summary)}else{printAuditSummary(r.deps.Stdout, summary)}
 	return ExitOK
 }
 
@@ -161,4 +168,61 @@ func printBehaviorSummary(w io.Writer, rep behavioraudit.Report) {
 			fmt.Fprintf(w, "    Champ : %q\n", f)
 		}
 	}
+}
+
+func printEnglishAudit(w io.Writer,s audit.Summary){
+	labels:= map[string]string{
+		"Routes et interface utilisateur":"Routes and user interface",
+		"Sources serveur analysées":"Server files analyzed",
+		"Sources serveur reconnues":"Server files recognized",
+		"Sources interface analysées":"UI files analyzed",
+		"Sources interface reconnues":"UI files recognized",
+		"Sources hors périmètre":"Files outside scope",
+		"Routes déclarées":"Declared routes",
+		"Routes rapprochées":"Matched routes",
+		"Routes sans appel local résolu (total)":"Routes with no resolved local call",
+		"Aucune trace d’adresse détectée":"No address reference found",
+		"Adresse repérée, appel non résolu":"Address found but call unresolved",
+		"Usages externes déclarés":"Declared external uses",
+		"Cas non résolus":"Unresolved cases",
+		"Cas non pris en charge":"Unsupported cases",
+		"Usage à vérifier":"Review usage",
+		"Référence non résolue":"Unresolved reference",
+		"Analyse limitée":"Limited analysis",
+		"Appels sans route rapprochée":"Calls without a matched route",
+		"Appel à vérifier":"Review call",
+		"Séparation des données entre établissements":"Tenant isolation",
+		"Fichiers contrôlés":"Files checked",
+		"Opérations SQL repérées":"SQL operations",
+		"SQL concernant les tables retenues":"SQL for selected tables",
+		"Opérations ORM repérées":"ORM operations",
+		"Signalements":"Findings",
+		"Expressions dynamiques":"Dynamic expressions",
+		"Fichiers concernés par les expressions dynamiques":"Files with dynamic expressions",
+		"Non pris en charge":"Unsupported",
+		"Erreurs d’analyse":"Parse errors",
+		"Isolation à vérifier":"Review isolation",
+		"Source non prise en charge":"Unsupported source",
+		"Règles métier potentiellement mal placées":"Potentially misplaced business rules",
+		"Fichiers analysés":"Files analyzed",
+		"Analyse syntaxique AST":"AST analysis",
+		"Analyse lexicale limitée":"Limited lexical analysis",
+		"Fichiers non analysés":"Skipped files",
+		"Sources non analysables":"Unavailable sources",
+		"Source non analysable":"Unavailable source",
+		"À relire avec le responsable métier":"Review with the business owner",
+		"Aide à la revue uniquement. Aucun résultat de cet audit ne certifie le logiciel.":"Review aid only. This audit does not certify the software.",
+		"COUVERTURE LIMITÉE : des cas n'ont pas pu être vérifiés. Consultez les détails.":"PARTIAL COVERAGE. Some cases could not be checked.",
+		"COUVERTURE LIMITÉE : vérification incomplète du périmètre des routes.":"PARTIAL COVERAGE. Incomplete route analysis.",
+		"Une adresse repérée ne prouve pas un appel réellement exécuté ; une adresse non repérée peut servir à un client externe, un webhook ou un autre service. Ne supprimez jamais automatiquement une route.":"A reference does not prove execution. External consumers may use unmatched routes. Never delete a route automatically.",
+		"Une condition de filtre détectée ne prouve ni les droits d'accès, ni l'isolation RLS. Tester les permissions et les accès entre tenants sur une base fictive.":"Filters cannot prove permissions or row-level isolation. Test access across tenants in a disposable database.",
+		"Les calculs et conditions peuvent être légitimes dans l'application ou l'interface. Aucun reclassement automatique.":"Calculations can be legitimate in UI or application code. No automatic reclassification.",
+
+	}
+	tr:=func(s string)string{if label,ok:=labels[s];ok{return label};return s}
+	fmt.Fprintf(w,"DevDoctor | %s · ADVISORY ONLY\n",tr(s.Title))
+	for _,m:=range s.Metrics{fmt.Fprintf(w,"  %s: %d\n",tr(m.Label),m.Count)}
+	for _,o:=range s.Observations{fmt.Fprintf(w,"  %s %q:%d %s\n",tr(o.Label),o.File,o.Line,o.Detail)}
+	if s.Omitted>0{fmt.Fprintf(w,"%d details omitted. See agent JSON.\n",s.Omitted)}
+	for _,n:=range s.Notes{fmt.Fprintln(w,tr(n))}
 }

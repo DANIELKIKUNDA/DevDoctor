@@ -14,6 +14,8 @@ import (
 )
 
 func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
+	if opts.Lang!=""&&opts.Help{opts.architectureHelp(r.deps.Stdout);return ExitOK}
+	if opts.Lang=="fr"&&opts.Format=="human"{opts.Format="human-fr"}
 	if len(args) > 0 && args[0] == "propose-upgrade" {
 		return r.runPolicyUpgrade(opts, args[1:])
 	}
@@ -41,6 +43,12 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 				return ExitInternal
 			}
 		} else {
+			if opts.Lang=="en"{
+				fmt.Fprintf(r.deps.Stdout,"Engine self-test: %s — %d scenarios, %d findings before, %d during, %d after\n",status,len(report.Scenarios),report.Before,report.Injected,report.After)
+				for _,s:=range report.Scenarios{fmt.Fprintf(r.deps.Stdout,"  %t : %s\n",s.Detected,englishTrap(s.Name))}
+				fmt.Fprintln(r.deps.Stdout,"Temporary fixtures only. No user project was modified or certified.")
+				return code
+			}
 			fmt.Fprintf(r.deps.Stdout, "Autotest du moteur : %s — %d scénarios, %d anomalies avant, %d pendant, %d après\n", status, len(report.Scenarios), report.Before, report.Injected, report.After)
 			for _, s := range report.Scenarios {
 				fmt.Fprintf(r.deps.Stdout, "  %t : %s\n", s.Detected, s.Name)
@@ -56,11 +64,11 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 			return ExitOK
 		}
 		if len(args) != 3 || opts.Base != "" || opts.Scope != "" || opts.Profile != "" {
-			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.architecture.review-approved", "fichier d'approbation et empreinte requis"))
+			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.architecture.review-approved", opts.say("fichier d'approbation et empreinte requis","approval manifest and digest required")))
 		}
 		base, policy, digest, e := studio.ApprovedArchitecture(opts.Project, args[1], args[2])
 		if e != nil {
-			return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.architecture.review-approved", "projet ou fichier d'approbation non vérifiable"))
+			return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.architecture.review-approved", opts.say("projet ou fichier d'approbation non vérifiable","project or approval manifest could not be verified")))
 		}
 		opts.Base = base
 		args = []string{"review", policy, digest}
@@ -69,7 +77,7 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	// and an optional owner-configured environment shortcut. Never derive pins
 	// from the candidate directory or its HEAD.
 	if len(args) > 0 && args[0] == "review" {
-		if opts.Format == "human" {
+		if opts.Format == "human" && opts.Lang!="en" {
 			opts.Format = "human-fr"
 		}
 		if opts.Help {
@@ -131,7 +139,7 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 			if opts.Format == "agent-json" {
 				_ = json.NewEncoder(r.deps.Stderr).Encode(timings)
 			} else {
-				printArchitectureTimings(r.deps.Stderr, timings)
+				if opts.Lang=="en"{fmt.Fprintf(r.deps.Stderr,"Architecture scan: %.3f s total, %d baseline files, %d Git commands\n",timings.TotalMS/1000,timings.Counters["baseline_files_created"],timings.Counters["git_commands_prepared"])}else{printArchitectureTimings(r.deps.Stderr, timings)}
 			}
 		}()
 	}
@@ -154,6 +162,12 @@ func (r *Runner) runArchitectureDelta(opts globalOptions, args []string) int {
 	if len(report.New) > 0 {
 		status = "failed"
 		code = ExitCheckFailed
+	}
+	if opts.Lang!="" && opts.Format!="agent-json"{
+		brief:=architecture.Brief(report)
+		fmt.Fprintf(r.deps.Stdout,"Git %s → %s | SHA256 %s\n",report.Base,report.Head,report.PolicySHA256)
+		if opts.Lang=="en"{englishReview(r.deps.Stdout,brief)}else{printFrenchReview(r.deps.Stdout,brief)}
+		return code
 	}
 	if args[0] == "repair" {
 		brief := architecture.Brief(report)

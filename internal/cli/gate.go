@@ -34,7 +34,21 @@ func (r *Runner) runGate(opts globalOptions, args []string) int {
 			return ExitInternal
 		}
 	} else {
-		printFrenchGate(r.deps.Stdout, rep)
+		if opts.Lang=="en"{
+			w:=r.deps.Stdout
+			fmt.Fprintf(w,"DevDoctor | Release gate: %s\n",rep.Status)
+			if rep.ManifestVersion==1{fmt.Fprintln(w,"Legacy manifest: dependencies, migrations and business scenarios are not separate required stages.")}
+			for _,s:=range rep.Stages{
+				fmt.Fprintf(w,"  %s | %s (%s) · findings: %d · %q\n",s.Status,s.Category,s.ID,s.FindingCount,s.Detail)
+				for _,f:=range s.Findings{fmt.Fprintf(w,"    %s %q:%d\n",f.Code,f.File,f.Line)}
+			}
+			if rep.Persistence!=nil{
+				fmt.Fprintln(w,"Persistence:",rep.Persistence.Status)
+				for _,step:=range rep.Persistence.Steps{fmt.Fprintln(w,step.Status,step.Name)}
+			}
+			if rep.Architecture!=nil{englishReview(w,*rep.Architecture)}
+			fmt.Fprintln(w,"Only configured checks are covered. This is not a general certification.")
+		}else{printFrenchGate(r.deps.Stdout, rep)}
 	}
 	return code
 }
