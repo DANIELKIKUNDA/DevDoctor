@@ -264,6 +264,7 @@ exec /bin/sh /project/app.sh "$1"
 	t.Setenv("PRODUCTION_DB_URL", "postgres://should-not-be-inherited.invalid")
 	t.Setenv("DOCKER_HOST", "tcp://must-not-use.invalid:2375")
 	s1 := exampleScenario()
+	s1.ExpectedOutput = json.RawMessage(`{"amount":100,"status":"ok"}`)
 	s2 := exampleScenario()
 	s2.ID = "rejection"
 	s2.Fields = []string{"/error"}
@@ -286,6 +287,15 @@ esac
 		t.Fatal("host source was modified")
 	}
 	t.Log("isolated same behavior PASS, expected nonzero exit observed, host credentials absent, read-only mounts verified")
+	wrong := s1
+	wrong.ExpectedOutput = json.RawMessage(`{"amount":60,"status":"ok"}`)
+	badManifest, badSHA := contractFile(t, owner, base, image, harness, []Scenario{wrong})
+	rep, err = Run(context.Background(), root, badManifest, badSHA)
+	if err != nil || rep.Status != "failed" || len(rep.Scenarios) != 1 || rep.Scenarios[0].Reason != "approved expectation not met" {
+		t.Fatalf("identical wrong results must fail: %+v %v", rep, err)
+	}
+	t.Log("identical wrong outputs rejected against an independent expectation")
+	manifest, sha = contractFile(t, owner, base, image, harness, []Scenario{s1, s2})
 	write(t, app, `case "$1" in
  invoice) printf '{"amount":90,"status":"ok"}\n' ;;
  rejection) printf '{"error":"missing"}\n'; exit 3 ;;

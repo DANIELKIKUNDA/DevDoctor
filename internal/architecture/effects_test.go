@@ -94,3 +94,40 @@ type X=typeof Math.random;
 		}
 	}
 }
+
+func TestEffectRulesImportSnapshot(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_TYPESCRIPT_MODULE") == "" {
+		t.Skip("requires trusted TypeScript")
+	}
+	p, err := config.ParseArchitecturePolicy([]byte(effectPolicy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	writeFixture(t, root, map[string]string{"src/read.ts": "import {run} from './helper';\nrun(db.payment)"})
+	ctx := newScanReuse(context.Background())
+	for _, operation := range []string{"findMany", "update", "update", "findMany"} {
+		writeFixture(t, root, map[string]string{"src/helper.ts": "export const run=(c:any)=>c." + operation + "({})"})
+		report, err := Check(ctx, root, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fresh, err := Check(WithFullArchitectureScan(ctx), root, p)
+		if err != nil || !reflect.DeepEqual(fresh.Findings, report.Findings) {
+			t.Fatalf("cached and fresh mismatch: %+v %+v %v", report.Findings, fresh.Findings, err)
+		}
+		var writes []Finding
+		for _, f := range report.Findings {
+			if f.Code == "ARCH_TS_CQRS_WRITE" {
+				writes = append(writes, f)
+			}
+		}
+		if operation == "update" {
+			if len(writes) != 1 || writes[0].File != "src/read.ts" || writes[0].Line != 2 {
+				t.Fatalf("missing imported write: %+v", report.Findings)
+			}
+		} else if report.Violations != 0 {
+			t.Fatalf("read should pass: %+v", report.Findings)
+		}
+	}
+}

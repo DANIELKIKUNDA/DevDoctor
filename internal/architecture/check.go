@@ -217,7 +217,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		return r, err
 	}
 	finishTS := stopTiming(ctx, "typescript")
-	tsImports, err := scanWithEffects(ctx, tree, tsFiles, httpFiles, effects, p.DynamicImports)
+	tsImports, err := scanWithAliases(ctx, tree, tsFiles, httpFiles, effects, p.ImportAliases, p.DynamicImports)
 	finishTS()
 	if err != nil {
 		return r, err

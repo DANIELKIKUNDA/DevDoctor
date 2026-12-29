@@ -73,7 +73,7 @@ func Brief(d DeltaReport) RepairBrief {
 func correction(code string) string {
 	switch code {
 	case "ARCH_TS_UNVERIFIED":
-		return "Review the computed method, dynamic SQL or analysis limit. Use an explicit, tested read operation."
+		return "Review the imported helper, computed method, dynamic SQL or analysis limit. Use an explicit, tested read operation."
 	case "ARCH_TS_CLOCK":
 		return "Pass in the time or inject a clock controlled by the caller."
 	case "ARCH_TS_RANDOM":

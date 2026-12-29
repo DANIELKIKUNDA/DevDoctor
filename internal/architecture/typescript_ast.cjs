@@ -3,12 +3,40 @@
 const fs = require("node:fs");
 const ts = require(process.argv[1]);
 const crypto = require("node:crypto");
-const {sources, http_files, dynamic_imports, effect_rules} = JSON.parse(fs.readFileSync(0, "utf8"));
+const {sources, http_files, dynamic_imports, effect_rules, aliases} = JSON.parse(fs.readFileSync(0, "utf8"));
 const httpFiles = new Set(http_files || []);
 const result = Object.create(null);
+// Only audited bytes are visible to this compiler. Never read tsconfig,
+// package metadata, ambient types or paths outside the supplied snapshot.
+const posix = require("node:path").posix;
+const prefixes = Object.keys(aliases || {}).sort((a,b)=>b.length-a.length);
+const extensions = [".ts",".tsx",".js",".jsx",".mjs",".cjs"];
+const files = new Map();
+const linked = Object.values(effect_rules || {}).some(r=>r.clients?.length);
 for (const [name, encoded] of Object.entries(sources)) {
-  const sf = ts.createSourceFile(name, Buffer.from(encoded, "base64").toString("utf8"),
+  const file = ts.createSourceFile(name, Buffer.from(encoded,"base64").toString("utf8"),
     ts.ScriptTarget.Latest, true);
+  // Plain scripts must not accidentally share globals with unrelated inputs.
+  if (linked && !file.externalModuleIndicator) file.externalModuleIndicator = true;
+  files.set(name,file);
+}
+const localPath = (spec, from) => {
+  if (/^\.\.?\//.test(spec)) return posix.join(posix.dirname(from),spec);
+  const prefix = prefixes.find(p=>spec.startsWith(p));
+  if (prefix) return posix.join(aliases[prefix],spec.slice(prefix.length));
+};
+const resolveModule = (spec, from) => {
+  const path = localPath(spec,from);
+  if (!path || path===".." || path.startsWith("../") || posix.isAbsolute(path)) return;
+  const names = [path,...extensions.map(ext=>path+ext)];
+  if (path.endsWith(".js")) names.push(path.slice(0,-3)+".ts",path.slice(0,-3)+".tsx");
+  names.push(...extensions.map(ext=>posix.join(path,"index"+ext)));
+  const matches = [...new Set(names.filter(f=>files.has(f)))];
+  if (matches.length!==1) return;
+  return {resolvedFileName:matches[0], extension:posix.extname(matches[0]), isExternalLibraryImport:false};
+};
+let graphChecker;
+for (const [name,sf] of files) {
   const diagnostics = sf.parseDiagnostics || [];
   if (diagnostics.length) {
     const d = diagnostics[0];
@@ -17,22 +45,23 @@ for (const [name, encoded] of Object.entries(sources)) {
     continue;
   }
   const imports = [], http = [], unverifiable_imports = [];
-  // Bind only this source in memory, with no libraries, module resolution,
-  // project configuration, filesystem lookups or type-check diagnostics.
-  // An actual local declaration (including a parameter/import) shadows a global.
-  // Built only when a name of interest really appears: most files never need it.
   let checker;
   const buildChecker = () => {
-    const opts = {noLib: true, noResolve: true, types: [], allowJs: true, target: ts.ScriptTarget.Latest};
+    if (linked && graphChecker) return graphChecker;
+    const opts = {noLib:true, noResolve:!linked, types:[], allowJs:true, target:ts.ScriptTarget.Latest,
+      skipLibCheck:true, jsx:ts.JsxEmit.Preserve};
     const host = {
-      getSourceFile: file => file === name ? sf : undefined,
+      getSourceFile: file => linked || file===name ? files.get(file) : undefined,
       getDefaultLibFileName: () => "", writeFile: () => {},
       getCurrentDirectory: () => "", getDirectories: () => [],
-      fileExists: file => file === name, readFile: () => undefined,
+      fileExists: file => files.has(file), readFile: () => undefined,
       getCanonicalFileName: file => file, useCaseSensitiveFileNames: () => true,
+      resolveModuleNames: (specs,from) => specs.map(spec=>resolveModule(spec,from)),
       getNewLine: () => "\n",
     };
-    return ts.createProgram([name], opts, host).getTypeChecker();
+    const bound = ts.createProgram(linked?[...files.keys()]:[name],opts,host).getTypeChecker();
+    if (linked) graphChecker=bound;
+    return bound;
   };
   const globalIdentifier = node => {
     if (!ts.isIdentifier(node)) return false;
@@ -89,8 +118,7 @@ for (const [name, encoded] of Object.entries(sources)) {
       imports.push({spec: node.text, line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1});
     }
   };
-  // Resolve local property paths, aliases, helper calls and SQL literals. The checker
-  // runs on this SourceFile, without loading tsconfig, project code or libraries.
+  // Evaluate each reachable helper under the caller’s policy.
   const rule = effect_rules?.[name];
   const effects = [];
   const clients = new Set(rule?.clients || []);
@@ -103,7 +131,10 @@ for (const [name, encoded] of Object.entries(sources)) {
   const roots = new Set(["Date","Math","crypto","process","performance","globalThis","window","global","self"]);
   const decl = n => {
     checker ||= buildChecker();
-    return checker.getSymbolAtLocation(n)?.valueDeclaration;
+    let symbol=checker.getSymbolAtLocation(n);
+    if (linked && symbol && (symbol.flags & ts.SymbolFlags.Alias))
+      symbol=checker.getAliasedSymbol(symbol);
+    return symbol?.valueDeclaration;
   };
   const immutable = d => d && ts.isVariableDeclaration(d) && d.initializer &&
     ts.isVariableDeclarationList(d.parent) && (d.parent.flags & ts.NodeFlags.Const);
@@ -121,6 +152,7 @@ for (const [name, encoded] of Object.entries(sources)) {
         const actual=bindings.get(d);
         n=unwrap(actual.node); bindings=actual.scope;
       } else if (immutable(d)) n=unwrap(d.initializer);
+      else if (d && ts.isExportAssignment(d)) n=unwrap(d.expression);
       else break;
     }
     return {n,bindings};
@@ -148,7 +180,19 @@ for (const [name, encoded] of Object.entries(sources)) {
     ts.isElementAccessExpression(n)?literal(n.argumentExpression,scope):null;
   const fnOf = (expr,scope) => {
     const {n}=resolve(expr,scope);
-    const d=ts.isIdentifier(n)?decl(n):n;
+    let d=ts.isIdentifier(n)?decl(n):n;
+    if (ts.isPropertyAccessExpression(n) || ts.isElementAccessExpression(n)) {
+      const base=resolve(n.expression,scope).n;
+      const key=property(n,scope);
+      const mod=ts.isIdentifier(base) && decl(base);
+      if (!key || !mod || !ts.isSourceFile(mod)) return null;
+      let sym=checker.getExportsOfModule(mod.symbol).find(s=>s.name===key);
+      if (sym && (sym.flags & ts.SymbolFlags.Alias)) sym=checker.getAliasedSymbol(sym);
+      d=sym?.valueDeclaration;
+      if (immutable(d)) d=resolve(d.initializer,scope).n;
+      if (d && ts.isExportAssignment(d)) d=resolve(d.expression,scope).n;
+      if (d && ts.isIdentifier(d)) d=decl(d);
+    }
     return d && (ts.isFunctionDeclaration(d)||ts.isFunctionExpression(d)||ts.isArrowFunction(d)) && d.body?d:null;
   };
   const bind = (fn,args,scope) => {
@@ -239,13 +283,40 @@ for (const [name, encoded] of Object.entries(sources)) {
     const parts=all.split(";").map(s=>s.trim()).filter(Boolean);
     return parts.length && parts.every(s=>/^(?:SELECT|WITH|VALUES|SHOW|EXPLAIN)\b/.test(s))?"read":"unknown";
   };
+  // A client escaping to an unresolved local import is not a proven read.
+  const localImport = (expr,scope) => {
+    let n=resolve(expr,scope).n;
+    while (ts.isPropertyAccessExpression(n)||ts.isElementAccessExpression(n)) {
+      if (!step()) return false;
+      n=resolve(n.expression,scope).n;
+    }
+    if (ts.isAwaitExpression(n)) n=unwrap(n.expression);
+    if (ts.isCallExpression(n)) {
+      if (n.expression.kind===ts.SyntaxKind.ImportKeyword) return true;
+      if (ts.isIdentifier(n.expression) && n.expression.text==="require" && globalIdentifier(n.expression))
+        return !n.arguments[0] || !ts.isStringLiteralLike(n.arguments[0]) ||
+          !!localPath(n.arguments[0].text,n.getSourceFile().fileName);
+    }
+    if (!ts.isIdentifier(n)) return false;
+    checker ||= buildChecker();
+    let d=checker.getSymbolAtLocation(n)?.declarations?.[0];
+    if (!d || !(ts.isImportSpecifier(d)||ts.isImportClause(d)||ts.isNamespaceImport(d))) return false;
+    while (d && !ts.isImportDeclaration(d)) d=d.parent;
+    return !!d && !!localPath(d.moduleSpecifier.text,d.getSourceFile().fileName);
+  };
+  const carriesClient = (arg,scope) => {
+    const path=pathOf(arg,scope);
+    return clients.has(path.slice(0,path[0]==="this"?2:1).join("."));
+  };
   const emitted=new Set();
   const effect = (node,code,api,origin=node) => {
-    const key=[node.pos,code,api,origin.pos].join(":");
+    const file=node.getSourceFile();
+    const cross=file!==sf;
+    const key=[file.fileName,node.pos,code,api,origin.pos].join(":");
     if(emitted.has(key))return;
     emitted.add(key);
-    effects.push({code,api,line:sf.getLineAndCharacterOfPosition(node.getStart(sf)).line+1,
-      fingerprint:crypto.createHash("sha256").update(code+":"+api+":"+node.getText(sf)+(origin===node?"":":"+origin.getText(sf))).digest("hex")});
+    effects.push({code,api,line:sf.getLineAndCharacterOfPosition((cross?origin:node).getStart(sf)).line+1,
+      fingerprint:crypto.createHash("sha256").update(code+":"+api+":"+(cross?file.fileName+":":"")+node.getText(file)+(origin===node?"":":"+origin.getText(sf))).digest("hex")});
   };
   const calls=new Map();
   const empty=new Map();
@@ -255,7 +326,12 @@ for (const [name, encoded] of Object.entries(sources)) {
     if (!call && !construct && !tagged && !env) return;
     if (call && clients.size && step()) {
       const fn=fnOf(node.expression,scope);
-      if (fn && !stack.includes(fn) && fn.parameters.length) {
+      if ((!fn || stack.includes(fn) || fn.parameters.some(p=>p.dotDotDotToken || !ts.isIdentifier(p.name))) &&
+          (localImport(node.expression,scope) || (fn && fn.getSourceFile()!==sf)) &&
+          node.arguments.some(arg=>carriesClient(ts.isSpreadElement(arg)?arg.expression:arg,scope))) {
+        effect(node,"ARCH_TS_UNVERIFIED","import",origin);
+      }
+      if (fn && !stack.includes(fn) && (fn.parameters.length || fn.getSourceFile()!==sf)) {
         if(stack.length>=8){stopped=true;return;}
         if(!calls.has(fn)){
           const list=[];
@@ -288,7 +364,7 @@ for (const [name, encoded] of Object.entries(sources)) {
       effect(node,"ARCH_TS_RANDOM",api);
     const n=path[0]==="this"?2:1, method=path.at(-1);
     if (!(call||tagged) || path.length<=n || !clients.has(path.slice(0,n).join(".")))return;
-    if (stack.length && pathOf(expr,empty).join(".")===api && !sqlMethods.has(method))return;
+    if (stack.length && node.getSourceFile()===sf && pathOf(expr,empty).join(".")===api && !sqlMethods.has(method))return;
     if(writes.has(method))effect(node,"ARCH_TS_CQRS_WRITE",method,origin);
     else if(!method)effect(node,"ARCH_TS_UNVERIFIED","computed",origin);
     else if(sqlMethods.has(method)){

@@ -125,7 +125,7 @@ func desktopConfirm(ctx context.Context, text string) (bool, error) {
 		return false, e
 	}
 	if ctx.Err() != nil || time.Since(start) > 75*time.Second {
-		return false, fmt.Errorf("délai de confirmation dépassé")
+		return false, fmt.Errorf("%s", localized(english(ctx), "délai de confirmation dépassé", "Confirmation timed out"))
 	}
 	return true, nil
 }
@@ -142,7 +142,7 @@ func pickProjectFolder(en bool) (string, error) {
 	// SHBrowseForFolder's modern style requires an STA apartment.
 	r, _, _ := oleInitialize.Call(0)
 	if r != 0 && r != 1 {
-		return "", fmt.Errorf("sélecteur de dossiers Windows indisponible")
+		return "", fmt.Errorf("%s", localized(en, "sélecteur de dossiers Windows indisponible", "Windows folder picker unavailable"))
 	}
 	defer oleUninitialize.Call()
 	display := make([]uint16, 260)
@@ -159,7 +159,7 @@ func pickProjectFolder(en bool) (string, error) {
 	ok, _, _ := shGetPathFromIDListW.Call(item, uintptr(unsafe.Pointer(&path[0])))
 	runtime.KeepAlive(path)
 	if ok == 0 {
-		return "", fmt.Errorf("dossier Windows sélectionné non accessible")
+		return "", fmt.Errorf("%s", localized(en, "dossier Windows sélectionné non accessible", "Selected Windows folder is inaccessible"))
 	}
 	return syscall.UTF16ToString(path), nil
 }
@@ -185,7 +185,7 @@ type openFileName struct {
 
 func pickApprovalFile(initial string, en bool) (string, error) {
 	path := make([]uint16, 32768)
-	filter := append(syscall.StringToUTF16("Approbations DevDoctor (*.json)"), syscall.StringToUTF16("*.json")...)
+	filter := append(syscall.StringToUTF16(localized(en, "Approbations DevDoctor (*.json)", "DevDoctor approvals (*.json)")), syscall.StringToUTF16("*.json")...)
 	filter = append(filter, 0)
 	info := openFileName{
 		filter: &filter[0], filterIndex: 1, file: &path[0], maxFile: uint32(len(path)),
@@ -200,7 +200,7 @@ func pickApprovalFile(initial string, en bool) (string, error) {
 	if r == 0 {
 		code, _, _ := commDlgExtendedError.Call()
 		if code != 0 {
-			return "", fmt.Errorf("sélecteur de fichier Windows indisponible")
+			return "", fmt.Errorf("%s", localized(en, "sélecteur de fichier Windows indisponible", "Windows file picker unavailable"))
 		}
 		return "", nil
 	}

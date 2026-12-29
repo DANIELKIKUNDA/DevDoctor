@@ -17,7 +17,7 @@ func (r *Runner) runStudio(opts globalOptions, args []string) int {
 	}
 	paths := append([]string{opts.Project}, args...)
 	if e := studio.ServeProjects(studio.WithLanguage(r.ctx(), opts.Lang), paths, r.deps.Stdout); e != nil {
-		return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.studio", "invalid project list or local assistant could not start"))
+		return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.studio", localizedStudio(opts, "Liste de projets invalide ou démarrage du Studio impossible", "Invalid project list or local assistant could not start")))
 	}
 	return ExitOK
 }
@@ -28,7 +28,7 @@ func (r *Runner) runStudioSetup(opts globalOptions, args []string) int {
 		return ExitOK
 	}
 	if len(args) != 0 || opts.ProjectExplicit || opts.Format != "human" || opts.Base != "" || opts.Scope != "" || opts.Profile != "" {
-		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.studio-setup", "utilisez studio-setup sans autre argument"))
+		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.studio-setup", localizedStudio(opts, "utilisez studio-setup sans autre argument", "Run studio-setup without additional arguments")))
 	}
 	if e := studio.Setup(studio.WithLanguage(r.ctx(), opts.Lang), r.deps.Stdin, r.deps.Stdout); e != nil {
 		return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.studio-setup", e.Error()))
@@ -42,10 +42,10 @@ func (r *Runner) runStudioOpen(opts globalOptions, args []string) int {
 		return ExitOK
 	}
 	if len(args) != 2 || opts.ProjectExplicit || opts.Format != "human" || opts.Base != "" || opts.Scope != "" || opts.Profile != "" {
-		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.studio-open", "fichier d'approbation et empreinte requis"))
+		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.studio-open", localizedStudio(opts, "fichier d'approbation et empreinte requis", "Approval file and digest required")))
 	}
 	if e := studio.ServeApproved(studio.WithLanguage(r.ctx(), opts.Lang), args[0], args[1], r.deps.Stdout); e != nil {
-		return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.studio-open", "fichier d'approbation ou politique non vérifiable ; Studio non ouvert"))
+		return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.studio-open", localizedStudio(opts, "fichier d'approbation ou politique non vérifiable ; Studio non ouvert", "Unable to verify the approval file or policy. Studio did not open")))
 	}
 	return ExitOK
 }
@@ -56,7 +56,7 @@ func (r *Runner) runStudioDesktop(opts globalOptions, args []string) int {
 		return ExitOK
 	}
 	if len(args) != 0 || opts.ProjectExplicit || opts.Format != "human" || opts.Base != "" || opts.Scope != "" || opts.Profile != "" {
-		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.studio-desktop", "utilisez studio-desktop sans autre argument"))
+		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.studio-desktop", localizedStudio(opts, "utilisez studio-desktop sans autre argument", "Run studio-desktop without additional arguments")))
 	}
 	if e := studio.ServeDesktop(studio.WithLanguage(r.ctx(), opts.Lang), r.deps.Stdout); e != nil {
 		return r.fail(opts, apperr.New(apperr.CodeConfigInvalid, "cli.studio-desktop", e.Error()))

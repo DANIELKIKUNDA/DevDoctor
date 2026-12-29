@@ -3,6 +3,7 @@ package architecture
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	_ "embed"
 	"encoding/json"
 	"fmt"
@@ -82,6 +83,10 @@ func scanTypeScript(ctx context.Context, tree scanTree, files []string, httpFile
 }
 
 func scanWithEffects(ctx context.Context, tree scanTree, files []string, httpFiles []string, effects map[string]config.TypeScriptEffects, dynamicImports ...bool) (map[string]jsResult, error) {
+	return scanWithAliases(ctx, tree, files, httpFiles, effects, nil, dynamicImports...)
+}
+
+func scanWithAliases(ctx context.Context, tree scanTree, files []string, httpFiles []string, effects map[string]config.TypeScriptEffects, aliases map[string]string, dynamicImports ...bool) (map[string]jsResult, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
@@ -127,6 +132,15 @@ func scanWithEffects(ctx context.Context, tree scanTree, files []string, httpFil
 	for _, rel := range httpFiles {
 		marked[rel] = true
 	}
+	// A read-only caller depends on its imported files, including helpers
+	// outside the caller's group. Reuse only an identical complete snapshot.
+	linked := false
+	for _, e := range effects {
+		if len(e.ReadOnlyClients) > 0 {
+			linked = true
+			break
+		}
+	}
 	var size int64
 	for _, rel := range files {
 		info, err := tree.stat(rel, true)
@@ -155,7 +169,7 @@ func scanWithEffects(ctx context.Context, tree scanTree, files []string, httpFil
 				key.Path = rel + "\x00" + string(encoded)
 			}
 			keys[rel] = key
-			if old, ok := cache.js[key]; ok {
+			if old, ok := cache.js[key]; !linked && ok {
 				res[rel] = old
 				countTiming(ctx, "typescript_sources_reused")
 				continue
@@ -167,6 +181,29 @@ func scanWithEffects(ctx context.Context, tree scanTree, files []string, httpFil
 			data = []byte{}
 		}
 		sources[rel] = data
+	}
+	if linked && cache != nil {
+		manifest, err := json.Marshal([]any{keys, aliases})
+		if err != nil {
+			return nil, err
+		}
+		suffix := fmt.Sprintf("\x00graph:%x", sha256.Sum256(manifest))
+		for rel, key := range keys {
+			key.Path += suffix
+			keys[rel] = key
+			if old, ok := cache.js[key]; ok {
+				res[rel] = old
+			}
+		}
+		if len(res) == len(files) {
+			for range files {
+				countTiming(ctx, "typescript_sources_reused")
+			}
+			finishRead()
+			return res, nil
+		}
+	}
+	for range sources {
 		countTiming(ctx, "typescript_sources_parsed")
 	}
 	finishRead()
@@ -186,7 +223,8 @@ func scanWithEffects(ctx context.Context, tree scanTree, files []string, httpFil
 		HTTPFiles      []string                            `json:"http_files"`
 		DynamicImports bool                                `json:"dynamic_imports"`
 		Effects        map[string]config.TypeScriptEffects `json:"effect_rules,omitempty"`
-	}{sources, pendingHTTP, dynamic, effects})
+		Aliases        map[string]string                   `json:"aliases,omitempty"`
+	}{sources, pendingHTTP, dynamic, effects, aliases})
 	if err != nil {
 		return nil, err
 	}

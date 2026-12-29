@@ -1,4 +1,4 @@
-# DevDoctor • FR / EN • RC 11 preview
+# DevDoctor • FR / EN • RC 12 preview
 
 ## Français
 
@@ -106,3 +106,20 @@ Pour le contrôle isolé audit behavior, chaque scénario JSON peut en plus déf
 Les deux versions doivent respecter les résultats approuvés pour les champs sélectionnés. Deux erreurs identiques ne passent plus ce contrôle. En cas de changement volontaire de comportement, faire valider la référence séparément. Voir BEHAVIOR_AUDIT.md pour les prérequis Docker. Les anciens contrats sans expected_output continuent à vérifier la parité uniquement.
 
 With audit behavior, each JSON scenario can additionally specify expected_output. Both snapshots must match the approved output for the selected fields. This catches identical incorrect results. Review intentional baseline changes separately. See BEHAVIOR_AUDIT.md for Docker requirements. Older contracts without expected_output remain parity checks.
+
+## RC12 · Appels entre fichiers / Cross-file calls
+
+    node scripts/cross-file-demo.cjs fr
+    node scripts/cross-file-demo.cjs en
+
+La démonstration modifie uniquement la fonction importée dans un dépôt fictif. La lecture est admise, l’écriture est bloquée, une méthode inconnue est signalée comme invérifiable, puis la lecture est rétablie. Le signalement vise la ligne d’appel dans le fichier soumis à la règle. Inspecter la fonction importée pour retrouver l’opération précise. Aucun code du dépôt analysé n’est exécuté.
+
+Les règles de lecture seule suivent les fonctions simples importées par nom, par défaut, par espace de noms et par réexportation. Seules les sources JS/TS classées dans le contrôle sont disponibles. Les imports relatifs et les préfixes import_aliases approuvés sont résolus en mémoire. Le moteur ne consulte ni tsconfig ni les dépendances installées. Une cible locale absente ou ambiguë recevant directement le client reconnu entraîne ARCH_TS_UNVERIFIED. Le cache ne réutilise les résultats liés que si toutes les sources et leurs règles sont identiques.
+
+Les appels restent bornés à huit niveaux. Un paquet externe, un objet qui enveloppe le client, un rappel différé, des alias mutables ou une construction dynamique peuvent échapper à cette vérification. Conserver les tests métier isolés.
+
+The demo changes only the imported function in a disposable repository. A read passes, a write is blocked, an unknown method is reported as unverifiable and the restored read passes. The finding points to the caller under review. Inspect the helper for the operation itself. No audited project code runs.
+
+Read-only checks follow simple named, default, namespace and re-exported helpers. In-memory resolution uses only classified JS/TS sources, relative paths and approved import_aliases prefixes. No tsconfig or installed dependencies are read. Missing or ambiguous local helpers receiving a recognized client directly trigger ARCH_TS_UNVERIFIED. Linked results are reused only for a matching snapshot of all sources and rules.
+
+Calls remain bounded to eight levels. External packages, wrapped clients, deferred callbacks, mutable aliases and dynamic dispatch may escape this check. Retain isolated business tests.

@@ -15,11 +15,11 @@ import (
 func ServeDesktop(ctx context.Context, output io.Writer) error {
 	userConfig, e := os.UserConfigDir()
 	if e != nil {
-		return fmt.Errorf("dossier de configuration personnel indisponible")
+		return fmt.Errorf("%s", localized(english(ctx), "dossier de configuration personnel indisponible", "User configuration directory unavailable"))
 	}
 	userConfig, e = filepath.EvalSymlinks(userConfig)
 	if e != nil || !filepath.IsAbs(userConfig) {
-		return fmt.Errorf("dossier de configuration personnel indisponible")
+		return fmt.Errorf("%s", localized(english(ctx), "dossier de configuration personnel indisponible", "User configuration directory unavailable"))
 	}
 	initial := filepath.Join(userConfig, "VolcanoTech", "DevDoctor", desktopStoreName)
 	selected, existing, e := desktopSelect(initial, english(ctx))
@@ -29,7 +29,7 @@ func ServeDesktop(ctx context.Context, output io.Writer) error {
 	var c *projectCatalog
 	if existing {
 		if !strings.EqualFold(filepath.Ext(selected), ".json") {
-			return fmt.Errorf("sélectionnez un fichier d’approbation JSON")
+			return fmt.Errorf("%s", localized(english(ctx), "sélectionnez un fichier d’approbation JSON", "Select a JSON approval file"))
 		}
 		if !isManagedApproval(selected, initial) {
 			// Legacy/relocated manifest: the native picker supplies the only
@@ -41,7 +41,7 @@ func ServeDesktop(ctx context.Context, output io.Writer) error {
 		var digest string
 		c, digest, e = reopenGraphical(selected)
 		if e != nil {
-			return fmt.Errorf("configuration d’approbation invalide : choisissez le fichier original ou utilisez studio-open avec son empreinte")
+			return fmt.Errorf("%s", localized(english(ctx), "configuration d’approbation invalide : choisissez le fichier original ou utilisez studio-open avec son empreinte", "Invalid approval configuration. Choose the original file or use studio-open with its digest"))
 		}
 		a := c.approved[0]
 		message := fmt.Sprintf(localized(english(ctx), "Ouvrir cette configuration EXISTANTE sans changer sa référence ?\n\nProjet : %s\nCommit approuvé : %s\nPolitique SHA-256 : %s\nManifest SHA-256 : %s\n\nConservez l’empreinte hors des projets. Une application exécutée avec votre compte peut altérer des fichiers de votre compte : l’empreinte n’est pas une signature.", "Open this EXISTING configuration without changing the baseline?\n\nProject · %s\nApproved commit · %s\nPolicy SHA-256 · %s\nManifest SHA-256 · %s\n\nKeep the digest outside projects. Applications running as your user can modify your files. A digest does not replace a signature."), displayPlain(a.Project, 1024), a.Base, a.Digest, digest)
@@ -52,14 +52,14 @@ func ServeDesktop(ctx context.Context, output io.Writer) error {
 		// Files or project identities must not change during the dialog.
 		verified, e := loadPinnedCatalog(selected, digest)
 		if e != nil || !sameCatalogRoots(c, verified) {
-			return fmt.Errorf("configuration d’approbation modifiée depuis la confirmation")
+			return fmt.Errorf("%s", localized(english(ctx), "configuration d’approbation modifiée depuis la confirmation", "Approval configuration changed after confirmation"))
 		}
 		c = verified
 		bindDesktopApprovals(c, selected, digest, userConfig, desktopConfirm)
 	} else {
 		c, e = newCatalog([]string{selected})
 		if e != nil {
-			return fmt.Errorf("dossier du projet indisponible")
+			return fmt.Errorf("%s", localized(english(ctx), "dossier du projet indisponible", "Project folder unavailable"))
 		}
 		c.graphical = &graphicalOwner{storeBase: userConfig, confirm: desktopConfirm}
 	}
