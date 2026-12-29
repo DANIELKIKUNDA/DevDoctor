@@ -58,7 +58,12 @@ func serveStudioAuto(ctx context.Context, makeHandler func(string, string) http.
 	host := ln.Addr().String()
 	srv := &http.Server{Handler: makeHandler(host, prefix), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 105 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	url := "http://" + host + prefix
-	if english(ctx) {
+	if ctx.Value(planSessionKey{}) == true {
+		if english(ctx) {
+			url += "?lang=en"
+		}
+		fmt.Fprintf(output, "DevDoctor Studio · %s\nCtrl+C\n", url)
+	} else if english(ctx) {
 		url += "?lang=en"
 		fmt.Fprintf(output, "DevDoctor Studio — open in your browser · %s\nStop with Ctrl+C. No project files will be modified.\n", url)
 	} else {

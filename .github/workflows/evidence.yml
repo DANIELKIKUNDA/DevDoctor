@@ -1,7 +1,7 @@
 name: Architecture evidence
 on:
   push:
-    branches: [feat/architecture-evidence-v1, qualification/v1-rc7, qualification/devdoctor-international, qualification/rc13-studio, qualification/rc14-analyzers]
+    branches: [feat/architecture-evidence-v1, qualification/v1-rc7, qualification/devdoctor-international, qualification/rc13-studio, qualification/rc14-analyzers, qualification/rc15-blueprint]
 permissions:
   contents: read
 jobs:
@@ -43,7 +43,7 @@ jobs:
           go test -count=1 ./internal/architecture -run 'Test(EffectRules|ReadOnlySQLFunctionEffects|SmallMemoryBatches|PythonMissedDetections|TypeScriptMissedNetworkAPIs|ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
           go test -count=1 ./internal/cli ./internal/config -run 'Test(InternationalLanguage|ArchitectureReview|ArchitectureDelta|ArchitecturePolicy)' -v
           pkg=github.com/DANIELKIKUNDA/DevDoctor/internal/version
-          flags="-X $pkg.Version=1.0.0-rc.14-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
+          flags="-X $pkg.Version=1.0.0-rc.15-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
           go build -ldflags "$flags" -trimpath ./cmd/devdoctor
           node scripts/international-smoke.cjs en
           node scripts/expected-test.cjs en

@@ -147,7 +147,22 @@ type browseInfo struct {
 	image              int32
 }
 
+func init() {
+	chooseBlueprintFolder = func(en bool) (string, error) {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		if err := initNativeDialogs(); err != nil {
+			return "", err
+		}
+		return pickFolderTitle(en, localized(en, "Choisissez un dossier vide ou un espace DevDoctor déjà créé", "Select an empty folder or an existing DevDoctor workspace"))
+	}
+}
+
 func pickProjectFolder(en bool) (string, error) {
+	return pickFolderTitle(en, localized(en, "Sélectionnez le dossier racine de votre dépôt Git", "Select the root of your Git repository"))
+}
+
+func pickFolderTitle(en bool, caption string) (string, error) {
 	// SHBrowseForFolder's modern style requires an STA apartment.
 	r, _, _ := oleInitialize.Call(0)
 	if r != 0 && r != 1 {
@@ -155,7 +170,7 @@ func pickProjectFolder(en bool) (string, error) {
 	}
 	defer oleUninitialize.Call()
 	display := make([]uint16, 260)
-	title := wide(localized(en, "Sélectionnez le dossier racine de votre dépôt Git", "Select the root of your Git repository"))
+	title := wide(caption)
 	info := browseInfo{displayName: &display[0], title: title, flags: 0x1 | 0x40 | 0x200}
 	item, _, _ := shBrowseForFolderW.Call(uintptr(unsafe.Pointer(&info)))
 	runtime.KeepAlive(info)

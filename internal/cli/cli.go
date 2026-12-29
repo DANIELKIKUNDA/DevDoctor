@@ -31,6 +31,7 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/runner"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/scheduler"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/security"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/studio"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/version"
 )
 
@@ -84,6 +85,8 @@ func (r *Runner) Run(args []string) int {
 		return ExitOK
 	}
 	switch commandArgs[0] {
+	case "blueprint":
+		return studio.Blueprint(studio.WithLanguage(r.deps.Context, opts.Lang), opts.Project, opts.ProjectExplicit, commandArgs[1:], r.deps.Stdout, r.deps.Stderr)
 	case "help":
 		opts.rootHelp(r.deps.Stdout)
 		return ExitOK

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DevDoctor · Studio</title>
+<link rel="stylesheet" href="blueprint.css">
+<body>
+<header><strong>DevDoctor</strong> <span>Studio &nbsp; / &nbsp; Volcano Tech</span><select id="lang" aria-label="Langue / Language"><option value="fr">Français</option><option value="en">English</option></select></header>
+<main>
+<small id="tag"></small>
+<h1 id="title"></h1><p id="intro"></p>
+<div class="grid">
+<section><h2 id="new"></h2>
+<label for="profile" id="architecture"></label>
+<select id="profile"><option value="clean-python">Clean Architecture · Python</option><option value="clean-web">Clean Architecture · JS / TS</option><option value="mvvm">MVVM · JS / TS</option><option value="components">Composants · JS / TS</option><option value="mvc-python">MVC · Python</option></select>
+<label for="mode" id="limit"></label><select id="mode"><option value="direct"></option><option value="paths"></option></select>
+<p id="explain"></p><div id="roles"></div>
+<details><summary id="read"></summary><pre id="preview"></pre></details>
+<button id="save" disabled></button><p id="dest"></p>
+</section>
+<section><h2 id="resume"></h2><p id="hint"></p>
+<label for="pin">SHA-256</label>
+<textarea rows="3" id="pin" spellcheck="false" maxlength="64"></textarea>
+<button id="copy" class="light"></button> <button id="check"></button>
+<div role="status" id="status"></div><p id="next"></p>
+<ul id="issues"></ul>
+<details id="detail" hidden><summary id="proof"></summary><pre id="report"></pre></details>
+</section></div>
+<footer id="foot"></footer>
+</main><script src="blueprint.js"></script></body></html>
