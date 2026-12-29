@@ -91,3 +91,28 @@ header{flex-wrap:wrap;gap:10px;height:auto;min-height:66px}
 header .locale{display:flex;align-items:center;gap:6px;margin:0;color:inherit}
 header #locale{width:auto;min-width:108px;padding:6px 10px;margin:0;border-radius:7px;background:#fff;color:#16324a;border:1px solid #b8c9d4;font:inherit;font-size:14px}
 @media(max-width:660px){header .pill{display:none}header .brand small{font-size:9px}header{padding:10px 12px}}
+.hero{padding:0 0 10px}.hero h1{font-size:30px;margin:3px 0 12px;overflow-wrap:anywhere}
+#scope{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;gap:10px}
+#scope>div{padding:12px 16px;min-width:0}#scope strong{font-size:23px;margin-top:3px}
+#scope-details{color:var(--muted);margin-top:10px;font-size:14px;overflow-wrap:anywhere}
+#scope-title{cursor:pointer;color:var(--blue);padding:6px 0}
+#scope-body{padding:0 12px 10px;max-height:280px;overflow:auto}
+#notice{padding:10px 15px;margin:0 0 18px;font-size:14px}
+#first-check,#trial-area{padding:20px 24px;margin:0 0 18px;border:1px solid #34776e;background:linear-gradient(115deg,#173138,#182737);border-radius:16px;overflow-wrap:anywhere}
+.first-row,#profile-roots{display:flex;align-items:center;flex-wrap:wrap;gap:9px;justify-content:space-between}
+#first-check h3{font-size:25px;margin:7px 0 2px}
+#first-check p{margin:4px 0 9px;line-height:1.45;color:#c7d6e1}
+#profile-roots{justify-content:flex-start;max-height:135px;overflow:auto}
+#profile-roots label{background:#12202e;color:var(--blue);font-size:14px;padding:5px 10px;border-radius:6px;max-width:100%}
+#profile-roots select{max-width:100%}
+#first-check #engine-status,.count{font-size:14px;color:var(--muted)}
+#first-check .toolbar{margin:13px 0 0}
+#trial-area{margin:15px 0}#trial-area h3{margin:0}
+#trial-items{padding-left:18px;max-height:270px}#trial-items p{margin:3px 0 10px}
+#trial-items:empty,#trial-feedback:empty{display:none}
+.limited-count,#first-check #engine-status.limited-count,#scope .limited-count{color:#ffc97d}
+@media(max-width:620px){
+ #scope{gap:5px}#scope>div{padding:10px 6px}#scope small{font-size:10px;letter-spacing:0;white-space:normal;overflow-wrap:anywhere;min-height:2.6em;display:block}
+ #scope strong{font-size:20px}#first-check,#trial-area{padding:14px}#first-check .toolbar button{width:100%}
+ #scope-title{font-size:13px}.hero h1{font-size:24px}#notice{margin-bottom:10px}
+}

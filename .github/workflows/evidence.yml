@@ -60,11 +60,13 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          set -euo pipefail
           python -m pip install --target "$RUNNER_TEMP/browsertest" playwright==1.55.0
           mkdir -p "$RUNNER_TEMP/portable"
           tar -xzf build-evidence/DevDoctor-Linux-preview.tar.gz -C "$RUNNER_TEMP/portable"
           (cd "$RUNNER_TEMP/portable" && sha256sum -c SHA256SUMS.txt)
           PYTHONPATH="$RUNNER_TEMP/browsertest" python scripts/studio-locale-test.py "$RUNNER_TEMP/portable"
+          PYTHONPATH="$RUNNER_TEMP/browsertest" python scripts/studio-profiles-test.py "$RUNNER_TEMP/portable" | tee build-evidence/studio-profiles.txt
       - name: Verify isolated behavior with disposable fixtures
         if: runner.os == 'Linux'
         shell: bash

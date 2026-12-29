@@ -1,0 +1,87 @@
+"""Black-box checks against packaged Studio. Only temporary projects are used."""
+import hashlib, os, shutil, subprocess as sp, sys, tempfile
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+binary = Path(sys.argv[1]).resolve() / 'devdoctor'
+evidence = Path('build-evidence')
+evidence.mkdir(exist_ok=True)
+cases = {
+    'mvvm': ['src/views','src/viewmodels','src/models','src/services'],
+    'mvc': ['src/views','src/controllers','src/models','src/services'],
+    'composants': ['src/pages','src/components','src/hooks','src/services'],
+    'mixed': ['web/views','web/viewmodels','web/models','web/services','api/src/domain','api/src/application','api/src/infrastructure'],
+    'ambiguous': ['src/views','src/controllers','src/viewmodels','src/models','src/services'],
+    'unknown': [],
+    'limited': ['src/views','src/viewmodels','src/models','src/services'],
+}
+def scan(root):
+    return {str(f.relative_to(root)):hashlib.sha256(f.read_bytes()).hexdigest() for f in root.rglob('*') if f.is_file()}
+
+with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
+    browser = pl.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),headless=True)
+    for kind,dirs in cases.items():
+        root = Path(tmp)/kind/'Volcano Campus'
+        root.mkdir(parents=True)
+        (root/'Screen.vue').write_text('<template/>')
+        (root/'README.txt').write_text('Example')
+        for d in dirs:
+            path = root/d
+            path.mkdir(parents=True)
+            data = "export const value = 1"
+            if path.name in ('views','components'):
+                data = "import {value} from '../services/item';\nfetch('/demo');"
+            (path/'item.ts').write_text(data)
+        env = dict(PATH=os.environ['PATH'] if kind!='limited' else tmp,HOME=tmp,TMPDIR=tmp,DEVDOCTOR_TYPESCRIPT_MODULE=str(binary.parent/'providers/typescript.js'))
+        before = scan(root)
+        server = sp.Popen([binary,'--lang','fr','--project',root,'studio'],env=env,stdout=sp.PIPE,stderr=sp.PIPE,text=True)
+        try:
+            url = server.stdout.readline().strip().split()[-1]
+            for lang in ('fr','en'):
+                mobile = lang=='en'
+                width = 390 if mobile else 1366
+                page = browser.new_page(viewport={'width':width,'height':870})
+                errors = []
+                page.on('pageerror',lambda e:errors.append(str(e)))
+                page.set_default_timeout(14000)
+                page.goto(url.split('?')[0]+'?lang='+lang,wait_until='networkidle')
+                def txt(k):return page.locator('#'+k).inner_text()
+                assert not errors,errors
+                print(kind,lang,txt('profile-name'),txt('engine-status'),flush=True)
+                assert txt('sources')==str(1+len(dirs)) and txt('unsupported')=='1' and txt('supported')==str(len(dirs))
+                assert page.evaluate('document.documentElement.scrollWidth')<=width
+                if kind in ('mixed','mvvm','unknown','ambiguous'):
+                    page.screenshot(path=evidence/f'rc13-{kind}-{lang}.png',full_page=mobile)
+                if kind=='unknown':
+                    assert page.is_disabled('#instant')
+                elif kind=='limited':
+                    assert 'Node.js' in txt('engine-status') and not page.is_checked('#ts')
+                else:
+                    if kind=='ambiguous':
+                        assert page.is_disabled('#instant')
+                        page.select_option('#profile-roots select','mvc')
+                    assert page.is_checked('#ts')
+                    assert page.locator('[name=preset]:checked').input_value()==('mvc' if kind=='ambiguous' else kind)
+                    with page.expect_response(lambda r:r.url.endswith('/trial'),timeout=30000) as result:
+                        page.click('#instant')
+                    assert result.value.ok,result.value.text()[:400]
+                    data = result.value.json()
+                    page.wait_for_function("document.querySelector('#trial-feedback').innerText.includes('violations')")
+                    print(txt('trial-feedback'),txt('trial-items')[:160],flush=True)
+                    assert 'ARCH_DEPENDENCY_FORBIDDEN' in txt('trial-items')
+                    assert data['provisional'] and data['inventory']['unsupported_files']==1
+                    assert page.evaluate('document.documentElement.scrollWidth')<=width
+                    if kind=='mvvm':
+                        page.locator('#trial-area').scroll_into_view_if_needed()
+                        page.screenshot(path=evidence/f'rc13-trial-{lang}.png')
+                    page.click('#architecture-steps [data-step="1"]')
+                    page.locator('#directories select').last.select_option('')
+                    assert page.is_hidden('#trial-area') and page.is_disabled('#download')
+                assert not errors,errors
+                page.close()
+        finally:
+            server.terminate()
+            server.wait(timeout=8)
+        assert before==scan(root)
+    browser.close()
+    print('Studio profiles OK · 7 projects × 2 languages · no project writes')

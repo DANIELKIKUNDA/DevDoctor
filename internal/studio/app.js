@@ -5,7 +5,107 @@ let qualityCurrent=null, qualityRevision=0, qualitySelection=new Set();
 let currentProposal=null, approvalEnabled=false, approvalBusy=false, approvedArchitecture=false;
 let inventory, activeSteps={architecture:0,quality:0}, assignments = new Map(), roots = new Set(), reads = new Set(), current = null, revision = 0;
 function node(tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;}
-function invalid(){revision++;current=null;currentProposal=null;updateApprovalButton();$('architecture-state').textContent=approvedArchitecture?translate('Proposition modifiée · référence inchangée'):translate('À configurer');$('download').disabled=true;$('result').hidden=true;$('feedback').textContent='';}
+function invalid(){$("trial-area").hidden=true;$("trial-feedback").textContent="";$("trial-items").replaceChildren();revision++;current=null;currentProposal=null;updateApprovalButton();$('architecture-state').textContent=approvedArchitecture?translate('Proposition modifiée · référence inchangée'):translate('À configurer');$('download').disabled=true;$('result').hidden=true;$('feedback').textContent='';}
+const ui=(fr,en)=>studioLanguage==='en'?en:fr;
+const names={'ddd-clean':'DDD + Clean',mvc:'MVC',mvvm:'MVVM',composants:ui('Composants','Components'),mixed:ui('Projet mixte','Mixed project')};
+const front={view:ui('Vue','View'),model:ui('Modèle','Model'),vm:'ViewModel',controller:ui('Contrôleur','Controller'),service:'Service',page:'Page',component:ui('Composant','Component'),hook:'Hook'};
+Object.assign(labels,front);
+const roles={mvc:['view','controller','model','service'],mvvm:['view','vm','model','service'],composants:['page','component','hook','service']};
+function allowed(k){
+ if(!k||k==='excluded'||preset()==='mixed')return true;
+ return roles[preset()]?roles[preset()].includes(k):!Object.hasOwn(front,k);
+}
+const manual=new Map(),resolved=new Map();
+function setRoles(){
+ assignments.clear();
+ for(const d of inventory.directories){
+  const parent=d.path.includes('/')?d.path.slice(0,d.path.lastIndexOf('/')):'.';
+  const root=resolved.get(parent);
+  const base=d.path.split('/').pop().replace(/[-_]/g,'').toLowerCase();
+  const guess={views:'view',view:'view',vues:'view',model:'model',models:'model',modeles:'model',viewmodels:'vm',viewmodel:'vm',vm:'vm',controllers:'controller',controller:'controller',controleurs:'controller',components:'component',composants:'component',hooks:'hook',composables:'hook',screens:'page',pages:'page',services:'service',service:'service',data:'service',domain:'domain',application:'application',infrastructure:'infrastructure',interfaces:'interfaces'}[base];
+  const detected=root?(roles[root]?roles[root].includes(guess):!Object.hasOwn(front,guess))?guess:'':d.suggested;
+  const v=manual.has(d.path)?manual.get(d.path):detected;
+  if(v&&Object.hasOwn(labels,v)&&allowed(v)&&![...assignments.keys()].some(parent=>d.path.startsWith(parent+'/')))assignments.set(d.path,v);
+ }
+}
+function chooseProfile(){
+ const profiles=inventory.profiles||[];
+ const kinds=new Set(profiles.map(r=>r.models.length===1?r.models[0]:resolved.get(r.path)));
+ const pending=kinds.has(undefined);
+ const kind=pending?'':kinds.size>1?'mixed':[...kinds][0];
+ if(kind)document.querySelector('input[name=preset][value="'+kind+'"]').checked=true;
+ $('profile-name').textContent=!inventory.sources?ui('Aucune source analysable','No eligible sources'):pending?ui('Quel modèle utilisez-vous ?','Which model do you use?'):names[kind]||ui('Choisissez votre architecture','Choose your architecture');
+ $('profile-detail').textContent=!inventory.sources?ui('Vérifiez les formats et les exclusions dans le périmètre. Aucun résultat global disponible.','Check file types and exclusions in scope. No overall result is available.'):pending?ui('Plusieurs modèles correspondent à ces dossiers. Choisissez pour chaque racine.','Several models match these folders. Select one per root.'):kind?ui('Suggestion basée sur les noms des dossiers. Vérifiez les rôles avant approbation.','Based on folder names. Review roles before approval.'):ui('Les noms des dossiers ne suffisent pas à identifier un modèle.','Folder names alone do not identify a model.');
+ $('instant').disabled=!kind||!inventory.sources;
+ $('adjust').textContent=kind?ui('Ajuster les dossiers','Edit folders'):ui('Choisir un modèle','Choose a model');
+ $('adjust').onclick=()=>{switchTab('architecture');showStep('architecture',kind?1:0,true);};
+ setRoles();render();invalid();
+}
+function showInventory(){
+ const c=inventory.coverage;
+ document.body.dataset.remember=inventory.remember_language?'yes':'no';
+ $('project').textContent=inventory.project;
+ $('sources').textContent=c.source_files;$('supported').textContent=inventory.sources;$('unsupported').textContent=c.unsupported_files;
+ if(c.unsupported_files)$('unsupported').className='limited-count';
+ const langs=Object.entries(c.languages||{}).sort((a,b)=>b[1].discovered-a[1].discovered);
+ $('scope-title').textContent=ui('Périmètre','Scope')+'  ·  '+(langs.slice(0,4).map(([k,v])=>k+' '+v.discovered).join('  ·  ')||ui('Langage indéterminé','Unknown language'))+(langs.length>4?'  +'+(langs.length-4):'')+'  ·  '+inventory.other_files+ui(' autres fichiers',' other files');
+ const body=$('scope-body');
+ body.append(node('p',langs.map(([k,v])=>k+' '+v.discovered).join(' · ')),node('p',inventory.excluded_directories+ui(' dossiers techniques ou masqués ignorés sans compter leur contenu. ',' technical or hidden folders skipped without counting their contents. ')+inventory.other_files+ui(' fichiers hors des extensions reconnues. Liens ignorés.',' files outside recognized extensions. Links skipped.')));
+ for(const [k,title] of [['unsupported',ui('Sans analyseur','Unsupported')],['excluded',ui('Sources écartées','Excluded sources')]]){
+  const paths=c[k+'_paths']||[];body.append(node('strong',title+' · '+c[k+'_files']));
+  if(paths.length)body.append(node('pre',paths.slice(0,50).join('\n')+(paths.length>50?'\n…':'')));
+  else body.append(node('br'));
+ }
+ const js=langs.some(([k,v])=>['JavaScript','TypeScript'].includes(k)&&v.discovered>v.unsupported);
+ $('ts').checked=js&&inventory.ast_ready;
+ $('engine-status').textContent=js?inventory.ast_ready?ui('JS/TS · Analyse approfondie disponible','JS/TS · Deep analysis available'):ui('JS/TS limité. Vérifiez Node.js et le fournisseur TypeScript, puis relancez Studio.','Limited JS/TS. Check Node.js and the TypeScript provider, then restart Studio.'):'';
+ if(js&&!inventory.ast_ready)$('engine-status').className='limited-count';
+ for(const r of inventory.profiles||[]){
+  const label=node('label',r.path+'  ·  ');
+  if(r.models.length===1)label.append(node('strong',names[r.models[0]]));
+  else{
+   const pick=node('select');
+   pick.append(new Option(ui('Choisir…','Select…'),''));
+   for(const m of r.models)pick.append(new Option(names[m],m));
+   pick.onchange=()=>{resolved.set(r.path,pick.value||undefined);chooseProfile();};
+   label.append(pick);
+  }
+  $('profile-roots').append(label);
+ }
+ $('first-check').hidden=false;chooseProfile();
+}
+async function runTrial(){
+ if(!current||!currentProposal)return;
+ const requested=revision,hash=current.sha256,output=$('trial-feedback');
+ $('trial').disabled=true;$('trial-items').replaceChildren();output.className='';
+ output.textContent=ui('Analyse locale en cours…','Running local checks…');
+ try{
+  const r=await fetch('trial',{method:'POST',headers:{'X-DevDoctor-Language':studioLanguage,'Content-Type':'application/json'},body:JSON.stringify({proposal:currentProposal,policy_sha256:hash})});
+  if(!r.ok)throw Error(await r.text());
+  const t=await r.json();if(requested!==revision)return;
+  if(!t.provisional||t.policy_sha256!==hash)throw Error(ui('Régénérez la proposition.','Regenerate the proposal.'));
+  const c=t.inventory;
+  const partial=!c.checked_files||c.scope_status==='partial'||c.checked_files<c.source_files||c.limited_files||c.rejected_files;
+  output.className=t.violations?'error':partial||t.total?'limited-count':'ok';
+  output.textContent=[partial?ui('Couverture partielle','Partial coverage'):ui('Essai terminé','Trial finished'),c.checked_files+'/'+c.source_files+ui(' contrôlés dont ',' checked including ')+c.limited_files+ui(' limités',' limited'),c.unsupported_files+ui(' sans analyseur',' unsupported'),c.unclassified_files+ui(' non classés',' unassigned'),c.excluded_files+ui(' exclus',' excluded'),c.rejected_files+ui(' rejetés',' rejected'),t.violations+ui(' violations',' violations')].join(' · ');
+  for(const f of t.findings||[]){
+   const item=node('li'),code=f.code||'';
+   const msg=code.includes('HTTP')?ui('Déplacez l’appel HTTP vers un service.','Move the HTTP call to a service.'):code.includes('CYCLE')?ui('Vérifiez le cycle de dépendances.','Check the dependency cycle.'):code.includes('DEPENDENCY')?ui('Dépendance interdite. Passez par la couche prévue.','Forbidden dependency. Route through the intended layer.'):code.includes('IMPORT')?ui('Vérifiez cet import et la règle de la couche.','Check this import against the layer rule.'):ui('Vérifiez la règle et le fichier concernés.','Review the affected file and rule.');
+   item.append(node('strong',[f.file,f.line].filter(Boolean).join(':')+'  '+code),node('p',[msg,f.import].filter(Boolean).join(' ')));
+   $('trial-items').append(item);
+  }
+  if(t.total>50)output.textContent+=ui(' · 50 premiers constats sur ',' · First 50 findings of ')+t.total;
+ }catch(e){if(requested===revision){output.textContent=e.message;output.className='error';}}
+ finally{$('trial').disabled=false;}
+}
+$('trial').onclick=runTrial;
+$('instant').onclick=async()=>{
+ $('instant').disabled=true;
+ try{switchTab('architecture');showStep('architecture',3,true);await preview();if(current)await runTrial();}
+ finally{chooseInstantState();}
+};
+function chooseInstantState(){$('instant').disabled=!inventory.sources||!(inventory.profiles||[]).length||inventory.profiles.some(r=>r.models.length>1&&!resolved.get(r.path));}
+
 function render(){
  const q=$('search').value.toLowerCase(); const body=$('directories');body.replaceChildren();
  let shown=0;
@@ -14,8 +114,8 @@ function render(){
   if(!d.path.toLowerCase().includes(q)||(!$('all').checked&&!q&&!d.suggested&&!value))continue;
   if(shown>=300)continue;shown++;
   const row=node('tr'), select=node('select');select.setAttribute('aria-label',translate('Couche de ')+d.path);
-  for(const [k,v] of Object.entries(labels)){if(k==='excluded'&&!d.python)continue;const option=node('option',v);option.value=k;select.append(option);}
-  select.value=value;select.onchange=()=>{assignments.set(d.path,select.value);invalid();$('selected').textContent=[...assignments.values()].filter(x=>x&&x!=='excluded').length;};
+  for(const [k,v] of Object.entries(labels)){if((k==='excluded'&&!d.python)||!allowed(k))continue;const option=node('option',v);option.value=k;select.append(option);}
+  select.value=value;select.onchange=()=>{manual.set(d.path,select.value);assignments.set(d.path,select.value);invalid();$('selected').textContent=[...assignments.values()].filter(x=>x&&x!=='excluded').length;};
   row.append(node('td',d.path),node('td',String(d.sources)));const td=node('td');td.append(select);row.append(td);body.append(row);
  }
  $('selected').textContent=[...assignments.values()].filter(x=>x&&x!=='excluded').length;
@@ -125,7 +225,7 @@ async function preview(){
   $('preview-unclassified').hidden=!(current.unclassified_paths?.length);
   $('preview-unclassified-list').replaceChildren(...(current.unclassified_paths||[]).map(x=>node('li',x)));
   $('preview-excluded').hidden=!(current.excluded_paths?.length);$('preview-excluded-list').replaceChildren(...(current.excluded_paths||[]).map(x=>node('li',x)));
-  $('result').hidden=false;$('download').disabled=false;updateApprovalButton();$('feedback').className='ok';$('feedback').textContent=translate('Proposition valide. À relire avant approbation.');
+  $('trial-area').hidden=false;$('result').hidden=false;$('download').disabled=false;updateApprovalButton();$('feedback').className='ok';$('feedback').textContent=translate('Proposition valide. À relire avant approbation.');
  }catch(e){if(requested!==revision)return;$('feedback').className='error';$('feedback').textContent=translate(e.message);}
  finally{$('preview').disabled=false;}
 }
@@ -171,9 +271,9 @@ $('agent-command-copy').onclick=async()=>{
 loadApprovalState();
 $('download').onclick=()=>{if(!current)return;const url=URL.createObjectURL(new Blob([current.yaml],{type:'application/yaml;charset=utf-8'}));const a=node('a');a.href=url;a.download='devdoctor-architecture-proposition.yaml';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('preview').onclick=preview;
-$('search').oninput=render;$('all').onchange=render;$('clear').onclick=()=>{assignments.clear();invalid();render();};
+$('search').oninput=render;$('all').onchange=render;$('clear').onclick=()=>{manual.clear();assignments.clear();invalid();render();};
 $('file-search').oninput=renderReads;$('ts').onchange=invalid;$('dynamic-modules').onchange=invalid;$('strict-python-scope').onchange=invalid;
-for(const input of document.querySelectorAll('input[name=preset]'))input.onchange=()=>{$('cqrs').hidden=preset()!=='cqrs';invalid();};
+for(const input of document.querySelectorAll('input[name=preset]'))input.onchange=()=>{setRoles();render();$('cqrs').hidden=preset()!=='cqrs';invalid();};
 async function loadProjects(){
  try{
   const response=await fetch('projects');if(!response.ok)throw Error(translate('Liste des projets indisponible'));
@@ -194,9 +294,7 @@ async function loadProjects(){
 loadProjects();
 (async()=>{try{
  const r=await fetch('inventory');if(!r.ok)throw Error(await r.text()||translate('Inventaire indisponible'));inventory=await r.json();
- $('project').textContent=inventory.project;$('sources').textContent=inventory.sources;
- $('notice').textContent+=' '+inventory.excluded_directories+translate(' dossier(s) techniques ou masqués exclus de l’inventaire.');
- for(const d of inventory.directories){if(d.suggested && ![...assignments.keys()].some(parent=>d.path.startsWith(parent+'/')))assignments.set(d.path,d.suggested);}
+ showInventory();
  roots=new Set(inventory.python_roots);
  $('python-section').hidden=inventory.python_files.length===0;render();renderRoots();renderReads();renderQuality();for(const id of ['home-architecture','home-quality','tab-architecture','tab-quality','tab-audits'])$(id).disabled=false;
  }catch(e){$('notice').textContent=translate(e.message);$('preview').disabled=true;$('quality-preview').disabled=true;}})();
