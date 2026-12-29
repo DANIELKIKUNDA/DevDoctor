@@ -51,6 +51,8 @@ jobs:
           node scripts/cross-file-demo.cjs en
           mkdir -p build-evidence providers
           cp "$ts/lib/typescript.js" providers/typescript.js
+          python -I scripts/qualification/ecole.py fr | tee build-evidence/ecole-fr.txt
+          python -I scripts/qualification/ecole.py en | tee build-evidence/ecole-en.txt
           python scripts/qualification/blueprint.py . > build-evidence/blueprint.json
           python scripts/qualification/contract15.py . > build-evidence/contract15.json
           python scripts/qualification/verifier.py . cible | tee build-evidence/qualification.txt

@@ -28,15 +28,15 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as tmp:
                 page.wait_for_selector('#roles span')
                 assert page.locator('#lang').input_value()==lang
                 page.select_option('#profile','mvvm')
-                page.wait_for_function("document.querySelector('#roles').textContent.includes('viewmodels')")
+                page.locator("#roles span").filter(has_text="viewmodels").first.wait_for()
                 page.select_option('#profile','clean-python')
-                page.wait_for_function("document.querySelector('#roles').textContent.includes('domain')")
+                page.locator("#roles span").filter(has_text="domain").first.wait_for()
                 page.fill('#pin',pin)
                 for state,content in [('blocked',b'from infrastructure.pay import balance\n'),('clear',b'def balance(): return 60\n')]:
                     svc.write_bytes(content)
                     page.click('#check')
                     page.wait_for_selector('#status[data-state='+state+']')
-                    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+                    assert page.evaluate('() => document.documentElement.scrollWidth <= window.innerWidth')
                     if state=='blocked':
                         assert 'ARCH_DEPENDENCY_FORBIDDEN' in page.locator('#issues').inner_text()
                         page.screenshot(path=str(evidence/f'plan-{lang}-{width}.png'),full_page=True)
