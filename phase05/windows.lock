@@ -1,0 +1,5 @@
+tree_sitter==0.27.0 --hash=sha256:0f0f07dadd989cfc18f58443385f34f14cf71e68921aece953d6c359ddad028e
+tree_sitter_c_sharp==0.25.1 --hash=sha256:5724b6db5345825d0289fbc1612537c53cf380c74e551bcd2213934f5ee3ac5c
+tree_sitter_dart==0.1.0 --hash=sha256:ee1d5f2109d2a206583227cfc4e2b0890f48700a0796207c2eecb5c3d7f23f63
+tree_sitter_java==0.23.5 --hash=sha256:1ee45e790f8d31d416bc84a09dac2e2c6bc343e89b8a2e1d550513498eedfde7
+tree_sitter_php==0.26.0 --hash=sha256:cb53a238c90f25b433159cc105f35694cccdb8c704fcf4aa97aafcc34ca7f45b
