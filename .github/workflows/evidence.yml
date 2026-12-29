@@ -1,7 +1,7 @@
 name: Architecture evidence
 on:
   push:
-    branches: [feat/architecture-evidence-v1, qualification/v1-rc7, qualification/devdoctor-international, qualification/rc13-studio]
+    branches: [feat/architecture-evidence-v1, qualification/v1-rc7, qualification/devdoctor-international, qualification/rc13-studio, qualification/rc14-analyzers]
 permissions:
   contents: read
 jobs:
@@ -41,7 +41,7 @@ jobs:
           go test -count=1 ./internal/architecture -run 'Test(EffectRules|ReadOnlySQLFunctionEffects|SmallMemoryBatches|PythonMissedDetections|TypeScriptMissedNetworkAPIs|ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
           go test -count=1 ./internal/cli ./internal/config -run 'Test(InternationalLanguage|ArchitectureReview|ArchitectureDelta|ArchitecturePolicy)' -v
           pkg=github.com/DANIELKIKUNDA/DevDoctor/internal/version
-          flags="-X $pkg.Version=1.0.0-rc.13-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
+          flags="-X $pkg.Version=1.0.0-rc.14-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
           go build -ldflags "$flags" -trimpath ./cmd/devdoctor
           node scripts/international-smoke.cjs en
           node scripts/expected-test.cjs en
@@ -61,6 +61,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/uitest" --ignore-scripts --no-audit --no-fund playwright-core@1.55.0
+          export DEVDOCTOR_PLAYWRIGHT_MODULE="$RUNNER_TEMP/uitest/node_modules/playwright-core"
+          export DEVDOCTOR_CHROMIUM_PATH="$(command -v google-chrome)"
+          DEVDOCTOR_GRAPHICAL_BROWSER=1 go test -count=1 ./internal/studio -run '^TestLegacyGraphical' -v | tee build-evidence/reopen.txt
           python -m pip install --target "$RUNNER_TEMP/browsertest" playwright==1.55.0
           mkdir -p "$RUNNER_TEMP/portable"
           tar -xzf build-evidence/DevDoctor-Linux-preview.tar.gz -C "$RUNNER_TEMP/portable"
@@ -76,12 +80,12 @@ jobs:
           image=$(docker image inspect --format '{{.Id}}' busybox:1.37.0)
           test -n "$image"
           DEVDOCTOR_BEHAVIOR_DOCKER_IMAGE_ID="$image" go test -count=1 ./internal/behavioraudit -run '^TestDockerBehaviorIntegration$' -v | tee build-evidence/docker-test.txt
-      - name: Verify native Windows dialogs with Cancel only
+      - name: Verify native Windows language, resume and cancellation
         if: runner.os == 'Windows'
         shell: bash
         run: |
           set -euo pipefail
-          DEVDOCTOR_TEST_DIALOGS=1 go test -count=1 -timeout 75s ./internal/studio -run '^TestWindowsNativeCancel$' -v | tee build-evidence/windows-dialogs.txt
+          DEVDOCTOR_TEST_DIALOGS=1 go test -count=1 -timeout 75s ./internal/studio -run '^TestWindows(NativeCancel|ResumeAndLanguage)$' -v | tee build-evidence/windows-dialogs.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

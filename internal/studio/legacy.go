@@ -163,6 +163,10 @@ func (l *legacyLoader) open(w http.ResponseWriter, r *http.Request, host string)
 		return
 	}
 	bindDesktopApprovals(verified, l.manifest, input.Digest, l.storeBase, l.confirm)
+	if os.Getenv("DEVDOCTOR_REMEMBER_LANGUAGE") == "1" {
+		verified.languageBase = l.storeBase
+		verified.rememberLanguage(r.Header.Get("X-DevDoctor-Language") == "en")
+	}
 	l.stateMu.Lock()
 	l.catalog = verified
 	l.stateMu.Unlock()

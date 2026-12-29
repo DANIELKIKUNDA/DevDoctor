@@ -77,6 +77,7 @@ function showInventory(){
  }
  $('first-check').hidden=false;chooseProfile();
 }
+function units(n,one,many){return n+' '+(n===1?one:many);}
 async function runTrial(){
  if(!current||!currentProposal)return;
  const requested=revision,hash=current.sha256,output=$('trial-feedback');
@@ -90,7 +91,7 @@ async function runTrial(){
   const c=t.inventory;
   const partial=!c.checked_files||c.scope_status==='partial'||c.checked_files<c.source_files||c.limited_files||c.rejected_files;
   output.className=t.violations?'error':partial||t.total?'limited-count':'ok';
-  output.textContent=[partial?ui('Couverture partielle','Partial coverage'):ui('Essai terminé','Trial finished'),c.checked_files+'/'+c.source_files+ui(' contrôlés dont ',' checked including ')+c.limited_files+ui(' limités',' limited'),c.unsupported_files+ui(' sans analyseur',' unsupported'),c.unclassified_files+ui(' non classés',' unassigned'),c.excluded_files+ui(' exclus',' excluded'),c.excluded_directory_count+ui(' dossiers ignorés',' folders skipped'),c.rejected_files+ui(' rejetés',' rejected'),t.violations+ui(' violations',' violations')].join(' · ');
+  output.textContent=[partial?ui('Couverture partielle','Partial coverage'):ui('Essai terminé','Trial finished'),c.checked_files+'/'+c.source_files+ui(c.checked_files===1?' contrôlé dont ':' contrôlés dont ',' checked including ')+units(c.limited_files,ui('limité','limited'),ui('limités','limited')),c.unsupported_files+ui(' sans analyseur',' unsupported'),units(c.unclassified_files,ui('non classé','unassigned'),ui('non classés','unassigned')),c.excluded_files+ui(' exclus',' excluded'),units(c.excluded_directory_count,ui('dossier ignoré','folder skipped'),ui('dossiers ignorés','folders skipped')),units(c.rejected_files,ui('rejeté','rejected'),ui('rejetés','rejected')),units(t.violations,'violation','violations')].join(' · ');
   for(const f of t.findings||[]){
    const item=node('li'),code=f.code||'';
    const msg=code==='ARCH_NONREGULAR_SOURCE'?ui('Vérifiez le type de fichier. Cette entrée a été rejetée.','Check the file type. This entry was rejected.'):code.includes('HTTP')?ui('Déplacez l’appel HTTP vers un service.','Move the HTTP call to a service.'):code.includes('CYCLE')?ui('Vérifiez le cycle de dépendances.','Check the dependency cycle.'):code.includes('DEPENDENCY')?ui('Dépendance interdite. Passez par la couche prévue.','Forbidden dependency. Route through the intended layer.'):code.includes('IMPORT')?ui('Vérifiez cet import et la règle de la couche.','Check this import against the layer rule.'):ui('Vérifiez la règle et le fichier concernés.','Review the affected file and rule.');
