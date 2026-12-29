@@ -22,7 +22,12 @@ func ServeDesktop(ctx context.Context, output io.Writer) error {
 		return fmt.Errorf("%s", localized(english(ctx), "dossier de configuration personnel indisponible", "User configuration directory unavailable"))
 	}
 	initial := filepath.Join(userConfig, "VolcanoTech", "DevDoctor", desktopStoreName)
-	selected, existing, e := desktopSelect(initial, english(ctx))
+	en := english(ctx)
+	if os.Getenv("DEVDOCTOR_REMEMBER_LANGUAGE") == "1" && os.Getenv("DEVDOCTOR_LANG") == "" {
+		en = savedLanguage(userConfig, en)
+	}
+	selected, existing, e := selectWithLanguage(initial, &en)
+	ctx = WithLanguage(ctx, localized(en, "fr", "en"))
 	if e != nil || selected == "" {
 		return e // cancel does not write or launch anything
 	}
@@ -62,6 +67,10 @@ func ServeDesktop(ctx context.Context, output io.Writer) error {
 			return fmt.Errorf("%s", localized(english(ctx), "dossier du projet indisponible", "Project folder unavailable"))
 		}
 		c.graphical = &graphicalOwner{storeBase: userConfig, confirm: desktopConfirm}
+	}
+	if os.Getenv("DEVDOCTOR_REMEMBER_LANGUAGE") == "1" {
+		c.languageBase = userConfig
+		c.rememberLanguage(en)
 	}
 	return serveStudioAuto(ctx, c.handler, output, desktopOpenBrowser)
 }

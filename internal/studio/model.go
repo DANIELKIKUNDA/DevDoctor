@@ -43,8 +43,6 @@ type overview struct {
 	SuggestedPreset string                       `json:"suggested_preset,omitempty"`
 	Ambiguous       bool                         `json:"ambiguous"`
 	OtherFiles      int                          `json:"other_files"`
-	OtherExamples   []string                     `json:"other_examples"`
-	OmittedDirs     []string                     `json:"omitted_dirs"`
 	ASTReady        bool                         `json:"ast_ready"`
 }
 
@@ -113,9 +111,6 @@ func Scan(root string) (Snapshot, error) {
 		if d.IsDir() {
 			if skipDir(d.Name()) || !safe(rel) {
 				s.ExcludedDirectories++
-				if safe(rel) && len(s.OmittedDirs) < 100 {
-					s.OmittedDirs = append(s.OmittedDirs, rel)
-				}
 				return filepath.SkipDir
 			}
 			return nil
@@ -125,9 +120,6 @@ func Scan(root string) (Snapshot, error) {
 		}
 		if !source(rel) {
 			s.OtherFiles++
-			if len(s.OtherExamples) < 40 {
-				s.OtherExamples = append(s.OtherExamples, rel)
-			}
 			return nil
 		}
 		if s.Coverage.SourceFiles >= 20000 {

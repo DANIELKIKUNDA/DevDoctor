@@ -97,22 +97,31 @@ func nativeMessage(text string, buttons uintptr) (uintptr, error) {
 }
 
 func desktopSelect(initial string, locale ...bool) (string, bool, error) {
+	en := len(locale) > 0 && locale[0]
+	return selectWithLanguage(initial, &en)
+}
+
+func selectWithLanguage(initial string, en *bool) (string, bool, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	en := len(locale) > 0 && locale[0]
-	answer, e := nativeMessage(localized(en, "Avez-vous déjà créé une configuration approuvée DevDoctor (même au terminal) ?\n\nOui : ouvrir une configuration existante.\nNon : sélectionner un projet et créer une nouvelle configuration.\nAnnuler : quitter.", "Have you already approved a DevDoctor configuration?\n\nYes opens an existing configuration.\nNo selects a project and starts a new configuration.\nCancel exits."), mbYesNoCancel)
-	if e != nil {
-		return "", false, e
+	for {
+		action, err := chooseStudioAction(*en)
+		if err != nil {
+			return "", false, err
+		}
+		switch action {
+		case 101:
+			path, err := pickProjectFolder(*en)
+			return path, false, err
+		case 102:
+			path, err := pickApprovalFile(initial, *en)
+			return path, true, err
+		case 103:
+			*en = !*en
+		default:
+			return "", false, nil
+		}
 	}
-	if answer == idYes {
-		path, e := pickApprovalFile(initial, en)
-		return path, true, e
-	}
-	if answer == idNo {
-		path, e := pickProjectFolder(en)
-		return path, false, e
-	}
-	return "", false, nil
 }
 
 func desktopConfirm(ctx context.Context, text string) (bool, error) {

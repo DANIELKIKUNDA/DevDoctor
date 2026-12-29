@@ -1,8 +1,13 @@
 @echo off
 setlocal DisableDelayedExpansion
+pushd "%~dp0" || exit /b 1
+set "DEVDOCTOR_REMEMBER_LANGUAGE=1"
+set "DEVDOCTOR_TYPESCRIPT_MODULE=%~dp0providers\typescript.js"
 "%~dp0devdoctor.exe" studio-desktop
 if errorlevel 1 (
-    echo.
-    echo DevDoctor Studio n'a pas pu demarrer.
+    echo Demarrage impossible. / Studio could not start.
+    popd
     pause
+    exit /b 1
 )
+popd

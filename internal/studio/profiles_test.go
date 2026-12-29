@@ -77,3 +77,25 @@ func TestStudioProfiles(t *testing.T) {
 		})
 	}
 }
+
+func TestStudioLanguageOutsideProject(t *testing.T) {
+	root, base := t.TempDir(), t.TempDir()
+	c, err := newCatalog([]string{root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.languageBase = root
+	c.rememberLanguage(true)
+	if savedLanguage(root, false) {
+		t.Fatal("unexpected preference in project")
+	}
+	c.languageBase = base
+	c.rememberLanguage(true)
+	if !savedLanguage(base, false) {
+		t.Fatal("English preference lost")
+	}
+	c.rememberLanguage(false)
+	if savedLanguage(base, true) {
+		t.Fatal("French preference lost")
+	}
+}

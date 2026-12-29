@@ -16,3 +16,7 @@ func desktopConfirm(context.Context, string) (bool, error) {
 func desktopOpenBrowser(string) error {
 	return fmt.Errorf("lanceur natif indisponible")
 }
+
+func selectWithLanguage(initial string, en *bool) (string, bool, error) {
+	return desktopSelect(initial, *en)
+}

@@ -33,6 +33,7 @@ type projectLink struct {
 }
 
 type projectCatalog struct {
+	languageBase     string
 	stateMu          sync.Mutex
 	roots            []projectRoot
 	mu               sync.Mutex // one inventory at a time; only the most recent snapshot is retained.
@@ -171,6 +172,16 @@ func (c *projectCatalog) handler(host, prefix string) http.Handler {
 		}
 		if path == "approval" || path == "approval-state" {
 			c.graphicalApproval(w, r, id, host, path)
+			return
+		}
+		if path == "language" && c.languageBase != "" && validStudioPost(r, host) {
+			lang := r.Header.Get("X-DevDoctor-Language")
+			if lang != "fr" && lang != "en" {
+				http.Error(w, "Invalid language", 400)
+				return
+			}
+			c.rememberLanguage(lang == "en")
+			w.WriteHeader(204)
 			return
 		}
 		if path == "trial" {
