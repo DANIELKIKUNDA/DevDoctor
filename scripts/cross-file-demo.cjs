@@ -21,7 +21,7 @@ try{
  fs.mkdirSync(path.join(root,'src'),{recursive:true});
  const caller=path.join(root,'src','read.ts'),fn=path.join(root,'src','helper.ts');
  const source='import {execute} from "./helper";\nexecute(db.payment);\n';
- const helper=body=>'export function execute(client:any){return client.'+body+';}\n';
+ const helper=body=>'export function execute(client:any){return client'+(body.startsWith('[')?'':'.')+body+';}\n';
  const rules='version: 1\nrequire_coverage: true\ntypescript_ast: true\ncoverage_scope: ["src/*.ts"]\ngroups:\n  read:\n    paths: ["src/*.ts"]\nrules:\n  read:\n    read_only_typescript_clients: ["db"]\n';
  fs.writeFileSync(policy,rules); fs.writeFileSync(caller,source);fs.writeFileSync(fn,helper('findMany()'));
  git('init','--template=','-q');git('add','.');git('commit','-qm','demo');
