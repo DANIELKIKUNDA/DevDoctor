@@ -52,7 +52,7 @@ function showInventory(){
  const langs=Object.entries(c.languages||{}).sort((a,b)=>b[1].discovered-a[1].discovered);
  $('scope-title').textContent=ui('Périmètre','Scope')+'  ·  '+(langs.slice(0,4).map(([k,v])=>k+' '+v.discovered).join('  ·  ')||ui('Langage indéterminé','Unknown language'))+(langs.length>4?'  +'+(langs.length-4):'')+'  ·  '+inventory.other_files+(inventory.other_files===1?ui(' autre fichier',' other file'):ui(' autres fichiers',' other files'));
  const body=$('scope-body');
- body.append(node('p',langs.map(([k,v])=>k+' '+v.discovered).join(' · ')),node('p',inventory.excluded_directories+ui(' dossiers techniques ou masqués ignorés sans compter leur contenu. ',' technical or hidden folders skipped without counting their contents. ')+ui('Autres fichiers hors extensions reconnues · ','Other files outside recognized extensions · ')+inventory.other_files+ui('. Liens ignorés.','. Links skipped.')));
+ body.append(node('p',langs.map(([k,v])=>k+' '+v.discovered).join(' · ')),node('p',units(inventory.excluded_directories,ui('dossier technique ou masqué ignoré. ','technical or hidden folder skipped. '),ui('dossiers techniques ou masqués ignorés. ','technical or hidden folders skipped. '))+ui('Autres fichiers hors extensions reconnues · ','Other files outside recognized extensions · ')+inventory.other_files+ui('. Liens ignorés.','. Links skipped.')));
  for(const [k,title] of [['unsupported',ui('Sans analyseur','Unsupported')],['excluded',ui('Sources écartées','Excluded sources')]]){
   const paths=c[k+'_paths']||[];body.append(node('strong',title+' · '+c[k+'_files']));
   if(paths.length)body.append(node('pre',paths.slice(0,50).join('\n')+(paths.length>50?'\n…':'')));
@@ -85,7 +85,15 @@ function showEvidence(a){
  const list=Object.entries(a.files).map(([key,n])=>(engines[key]||key)+' · '+n);
  holder.append(node('p',list.join('   /   ')));
  const limits=a.unlinked+a.dynamic;
- const detail=node('details'),label=node('summary',ui('Imports et dépendances','Imports and dependencies')+' · '+a.local+ui(' vers un fichier local',' linked to a local file')+' · '+a.unlinked+ui(' sans fichier local confirmé',' without a confirmed local file')+' · '+a.dynamic+ui(' dynamiques indéterminés',' unresolved dynamic'));
+ const detail=node('details'),label=node('summary',ui('Imports et dépendances','Imports and dependencies'));
+ const metrics=node('div');
+ metrics.className='import-metrics';
+ for(const [n,text] of [[a.local,ui('Fichier local identifié','Local file identified')],[a.unlinked,ui('Cible locale non confirmée','Local target unconfirmed')],[a.dynamic,ui('Import dynamique non résolu','Unresolved dynamic import')]]){
+  const cell=node('div'),total=node('strong',String(n));
+  cell.append(total,node('span',text));
+  metrics.append(cell);
+ }
+ holder.append(metrics);
  detail.append(label);
  if(limits){
   label.className='limited-count';
@@ -117,8 +125,9 @@ async function runTrial(){
   output.textContent=[partial?ui('Couverture partielle','Partial coverage'):ui('Essai terminé','Trial finished'),c.checked_files+'/'+c.source_files+ui(c.checked_files===1?' contrôlé dont ':' contrôlés dont ',' checked including ')+units(c.limited_files,ui('limité','limited'),ui('limités','limited')),c.unsupported_files+ui(' sans analyseur',' unsupported'),units(c.unclassified_files,ui('non classé','unassigned'),ui('non classés','unassigned')),c.excluded_files+ui(' exclus',' excluded'),units(c.excluded_directory_count,ui('dossier ignoré','folder skipped'),ui('dossiers ignorés','folders skipped')),units(c.rejected_files,ui('rejeté','rejected'),ui('rejetés','rejected')),units(t.violations,'violation','violations')].join(' · ');
   for(const f of t.findings||[]){
    const item=node('li'),code=f.code||'';
-   const msg=code==='ARCH_NONREGULAR_SOURCE'?ui('Vérifiez le type de fichier. Cette entrée a été rejetée.','Check the file type. This entry was rejected.'):code.includes('HTTP')?ui('Déplacez l’appel HTTP vers un service.','Move the HTTP call to a service.'):code.includes('CYCLE')?ui('Vérifiez le cycle de dépendances.','Check the dependency cycle.'):code.includes('DEPENDENCY')?ui('Dépendance interdite. Passez par la couche prévue.','Forbidden dependency. Route through the intended layer.'):code.includes('IMPORT')?ui('Vérifiez cet import et la règle de la couche.','Check this import against the layer rule.'):ui('Vérifiez la règle et le fichier concernés.','Review the affected file and rule.');
-   item.append(node('strong',[f.file,f.line].filter(Boolean).join(':')+'  '+code),node('p',[msg,f.import].filter(Boolean).join(' ')));
+   const msg=code==='ARCH_DYNAMIC_IMPORT_UNVERIFIABLE'?ui('La cible dépend d’une valeur calculée. Vérifiez les modules possibles.','The target depends on a computed value. Review the possible modules.'):code==='ARCH_NONREGULAR_SOURCE'?ui('Vérifiez le type de fichier. Cette entrée a été rejetée.','Check the file type. This entry was rejected.'):code.includes('HTTP')?ui('Déplacez l’appel HTTP vers un service.','Move the HTTP call to a service.'):code.includes('CYCLE')?ui('Vérifiez le cycle de dépendances.','Check the dependency cycle.'):code.includes('DEPENDENCY')?ui('Dépendance interdite. Passez par la couche prévue.','Forbidden dependency. Route through the intended layer.'):code.includes('IMPORT')?ui('Vérifiez cet import et la règle de la couche.','Check this import against the layer rule.'):ui('Vérifiez la règle et le fichier concernés.','Review the affected file and rule.');
+   item.append(node('strong',[f.file,f.line].filter(Boolean).join(':')),node('code',code),node('p',msg));
+   if(f.import)item.append(node('span',ui('Référence · ','Reference · ')+f.import));
    $('trial-items').append(item);
   }
   if(t.total>50)output.textContent+=ui(' · 50 premiers constats sur ',' · First 50 findings of ')+t.total;
@@ -133,6 +142,11 @@ $('instant').onclick=async()=>{
 };
 function chooseInstantState(){$('instant').disabled=!inventory.sources||!(inventory.profiles||[]).length||inventory.profiles.some(r=>r.models.length>1&&!resolved.get(r.path));}
 
+function showAssigned(){
+ const n=[...assignments.values()].filter(x=>x&&x!=='excluded').length;
+ $('selected').textContent=n;
+ $('selected').nextSibling.textContent=n===1?ui(' dossier classé',' folder assigned'):ui(' dossiers classés',' folders assigned');
+}
 function render(){
  const q=$('search').value.toLowerCase(); const body=$('directories');body.replaceChildren();
  let shown=0;
@@ -142,10 +156,10 @@ function render(){
   if(shown>=300)continue;shown++;
   const row=node('tr'), select=node('select');select.setAttribute('aria-label',translate('Couche de ')+d.path);
   for(const [k,v] of Object.entries(labels)){if((k==='excluded'&&!d.python)||!allowed(k))continue;const option=node('option',v);option.value=k;select.append(option);}
-  select.value=value;select.onchange=()=>{manual.set(d.path,select.value);assignments.set(d.path,select.value);invalid();$('selected').textContent=[...assignments.values()].filter(x=>x&&x!=='excluded').length;};
+  select.value=value;select.onchange=()=>{manual.set(d.path,select.value);assignments.set(d.path,select.value);invalid();showAssigned();};
   row.append(node('td',d.path),node('td',String(d.sources)));const td=node('td');td.append(select);row.append(td);body.append(row);
  }
- $('selected').textContent=[...assignments.values()].filter(x=>x&&x!=='excluded').length;
+ showAssigned();
  $('directory-count').textContent=shown+translate(' dossier(s) affiché(s) sur ')+inventory.directories.length+translate(' ; affinez la recherche si nécessaire.');
 }
 function checkbox(parent,value,checked,cb){

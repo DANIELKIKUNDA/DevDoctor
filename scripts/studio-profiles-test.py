@@ -96,6 +96,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
                     if kind=='manifest':
                         assert facts['unlinked']==1 and facts['dynamic']==1, facts
                         assert facts['examples'][0]['line']==3
+                        assert page.locator('.import-metrics strong').all_text_contents()==['1','1','1']
+                        assert ('valeur calculée' if lang=='fr' else 'computed value') in txt('trial-items')
                         page.locator('#trial-evidence summary').press('Enter')
                         page.locator('#trial-evidence').scroll_into_view_if_needed()
                         page.screenshot(path=evidence/f'rc14-evidence-{suffix}.png')

@@ -120,3 +120,19 @@ header #locale{width:auto;min-width:108px;padding:6px 10px;margin:0;border-radiu
 #trial-evidence{overflow-wrap:anywhere;font-size:14px;color:#c7d6e1}
 #trial-evidence summary{cursor:pointer;padding:6px 0}
 #trial-evidence p{margin:7px 0}
+
+.import-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.import-metrics div{display:flex;align-items:center;gap:10px;padding:11px;background:#102130;border:1px solid #36515d;border-radius:9px}
+.import-metrics strong{color:#edf3fa;font-size:21px;font-variant-numeric:tabular-nums}
+#trial-items{list-style:none;padding:0 6px 0 0;max-height:340px}
+#trial-items li{padding:8px 0 12px;border-bottom:1px solid #35505b}
+#trial-items li strong{color:#edf3fa}
+#trial-items li code{display:block;color:#a7cbef;font:12px/1.6 monospace}
+#trial-items li p{margin:2px 0 4px}
+#trial-items li span{color:#b1d1da;font-size:13px}
+@media(max-width:650px){
+ .import-metrics{grid-template-columns:1fr;gap:4px}
+ .import-metrics div{padding:6px 8px}
+ .import-metrics strong{font-size:17px;min-width:18px}
+ #trial-items li code{font-size:11px}
+}
