@@ -225,6 +225,9 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 	finishRules := stopTiming(ctx, "resolution_and_rules")
 	defer finishRules()
 	trace, _ := ctx.Value(evidenceKey{}).(*AnalyzerEvidence)
+	if trace != nil {
+		trace.index(files)
+	}
 	for _, rel := range files {
 		from := classify.groupFor(rel)
 		contextID := contextOwners[rel]
@@ -262,7 +265,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			return r, err
 		}
 		if trace != nil {
-			trace.record(tree, engine, rel, facts)
+			trace.record(engine, rel, facts, p.ImportAliases)
 		}
 		deps := facts.imports
 		r.CheckedFiles++
@@ -472,21 +475,8 @@ func sourceDependencies(tree scanTree, path, rel, module, ext string, aliases ma
 	seen := map[string]bool{}
 	var out []sourceDependency
 	add := func(spec string, line int) {
-		target := ""
+		target := scriptBase(rel, spec, aliases)
 		contextTarget := ""
-		if strings.HasPrefix(spec, ".") {
-			target = filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(rel)), filepath.FromSlash(spec))))
-		} else {
-			longest := ""
-			for alias := range aliases {
-				if strings.HasPrefix(spec, alias) && len(alias) > len(longest) {
-					longest = alias
-				}
-			}
-			if longest != "" {
-				target = filepath.ToSlash(filepath.Clean(filepath.Join(aliases[longest], strings.TrimPrefix(spec, longest))))
-			}
-		}
 		if target != "" {
 			if strings.HasPrefix(target, "../") || target == ".." || filepath.IsAbs(target) {
 				target = ""
@@ -527,10 +517,28 @@ func sourceDependencies(tree scanTree, path, rel, module, ext string, aliases ma
 	return out, nil
 }
 
+func scriptBase(rel, spec string, aliases map[string]string) string {
+	target := ""
+	if strings.HasPrefix(spec, ".") {
+		target = filepath.ToSlash(filepath.Clean(filepath.Join(filepath.Dir(filepath.FromSlash(rel)), filepath.FromSlash(spec))))
+	} else {
+		longest := ""
+		for alias := range aliases {
+			if strings.HasPrefix(spec, alias) && len(alias) > len(longest) {
+				longest = alias
+			}
+		}
+		if longest != "" {
+			target = filepath.ToSlash(filepath.Clean(filepath.Join(aliases[longest], strings.TrimPrefix(spec, longest))))
+		}
+	}
+	return target
+}
+
 func jsContextTarget(root, candidate string) string {
 	return jsContextTargetInTree(scanTree{root: root}, candidate)
 }
-func jsContextTargetInTree(tree scanTree, candidate string) string {
+func scriptCandidates(candidate string) []string {
 	paths := []string{candidate}
 	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
 		paths = append(paths, candidate+ext)
@@ -541,7 +549,11 @@ func jsContextTargetInTree(tree scanTree, candidate string) string {
 	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
 		paths = append(paths, candidate+"/index"+ext)
 	}
-	for _, rel := range paths {
+	return paths
+}
+
+func jsContextTargetInTree(tree scanTree, candidate string) string {
+	for _, rel := range scriptCandidates(candidate) {
 		if st, err := tree.stat(rel, false); err == nil && st.Mode().IsRegular() {
 			return rel
 		}

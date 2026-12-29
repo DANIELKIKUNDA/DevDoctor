@@ -42,8 +42,9 @@ func TestAdapterBoundedEvidence(t *testing.T) {
 	for n := 1; n <= 40; n++ {
 		facts.imports = append(facts.imports, sourceDependency{Import: "PRIVATE_MODULE", Line: n})
 	}
-	facts.imports = append(facts.imports, sourceDependency{TargetRel: "src/local.ts", Line: 42})
-	e.record(scanTree{}, scriptAdapter.id, "src/view.ts", facts)
+	facts.imports = append(facts.imports, sourceDependency{Import: "./local", TargetRel: "src/local.ts", Line: 42})
+	e.index([]string{"src/local.ts"})
+	e.record(scriptAdapter.id, "src/view.ts", facts, nil)
 	b, err := json.Marshal(e)
 	if err != nil || strings.Contains(string(b), "PRIVATE_MODULE") || e.Local != 1 || e.Unlinked != 40 || len(e.Examples) != 8 || e.Examples[7].Line != 8 {
 		t.Fatalf("unexpected import evidence %s", b)

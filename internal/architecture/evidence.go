@@ -2,7 +2,6 @@ package architecture
 
 import (
 	"context"
-	"strings"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 )
@@ -12,6 +11,8 @@ import (
 type evidenceKey struct{}
 
 type AnalyzerEvidence struct {
+	selected map[string]bool
+
 	Contract int            `json:"contract"`
 	Files    map[string]int `json:"files"`
 	Local    int            `json:"local"`
@@ -26,7 +27,14 @@ type limitExample struct {
 	Reason string `json:"reason"`
 }
 
-func (e *AnalyzerEvidence) record(tree scanTree, engine, rel string, facts fileFacts) {
+func (e *AnalyzerEvidence) index(files []string) {
+	e.selected = make(map[string]bool, len(files))
+	for _, path := range files {
+		e.selected[path] = true
+	}
+}
+
+func (e *AnalyzerEvidence) record(engine, rel string, facts fileFacts, aliases map[string]string) {
 	e.Files[engine]++
 	e.Dynamic += len(facts.unknown)
 	for _, dep := range facts.imports {
@@ -40,7 +48,22 @@ func (e *AnalyzerEvidence) record(tree scanTree, engine, rel string, facts fileF
 			reason = "package-only"
 		case target == "":
 			reason = "no-local-target"
-		case strings.HasSuffix(target, "/placeholder.ts") && !verifiedPlaceholder(tree, target):
+		case engine == scriptAdapter.id || engine == "js-ts-limited":
+			count := 0
+			for _, path := range scriptCandidates(scriptBase(rel, dep.Import, aliases)) {
+				if e.selected[path] {
+					count++
+				}
+			}
+			if count > 1 {
+				reason = "ambiguous"
+			} else if count == 1 && e.selected[target] {
+				e.Local++
+				continue
+			} else {
+				reason = "path-only"
+			}
+		case !e.selected[target]:
 			reason = "path-only"
 		default:
 			e.Local++
@@ -53,16 +76,12 @@ func (e *AnalyzerEvidence) record(tree scanTree, engine, rel string, facts fileF
 	}
 }
 
-func verifiedPlaceholder(tree scanTree, target string) bool {
-	info, err := tree.stat(target, false)
-	return err == nil && info.Mode().IsRegular()
-}
-
 func TrialWithEvidence(ctx context.Context, root string, policy config.ArchitecturePolicy) (Report, AnalyzerEvidence, error) {
 	e := AnalyzerEvidence{Contract: adapterContract, Files: map[string]int{}}
 	report, err := Trial(context.WithValue(ctx, evidenceKey{}, &e), root, policy)
 	if err != nil {
 		return Report{}, AnalyzerEvidence{}, err
 	}
+	e.selected = nil
 	return report, e, nil
 }

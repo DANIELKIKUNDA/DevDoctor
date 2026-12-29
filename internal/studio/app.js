@@ -91,7 +91,7 @@ function showEvidence(a){
   label.className='limited-count';
   detail.append(node('p',ui('Une bibliothèque externe ou un chemin non résolu peut rester sans cible locale. Vérifiez les alias et les dépendances avant approbation.','External libraries and unresolved paths may have no local target. Check aliases and dependencies before approval.')));
   for(const ex of a.examples||[]){
-   const reason=ex.reason==='package-only'?ui('Paquet Go, fichier non déterminé','Go package, file undetermined'):ex.reason==='path-only'?ui('Chemin sans fichier confirmé','Path without a confirmed file'):ui('Cible locale non établie','No established local target');
+   const reason=ex.reason==='ambiguous'?ui('Plusieurs fichiers possibles. Précisez le chemin.','Multiple matching files. Specify the path.'):ex.reason==='package-only'?ui('Paquet Go, fichier non déterminé','Go package, file undetermined'):ex.reason==='path-only'?ui('Chemin sans fichier confirmé','Path without a confirmed file'):ui('Cible locale non établie','No established local target');
    detail.append(node('p',ex.file+':'+ex.line+' · '+reason));
   }
   if(a.unlinked>8)detail.append(node('p',ui('Huit exemples affichés.','Showing eight examples.')));
