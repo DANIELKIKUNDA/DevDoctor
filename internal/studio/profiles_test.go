@@ -99,3 +99,36 @@ func TestStudioLanguageOutsideProject(t *testing.T) {
 		t.Fatal("French preference lost")
 	}
 }
+
+func TestComponentHintIsScoped(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{"src/ui", "src/routes", "src/services", "other/src/ui", "other/src/routes"} {
+		path := filepath.Join(root, dir)
+		if err := os.MkdirAll(path, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "item.ts"), []byte("export const x=1"), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(path, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, path), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("other/package.json", "{}")
+	write("package.json", "{invalid")
+	if s, err := Scan(root); err != nil || len(s.Profiles) != 0 {
+		t.Fatal("malformed package must not imply architecture")
+	}
+	write("package.json", "{\"dependencies\":{\"react\":\"PRIVATE_VERSION\",\"PRIVATE_MODULE\":\"*\"}}")
+	s, err := Scan(root)
+	if err != nil || s.SuggestedPreset != "composants" || len(s.Profiles) != 1 || s.Profiles[0].Evidence != "react" || s.Profiles[0].Path != "src" {
+		t.Fatalf("manifest scoped incorrectly: %+v %v", s.Profiles, err)
+	}
+	b, err := json.Marshal(s)
+	if err != nil || bytes.Contains(b, []byte("PRIVATE_")) {
+		t.Fatal("unexpected manifest content exposed")
+	}
+}

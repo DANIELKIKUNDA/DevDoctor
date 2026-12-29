@@ -10,8 +10,9 @@ import (
 // A stack is suggested only when the sibling roles tell a consistent story.
 // No global inference from a single folder called "services" or "models".
 type profileRoot struct {
-	Path   string   `json:"path"`
-	Models []string `json:"models"`
+	Path     string   `json:"path"`
+	Models   []string `json:"models"`
+	Evidence string   `json:"evidence,omitempty"`
 }
 
 var clientRoles = []string{"view", "vm", "model", "controller", "page", "component", "hook", "service"}
@@ -43,7 +44,7 @@ func profileRole(base string) string {
 	return ""
 }
 
-func (s *Snapshot) suggestProfiles() {
+func (s *Snapshot) suggestProfiles(hints map[string]string) {
 	byParent := map[string][]int{}
 	for i, d := range s.Directories {
 		key := filepath.ToSlash(filepath.Dir(d.Path))
@@ -51,10 +52,11 @@ func (s *Snapshot) suggestProfiles() {
 	}
 	kinds := map[string]bool{}
 	for parent, indices := range byParent {
+		hint := nearestHint(parent, hints)
 		have := map[string]bool{}
 		for _, i := range indices {
 			d := s.Directories[i]
-			have[profileRole(filepath.Base(d.Path))] = true
+			have[roleWithHint(d.Path, hint)] = true
 			have[d.Suggested] = true
 		}
 		var choices []string
@@ -75,7 +77,7 @@ func (s *Snapshot) suggestProfiles() {
 		if len(choices) == 0 {
 			continue
 		}
-		s.Profiles = append(s.Profiles, profileRoot{parent, choices})
+		s.Profiles = append(s.Profiles, profileRoot{parent, choices, hint})
 		if len(choices) > 1 {
 			s.Ambiguous = true
 			for _, i := range indices {
@@ -87,7 +89,7 @@ func (s *Snapshot) suggestProfiles() {
 		if roles := clientPresets[choices[0]]; roles != nil {
 			for _, i := range indices {
 				d := &s.Directories[i]
-				role := profileRole(filepath.Base(d.Path))
+				role := roleWithHint(d.Path, hint)
 				d.Suggested = ""
 				if contains(roles, role) {
 					d.Suggested = role
@@ -96,14 +98,13 @@ func (s *Snapshot) suggestProfiles() {
 		}
 	}
 	sort.Slice(s.Profiles, func(i, j int) bool { return s.Profiles[i].Path < s.Profiles[j].Path })
-	if s.Ambiguous {
-		return
-	}
-	for k := range kinds {
-		s.SuggestedPreset = k
-	}
-	if len(kinds) > 1 {
-		s.SuggestedPreset = "mixed"
+	if !s.Ambiguous {
+		for k := range kinds {
+			s.SuggestedPreset = k
+		}
+		if len(kinds) > 1 {
+			s.SuggestedPreset = "mixed"
+		}
 	}
 	// A directory such as api/ can be a project root rather than an interface.
 	for i := range s.Directories {

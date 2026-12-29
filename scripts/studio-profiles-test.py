@@ -13,6 +13,7 @@ cases = {
     'mixed': ['web/views','web/viewmodels','web/models','web/services','api/src/domain','api/src/application','api/src/infrastructure'],
     'ambiguous': ['src/views','src/controllers','src/viewmodels','src/models','src/services'],
     'unknown': [],
+    'manifest': ['src/ui','src/routes','src/services'],
     'limited': ['src/views','src/viewmodels','src/models','src/services'],
 }
 def scan(root):
@@ -25,13 +26,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
         root.mkdir(parents=True)
         (root/'Screen.vue').write_text('<template/>')
         (root/'README.txt').write_text('Example')
+        if kind=='manifest':
+            (root/'package.json').write_text('{"dependencies":{"react":"18"}}')
+        if kind=='mvc':
+            (root/'node_modules').mkdir()
+            (root/'node_modules/ignored.ts').write_text('ignored')
         for d in dirs:
             path = root/d
             path.mkdir(parents=True)
             data = "export const value = 1"
-            if path.name in ('views','components'):
+            if path.name in ('views','components','ui'):
                 data = "import {value} from '../services/item';\nfetch('/demo');"
             (path/'item.ts').write_text(data)
+        if kind=='mvc':
+            (root/'src/views/rejected.ts').symlink_to('absent')
         env = dict(PATH=os.environ['PATH'] if kind!='limited' else tmp,HOME=tmp,TMPDIR=tmp,DEVDOCTOR_TYPESCRIPT_MODULE=str(binary.parent/'providers/typescript.js'))
         before = scan(root)
         server = sp.Popen([binary,'--lang','fr','--project',root,'studio'],env=env,stdout=sp.PIPE,stderr=sp.PIPE,text=True)
@@ -60,8 +68,10 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
                     if kind=='ambiguous':
                         assert page.is_disabled('#instant')
                         page.select_option('#profile-roots select','mvc')
+                    if kind=='manifest':
+                        assert 'package.json / react' in txt('profile-roots')
                     assert page.is_checked('#ts')
-                    assert page.locator('[name=preset]:checked').input_value()==('mvc' if kind=='ambiguous' else kind)
+                    assert page.locator('[name=preset]:checked').input_value()==({'ambiguous':'mvc','manifest':'composants'}.get(kind,kind))
                     with page.expect_response(lambda r:r.url.endswith('/trial'),timeout=30000) as result:
                         page.click('#instant')
                     assert result.value.ok,result.value.text()[:400]
@@ -71,6 +81,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
                     assert 'ARCH_DEPENDENCY_FORBIDDEN' in txt('trial-items')
                     assert data['provisional'] and data['inventory']['unsupported_files']==1
                     assert page.evaluate('document.documentElement.scrollWidth')<=width
+                    if kind=='mvc':
+                        assert data['inventory']['rejected_files']==1 and data['inventory']['excluded_directory_count']>=1
+                        assert 'ARCH_NONREGULAR_SOURCE' in txt('trial-items')
                     if kind=='mvvm':
                         page.locator('#trial-area').scroll_into_view_if_needed()
                         page.screenshot(path=evidence/f'rc13-trial-{lang}.png')
@@ -84,4 +97,4 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
             server.wait(timeout=8)
         assert before==scan(root)
     browser.close()
-    print('Studio profiles OK · 7 projects × 2 languages · no project writes')
+    print('Studio profiles OK · 8 projects × 2 languages · no project writes')

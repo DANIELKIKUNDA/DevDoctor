@@ -23,7 +23,8 @@ function setRoles(){
   const root=resolved.get(parent);
   const base=d.path.split('/').pop().replace(/[-_]/g,'').toLowerCase();
   const guess={views:'view',view:'view',vues:'view',model:'model',models:'model',modeles:'model',viewmodels:'vm',viewmodel:'vm',vm:'vm',controllers:'controller',controller:'controller',controleurs:'controller',components:'component',composants:'component',hooks:'hook',composables:'hook',screens:'page',pages:'page',services:'service',service:'service',data:'service',domain:'domain',application:'application',infrastructure:'infrastructure',interfaces:'interfaces'}[base];
-  const detected=root?(roles[root]?roles[root].includes(guess):!Object.hasOwn(front,guess))?guess:'':d.suggested;
+  const guessedRole=inventory.profiles?.find(r=>r.path===parent)?.evidence?({ui:'component',routes:'page'}[base]||guess):guess;
+  const detected=root?(roles[root]?roles[root].includes(guessedRole):!Object.hasOwn(front,guessedRole))?guessedRole:'':d.suggested;
   const v=manual.has(d.path)?manual.get(d.path):detected;
   if(v&&Object.hasOwn(labels,v)&&allowed(v)&&![...assignments.keys()].some(parent=>d.path.startsWith(parent+'/')))assignments.set(d.path,v);
  }
@@ -33,6 +34,7 @@ function chooseProfile(){
  const kinds=new Set(profiles.map(r=>r.models.length===1?r.models[0]:resolved.get(r.path)));
  const pending=kinds.has(undefined);
  const kind=pending?'':kinds.size>1?'mixed':[...kinds][0];
+ $('cqrs').hidden=!!kind||preset()!=='cqrs';
  if(kind)document.querySelector('input[name=preset][value="'+kind+'"]').checked=true;
  $('profile-name').textContent=!inventory.sources?ui('Aucune source analysable','No eligible sources'):pending?ui('Quel modèle utilisez-vous ?','Which model do you use?'):names[kind]||ui('Choisissez votre architecture','Choose your architecture');
  $('profile-detail').textContent=!inventory.sources?ui('Vérifiez les formats et les exclusions dans le périmètre. Aucun résultat global disponible.','Check file types and exclusions in scope. No overall result is available.'):pending?ui('Plusieurs modèles correspondent à ces dossiers. Choisissez pour chaque racine.','Several models match these folders. Select one per root.'):kind?ui('Suggestion basée sur les noms des dossiers. Vérifiez les rôles avant approbation.','Based on folder names. Review roles before approval.'):ui('Les noms des dossiers ne suffisent pas à identifier un modèle.','Folder names alone do not identify a model.');
@@ -48,9 +50,9 @@ function showInventory(){
  $('sources').textContent=c.source_files;$('supported').textContent=inventory.sources;$('unsupported').textContent=c.unsupported_files;
  if(c.unsupported_files)$('unsupported').className='limited-count';
  const langs=Object.entries(c.languages||{}).sort((a,b)=>b[1].discovered-a[1].discovered);
- $('scope-title').textContent=ui('Périmètre','Scope')+'  ·  '+(langs.slice(0,4).map(([k,v])=>k+' '+v.discovered).join('  ·  ')||ui('Langage indéterminé','Unknown language'))+(langs.length>4?'  +'+(langs.length-4):'')+'  ·  '+inventory.other_files+ui(' autres fichiers',' other files');
+ $('scope-title').textContent=ui('Périmètre','Scope')+'  ·  '+(langs.slice(0,4).map(([k,v])=>k+' '+v.discovered).join('  ·  ')||ui('Langage indéterminé','Unknown language'))+(langs.length>4?'  +'+(langs.length-4):'')+'  ·  '+inventory.other_files+(inventory.other_files===1?ui(' autre fichier',' other file'):ui(' autres fichiers',' other files'));
  const body=$('scope-body');
- body.append(node('p',langs.map(([k,v])=>k+' '+v.discovered).join(' · ')),node('p',inventory.excluded_directories+ui(' dossiers techniques ou masqués ignorés sans compter leur contenu. ',' technical or hidden folders skipped without counting their contents. ')+inventory.other_files+ui(' fichiers hors des extensions reconnues. Liens ignorés.',' files outside recognized extensions. Links skipped.')));
+ body.append(node('p',langs.map(([k,v])=>k+' '+v.discovered).join(' · ')),node('p',inventory.excluded_directories+ui(' dossiers techniques ou masqués ignorés sans compter leur contenu. ',' technical or hidden folders skipped without counting their contents. ')+ui('Autres fichiers hors extensions reconnues · ','Other files outside recognized extensions · ')+inventory.other_files+ui('. Liens ignorés.','. Links skipped.')));
  for(const [k,title] of [['unsupported',ui('Sans analyseur','Unsupported')],['excluded',ui('Sources écartées','Excluded sources')]]){
   const paths=c[k+'_paths']||[];body.append(node('strong',title+' · '+c[k+'_files']));
   if(paths.length)body.append(node('pre',paths.slice(0,50).join('\n')+(paths.length>50?'\n…':'')));
@@ -70,6 +72,7 @@ function showInventory(){
    pick.onchange=()=>{resolved.set(r.path,pick.value||undefined);chooseProfile();};
    label.append(pick);
   }
+  if(r.evidence)label.append(node('span','  ·  package.json / '+r.evidence));
   $('profile-roots').append(label);
  }
  $('first-check').hidden=false;chooseProfile();
@@ -87,10 +90,10 @@ async function runTrial(){
   const c=t.inventory;
   const partial=!c.checked_files||c.scope_status==='partial'||c.checked_files<c.source_files||c.limited_files||c.rejected_files;
   output.className=t.violations?'error':partial||t.total?'limited-count':'ok';
-  output.textContent=[partial?ui('Couverture partielle','Partial coverage'):ui('Essai terminé','Trial finished'),c.checked_files+'/'+c.source_files+ui(' contrôlés dont ',' checked including ')+c.limited_files+ui(' limités',' limited'),c.unsupported_files+ui(' sans analyseur',' unsupported'),c.unclassified_files+ui(' non classés',' unassigned'),c.excluded_files+ui(' exclus',' excluded'),c.rejected_files+ui(' rejetés',' rejected'),t.violations+ui(' violations',' violations')].join(' · ');
+  output.textContent=[partial?ui('Couverture partielle','Partial coverage'):ui('Essai terminé','Trial finished'),c.checked_files+'/'+c.source_files+ui(' contrôlés dont ',' checked including ')+c.limited_files+ui(' limités',' limited'),c.unsupported_files+ui(' sans analyseur',' unsupported'),c.unclassified_files+ui(' non classés',' unassigned'),c.excluded_files+ui(' exclus',' excluded'),c.excluded_directory_count+ui(' dossiers ignorés',' folders skipped'),c.rejected_files+ui(' rejetés',' rejected'),t.violations+ui(' violations',' violations')].join(' · ');
   for(const f of t.findings||[]){
    const item=node('li'),code=f.code||'';
-   const msg=code.includes('HTTP')?ui('Déplacez l’appel HTTP vers un service.','Move the HTTP call to a service.'):code.includes('CYCLE')?ui('Vérifiez le cycle de dépendances.','Check the dependency cycle.'):code.includes('DEPENDENCY')?ui('Dépendance interdite. Passez par la couche prévue.','Forbidden dependency. Route through the intended layer.'):code.includes('IMPORT')?ui('Vérifiez cet import et la règle de la couche.','Check this import against the layer rule.'):ui('Vérifiez la règle et le fichier concernés.','Review the affected file and rule.');
+   const msg=code==='ARCH_NONREGULAR_SOURCE'?ui('Vérifiez le type de fichier. Cette entrée a été rejetée.','Check the file type. This entry was rejected.'):code.includes('HTTP')?ui('Déplacez l’appel HTTP vers un service.','Move the HTTP call to a service.'):code.includes('CYCLE')?ui('Vérifiez le cycle de dépendances.','Check the dependency cycle.'):code.includes('DEPENDENCY')?ui('Dépendance interdite. Passez par la couche prévue.','Forbidden dependency. Route through the intended layer.'):code.includes('IMPORT')?ui('Vérifiez cet import et la règle de la couche.','Check this import against the layer rule.'):ui('Vérifiez la règle et le fichier concernés.','Review the affected file and rule.');
    item.append(node('strong',[f.file,f.line].filter(Boolean).join(':')+'  '+code),node('p',[msg,f.import].filter(Boolean).join(' ')));
    $('trial-items').append(item);
   }
@@ -271,9 +274,15 @@ $('agent-command-copy').onclick=async()=>{
 loadApprovalState();
 $('download').onclick=()=>{if(!current)return;const url=URL.createObjectURL(new Blob([current.yaml],{type:'application/yaml;charset=utf-8'}));const a=node('a');a.href=url;a.download='devdoctor-architecture-proposition.yaml';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $('preview').onclick=preview;
-$('search').oninput=render;$('all').onchange=render;$('clear').onclick=()=>{manual.clear();assignments.clear();invalid();render();};
+$('search').oninput=render;$('all').onchange=render;$('clear').onclick=()=>{manual.clear();for(const d of inventory.directories)manual.set(d.path,'');assignments.clear();invalid();render();};
 $('file-search').oninput=renderReads;$('ts').onchange=invalid;$('dynamic-modules').onchange=invalid;$('strict-python-scope').onchange=invalid;
-for(const input of document.querySelectorAll('input[name=preset]'))input.onchange=()=>{setRoles();render();$('cqrs').hidden=preset()!=='cqrs';invalid();};
+for(const input of document.querySelectorAll('input[name=preset]'))input.onchange=()=>{
+ setRoles();render();$('cqrs').hidden=preset()!=='cqrs';invalid();
+ $('profile-name').textContent=input.parentElement.querySelector('strong').textContent;
+ $('profile-detail').textContent=ui('Modèle choisi manuellement. Vérifiez les rôles avant l’essai.','Model selected manually. Review roles before the trial.');
+ $('adjust').textContent=ui('Ajuster les dossiers','Edit folders');
+ $('adjust').onclick=()=>{switchTab('architecture');showStep('architecture',1,true);};
+};
 async function loadProjects(){
  try{
   const response=await fetch('projects');if(!response.ok)throw Error(translate('Liste des projets indisponible'));

@@ -91,6 +91,7 @@ func Scan(root string) (Snapshot, error) {
 	}
 	s := Snapshot{Project: filepath.Base(abs), Directories: []Directory{}, PythonFiles: []string{}, PythonRoots: []string{}, root: abs}
 	dirs := map[string]*Directory{}
+	hints := map[string]string{}
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, e error) error {
 		if e != nil {
 			return e
@@ -118,6 +119,9 @@ func Scan(root string) (Snapshot, error) {
 		}
 		if !d.Type().IsRegular() || !safe(rel) {
 			return nil
+		}
+		if d.Name() == "package.json" && len(hints) < 64 {
+			hints[filepath.ToSlash(filepath.Dir(rel))] = componentHint(p)
 		}
 		if !source(rel) {
 			s.OtherFiles++
@@ -163,7 +167,7 @@ func Scan(root string) (Snapshot, error) {
 	if len(s.PythonFiles) > 0 && len(s.PythonRoots) == 0 {
 		s.PythonRoots = []string{"."}
 	}
-	s.suggestProfiles()
+	s.suggestProfiles(hints)
 	s.Coverage.ScopeStatus = "inventory"
 	s.Coverage.ExcludedDirCount = s.ExcludedDirectories
 	s.Quality = discoverQuality(abs)
