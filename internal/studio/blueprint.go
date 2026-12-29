@@ -215,6 +215,25 @@ func verifyPlan(ctx context.Context, root projectRoot, pin string) (planReply, e
 	dir := filepath.Join(root.root, "Project")
 	ctx, cancel := context.WithTimeout(ctx, 85*time.Second)
 	defer cancel()
+	if err := filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			return errors.New("linked path / chemin lié")
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case ".git", "node_modules", ".devdoctor-state", "__pycache__", ".venv":
+				return filepath.SkipDir
+			}
+		} else if !d.Type().IsRegular() {
+			return errors.New("irregular file / fichier spécial")
+		}
+		return ctx.Err()
+	}); err != nil {
+		return planReply{}, err
+	}
 	r, evidence, err := architecture.TrialWithEvidence(ctx, dir, policy)
 	if err != nil {
 		return planReply{}, err
@@ -223,6 +242,10 @@ func verifyPlan(ctx context.Context, root projectRoot, pin string) (planReply, e
 		return planReply{}, err
 	}
 	state := "clear"
+	// Unlinked imports may be external, missing or ambiguous.
+	if evidence.Dynamic > 0 || evidence.Unlinked > 0 {
+		state = "partial"
+	}
 	if r.Inventory.ScopeStatus != "complete" || r.CheckedFiles == 0 || r.Inventory.ExcludedFiles != 0 {
 		state = "partial"
 	}
@@ -283,11 +306,13 @@ func planHandler(root projectRoot, host, prefix string, confirm func(context.Con
 			http.Error(w, "Invalid request", 400)
 			return
 		}
-		if !mu.TryLock() {
-			http.Error(w, "Busy / Occupé", 409)
-			return
+		if path != "preview" {
+			if !mu.TryLock() {
+				http.Error(w, "Busy / Occupé", 409)
+				return
+			}
+			defer mu.Unlock()
 		}
-		defer mu.Unlock()
 		var out planReply
 		var err error
 		if path == "check" {

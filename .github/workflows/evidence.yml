@@ -51,6 +51,8 @@ jobs:
           node scripts/cross-file-demo.cjs en
           mkdir -p build-evidence providers
           cp "$ts/lib/typescript.js" providers/typescript.js
+          python scripts/qualification/blueprint.py . > build-evidence/blueprint.json
+          python scripts/qualification/contract15.py . > build-evidence/contract15.json
           python scripts/qualification/verifier.py . cible | tee build-evidence/qualification.txt
           if [ "$RUNNER_OS" = Windows ]; then
             python scripts/package-windows.py devdoctor.exe build-evidence/DevDoctor-Windows-preview.zip --typescript-package "$ts"
@@ -71,6 +73,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/portable"
           tar -xzf build-evidence/DevDoctor-Linux-preview.tar.gz -C "$RUNNER_TEMP/portable"
           (cd "$RUNNER_TEMP/portable" && sha256sum -c SHA256SUMS.txt)
+          PYTHONPATH="$RUNNER_TEMP/browsertest" python scripts/qualification/browser15.py . build-evidence | tee build-evidence/blueprint-browser.txt
           PYTHONPATH="$RUNNER_TEMP/browsertest" python scripts/studio-locale-test.py "$RUNNER_TEMP/portable"
           PYTHONPATH="$RUNNER_TEMP/browsertest" python scripts/studio-profiles-test.py "$RUNNER_TEMP/portable" | tee build-evidence/studio-profiles.txt
       - name: Verify isolated behavior with disposable fixtures
