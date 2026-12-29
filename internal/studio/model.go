@@ -13,6 +13,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 )
 
@@ -25,6 +26,7 @@ type Directory struct {
 	Suggested string `json:"suggested,omitempty"`
 }
 type Snapshot struct {
+	overview
 	Project             string           `json:"project"`
 	Directories         []Directory      `json:"directories"`
 	PythonFiles         []string         `json:"python_files"`
@@ -35,6 +37,17 @@ type Snapshot struct {
 	files               []string
 	root                string
 }
+type overview struct {
+	Coverage        architecture.SourceInventory `json:"coverage"`
+	Profiles        []profileRoot                `json:"profiles"`
+	SuggestedPreset string                       `json:"suggested_preset,omitempty"`
+	Ambiguous       bool                         `json:"ambiguous"`
+	OtherFiles      int                          `json:"other_files"`
+	OtherExamples   []string                     `json:"other_examples"`
+	OmittedDirs     []string                     `json:"omitted_dirs"`
+	ASTReady        bool                         `json:"ast_ready"`
+}
+
 type Proposal struct {
 	Preset              string              `json:"preset"`
 	Groups              map[string][]string `json:"groups"`
@@ -100,15 +113,28 @@ func Scan(root string) (Snapshot, error) {
 		if d.IsDir() {
 			if skipDir(d.Name()) || !safe(rel) {
 				s.ExcludedDirectories++
+				if safe(rel) && len(s.OmittedDirs) < 100 {
+					s.OmittedDirs = append(s.OmittedDirs, rel)
+				}
 				return filepath.SkipDir
 			}
 			return nil
 		}
-		if !d.Type().IsRegular() || !safe(rel) || strings.HasSuffix(rel, "_test.go") || !source(rel) {
+		if !d.Type().IsRegular() || !safe(rel) {
 			return nil
 		}
-		if len(s.files) >= 20000 {
-			return &metadataLimitError{Kind: "sources reconnues", Limit: 20000, Observed: len(s.files) + 1}
+		if !source(rel) {
+			s.OtherFiles++
+			if len(s.OtherExamples) < 40 {
+				s.OtherExamples = append(s.OtherExamples, rel)
+			}
+			return nil
+		}
+		if s.Coverage.SourceFiles >= 20000 {
+			return &metadataLimitError{Kind: "sources reconnues", Limit: 20000, Observed: s.Coverage.SourceFiles + 1}
+		}
+		if !s.Coverage.CountStudioSource(rel) {
+			return nil
 		}
 		s.files = append(s.files, rel)
 		py := strings.HasSuffix(strings.ToLower(rel), ".py")
@@ -144,7 +170,11 @@ func Scan(root string) (Snapshot, error) {
 	if len(s.PythonFiles) > 0 && len(s.PythonRoots) == 0 {
 		s.PythonRoots = []string{"."}
 	}
+	s.suggestProfiles()
+	s.Coverage.ScopeStatus = "inventory"
+	s.Coverage.ExcludedDirCount = s.ExcludedDirectories
 	s.Quality = discoverQuality(abs)
+	s.ASTReady = architecture.StudioTypeScriptReady(abs)
 	return s, nil
 }
 
@@ -167,11 +197,7 @@ func safe(p string) bool {
 	return true
 }
 func source(p string) bool {
-	switch strings.ToLower(filepath.Ext(p)) {
-	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py":
-		return true
-	}
-	return false
+	return architecture.SourceLanguage(p) != ""
 }
 func suggestion(base string) string {
 	switch strings.ToLower(base) {
@@ -213,8 +239,9 @@ func moduleLayerPattern(dir, group string) string {
 }
 
 func (s Snapshot) Propose(p Proposal) (Preview, error) {
-	if p.Preset != "ddd-clean" && p.Preset != "hexagonal" && p.Preset != "cqrs" {
-		return Preview{}, fmt.Errorf("choisir un modèle proposé")
+	required, err := requiredRoles(p)
+	if err != nil {
+		return Preview{}, err
 	}
 	dirs := map[string]Directory{}
 	for _, d := range s.Directories {
@@ -222,7 +249,7 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 	}
 	selected := map[string]string{}
 	for group, paths := range p.Groups {
-		if !contains(layers, group) {
+		if !contains(allowedRoles(p.Preset), group) {
 			return Preview{}, fmt.Errorf("couche inconnue")
 		}
 		for _, dir := range paths {
@@ -240,7 +267,7 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 			selected[dir] = group
 		}
 	}
-	for _, g := range layers[:3] {
+	for _, g := range required {
 		if len(p.Groups[g]) == 0 {
 			return Preview{}, fmt.Errorf("sélectionner au moins un dossier pour %s", g)
 		}
@@ -448,6 +475,9 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 	if p.DynamicModules {
 		b.WriteString("recursive_patterns: true\n")
 	}
+	if p.TypeScriptAST && (clientPresets[p.Preset] != nil || p.Preset == "mixed") {
+		b.WriteString("deny_unverifiable_dynamic_imports: true\n")
+	}
 	if p.StrictPythonScope {
 		scope := []string{}
 		for _, root := range p.PythonRoots {
@@ -472,7 +502,7 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		fmt.Fprintf(&b, "read_only_python_paths: %s\n", yamlList(readPatterns))
 	}
 	b.WriteString("groups:\n")
-	for _, g := range layers {
+	for _, g := range allowedRoles(p.Preset) {
 		if len(p.Groups[g]) == 0 {
 			continue
 		}
@@ -480,6 +510,9 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 	}
 	b.WriteString("rules:\n")
 	for _, g := range []string{"domain", "application"} {
+		if len(p.Groups[g]) == 0 {
+			continue
+		}
 		deny := []string{"infrastructure"}
 		if g == "domain" {
 			deny = append(deny, "application")
@@ -507,10 +540,11 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 			fmt.Fprintf(&b, "    deny_imports: %s\n", yamlList(imports))
 		}
 	}
-	if p.Preset != "ddd-clean" && len(p.Groups["interfaces"]) > 0 && pyCount > 0 {
+	if p.Preset != "ddd-clean" && p.Preset != "mixed" && len(p.Groups["interfaces"]) > 0 && pyCount > 0 {
 		b.WriteString("  interfaces:\n    deny_python_sql: true\n")
 		fmt.Fprintf(&b, "    deny_imports: %s\n", yamlList([]string{"sqlalchemy", "psycopg", "psycopg2"}))
 	}
+	writeClientRules(&b, p, pyCount > 0)
 	yaml := b.String()
 	if len(yaml) > 1<<20 {
 		return Preview{}, fmt.Errorf("politique trop volumineuse")
@@ -523,6 +557,12 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		"Proposition non approuvée : aucun contrôle de livraison ni référence Git n'a été activé.",
 		"Les règles dépendent du périmètre sélectionné. Les contextes métier, alias TypeScript et règles métier nécessitent une revue spécifique.",
 	}}
+	if s.Coverage.UnsupportedFiles > 0 {
+		result.Warnings = append(result.Warnings, "Des formats sans analyseur restent hors du classement.")
+	}
+	if !p.TypeScriptAST && s.Coverage.Languages["TypeScript"].Discovered+s.Coverage.Languages["JavaScript"].Discovered > 0 {
+		result.Warnings = append(result.Warnings, "Analyse JS/TS limitée. Les contrôles HTTP et de cycles nécessitent le mode approfondi.")
+	}
 	if result.Excluded > 0 {
 		result.Warnings = append(result.Warnings, "Des fichiers Python sont explicitement exclus du périmètre strict. Vérifiez ces exclusions avant approbation.")
 	}

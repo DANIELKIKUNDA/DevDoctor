@@ -1,7 +1,7 @@
 name: Architecture evidence
 on:
   push:
-    branches: [feat/architecture-evidence-v1, qualification/v1-rc7, qualification/devdoctor-international]
+    branches: [feat/architecture-evidence-v1, qualification/v1-rc7, qualification/devdoctor-international, qualification/rc13-studio]
 permissions:
   contents: read
 jobs:
@@ -25,7 +25,9 @@ jobs:
       - name: Check formatting
         if: runner.os == 'Linux'
         shell: bash
-        run: test -z "$(gofmt -l internal/architecture internal/config internal/cli internal/studio internal/behavioraudit)"
+        run: |
+          gofmt -d internal/architecture internal/studio
+          test -z "$(gofmt -l internal/architecture internal/config internal/cli internal/studio internal/behavioraudit)"
       - shell: bash
         run: |
           set -euo pipefail
@@ -39,13 +41,14 @@ jobs:
           go test -count=1 ./internal/architecture -run 'Test(EffectRules|ReadOnlySQLFunctionEffects|SmallMemoryBatches|PythonMissedDetections|TypeScriptMissedNetworkAPIs|ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
           go test -count=1 ./internal/cli ./internal/config -run 'Test(InternationalLanguage|ArchitectureReview|ArchitectureDelta|ArchitecturePolicy)' -v
           pkg=github.com/DANIELKIKUNDA/DevDoctor/internal/version
-          flags="-X $pkg.Version=1.0.0-rc.12-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
+          flags="-X $pkg.Version=1.0.0-rc.13-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
           go build -ldflags "$flags" -trimpath ./cmd/devdoctor
           node scripts/international-smoke.cjs en
           node scripts/expected-test.cjs en
           node scripts/cross-file-demo.cjs fr
           node scripts/cross-file-demo.cjs en
           mkdir -p build-evidence
+          python scripts/qualification/verifier.py . cible | tee build-evidence/qualification.txt
           if [ "$RUNNER_OS" = Windows ]; then
             python scripts/package-windows.py devdoctor.exe build-evidence/DevDoctor-Windows-preview.zip --typescript-package "$ts"
           else

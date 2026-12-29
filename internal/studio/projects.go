@@ -173,6 +173,10 @@ func (c *projectCatalog) handler(host, prefix string) http.Handler {
 			c.graphicalApproval(w, r, id, host, path)
 			return
 		}
+		if path == "trial" {
+			c.trial(w, r, id, host)
+			return
+		}
 		if path == "workflow-quick" {
 			c.workflowQuick(w, r, id, host)
 			return

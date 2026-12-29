@@ -144,6 +144,7 @@ func (c *projectCatalog) graphicalApproval(w http.ResponseWriter, r *http.Reques
 
 	recap := fmt.Sprintf(localized(r.Header.Get("X-DevDoctor-Language") == "en", "Enregistrer une NOUVELLE configuration approuvée ?\n\nProjet : %s\nCommit choisi : %s\nSHA-256 de la politique : %s\nFichiers classés : %d ; non classés : %d ; explicitement exclus : %d\n\nLes fichiers seront conservés hors du projet. Aucun code ne sera modifié.\nCette comparaison statique ne certifie pas le métier. Ne changez jamais les références pour masquer des erreurs.", "Save a NEW approved configuration?\n\nProject · %s\nSelected commit · %s\nPolicy SHA-256 · %s\nClassified files · %d / unclassified · %d / explicitly excluded · %d\n\nFiles will be saved outside the project. Source code will not change. Static analysis cannot certify behavior. Never change a baseline to hide errors."),
 		displayPlain(project.root, 1024), req.Base, req.Digest, preview.Classified, preview.Unclassified, preview.Excluded)
+	recap += fmt.Sprintf(localized(r.Header.Get("X-DevDoctor-Language") == "en", "\nSources repérées · %d / sans analyseur · %d", "\nRecognized sources · %d / unsupported · %d"), s.Coverage.SourceFiles, s.Coverage.UnsupportedFiles)
 	accepted, e := c.graphical.confirm(r.Context(), recap)
 	if e != nil || !accepted || r.Context().Err() != nil {
 		http.Error(w, "Approbation annulée ; aucun fichier créé.", http.StatusConflict)
@@ -165,7 +166,7 @@ func (c *projectCatalog) graphicalApproval(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	freshPreview, e := fresh.Propose(req.Proposal)
-	if e != nil || freshPreview.SHA256 != req.Digest || freshPreview.Classified != preview.Classified || freshPreview.Unclassified != preview.Unclassified || freshPreview.Excluded != preview.Excluded || !slices.Equal(freshPreview.ExcludedPaths, preview.ExcludedPaths) || !slices.Equal(freshPreview.UnclassifiedPaths, preview.UnclassifiedPaths) || !slices.Equal(fresh.files, s.files) {
+	if e != nil || freshPreview.SHA256 != req.Digest || freshPreview.Classified != preview.Classified || freshPreview.Unclassified != preview.Unclassified || freshPreview.Excluded != preview.Excluded || !slices.Equal(freshPreview.ExcludedPaths, preview.ExcludedPaths) || !slices.Equal(freshPreview.UnclassifiedPaths, preview.UnclassifiedPaths) || !slices.Equal(fresh.files, s.files) || !slices.Equal(fresh.Coverage.UnsupportedPaths, s.Coverage.UnsupportedPaths) || !slices.Equal(fresh.Coverage.ExcludedPaths, s.Coverage.ExcludedPaths) {
 		http.Error(w, "Périmètre modifié depuis la confirmation ; recommencez.", http.StatusConflict)
 		return
 	}
