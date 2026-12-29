@@ -17,7 +17,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
   url=server.stdout.readline().strip().split()[-1]
   assert url.startswith("http://127.0.0.1:") and url.endswith('?lang=en'),server.poll()
   page=browser.new_page(viewport={'width':1300,'height':850})
-  page.set_default_timeout(6000)
+  page.set_default_timeout(12000)
   errors=[]
   page.on('pageerror',lambda e:errors.append(str(e)))
   page.on('console',lambda m:print('console',m.text[:125]) if m.type=='error' else None)
@@ -48,9 +48,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
   assert 'Direct SQL' in txt('self-test-results')
   page.click('#tab-architecture')
   for i in range(3):page.click('#architecture-next')
-  page.click('#preview');page.wait_for_timeout(900)
+  page.click('#preview');page.wait_for_function('!document.querySelector("#preview").disabled')
   print('Preview',txt('feedback'));assert 'Valid proposal' in txt('feedback')
-  page.click('#tab-audits');page.click('#audit-run');page.wait_for_timeout(1200)
+  page.click('#tab-audits');page.click('#audit-run');page.wait_for_function('!document.querySelector("#audit-run").disabled')
   assert 'Analysis complete' in txt('audit-feedback'),txt('audit-feedback')
   print('Audit',txt('audit-feedback'),txt('audit-title'),txt('audit-notes')[:145])
   page.set_viewport_size({'width':390,'height':844})

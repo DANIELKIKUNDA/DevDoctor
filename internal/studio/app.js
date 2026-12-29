@@ -79,7 +79,7 @@ function renderQuality(){
  $('external-tools').replaceChildren(...(q.tools||[]).map(t=>{
   const card=node('div');card.className='tool-card';
   const status=node('span',t.available?translate('Trouvé dans le PATH'):translate('Non trouvé'));status.className=t.available?'present':'missing';
-  card.append(node('strong',t.name),status,node('span',t.required_by?.length?translate('Utilisé par : ')+t.required_by.join(', '):translate('Selon les contrôles configurés')));
+  card.append(node('strong',t.name),status,node('span',t.required_by?.length?translate('Utilisé par : ')+t.required_by.map(v=>v==='Contrôle d’architecture'?translate(v):v).join(', '):translate('Selon les contrôles configurés')));
   return card;
  }));
  const empty=$('quality-empty');empty.hidden=!!q.checks?.length;
