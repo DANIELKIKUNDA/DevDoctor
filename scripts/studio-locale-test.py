@@ -2,6 +2,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 import shutil,tempfile,subprocess as sp,os,sys,re,hashlib,json
 binary=Path(sys.argv[1]).resolve()/'devdoctor'
+assert hashlib.sha256((binary.parent/'providers/typescript.js').read_bytes()).hexdigest()=='dd17428736a07e1db1a138d8a14295ddb2699ba780ee15038acdd2c6da5373a0'
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
  root=Path(tmp)/'Domaine'
  env=dict(PATH=os.environ['PATH'],HOME=tmp,TMPDIR=tmp,DEVDOCTOR_TYPESCRIPT_MODULE=str(binary.parent/'providers/typescript.js'),GIT_CONFIG_NOSYSTEM='1',GIT_CONFIG_GLOBAL='/dev/null')

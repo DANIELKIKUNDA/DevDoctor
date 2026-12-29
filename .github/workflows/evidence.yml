@@ -54,7 +54,10 @@ jobs:
         shell: bash
         run: |
           python -m pip install --target "$RUNNER_TEMP/browsertest" playwright==1.55.0
-          PYTHONPATH="$RUNNER_TEMP/browsertest" python scripts/studio-locale-test.py .
+          mkdir -p "$RUNNER_TEMP/portable"
+          tar -xzf build-evidence/DevDoctor-Linux-preview.tar.gz -C "$RUNNER_TEMP/portable"
+          (cd "$RUNNER_TEMP/portable" && sha256sum -c SHA256SUMS.txt)
+          PYTHONPATH="$RUNNER_TEMP/browsertest" python scripts/studio-locale-test.py "$RUNNER_TEMP/portable"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
