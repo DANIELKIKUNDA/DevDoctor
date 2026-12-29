@@ -84,7 +84,7 @@ func (c *projectCatalog) trial(w http.ResponseWriter, r *http.Request, id int, h
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 85*time.Second)
 	defer cancel()
-	report, err := architecture.Trial(ctx, project.root, p)
+	report, evidence, err := architecture.TrialWithEvidence(ctx, project.root, p)
 	if err != nil || ctx.Err() != nil || !project.valid() {
 		http.Error(w, localized(en, "Analyse incomplète. Vérifiez les sources, les outils et le délai, puis réessayez.", "Incomplete analysis. Check sources, tools and time limits, then retry."), 409)
 		return
@@ -95,7 +95,7 @@ func (c *projectCatalog) trial(w http.ResponseWriter, r *http.Request, id int, h
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"provisional": true, "inventory": report.Inventory.CountsOnly(), "violations": report.Violations,
+		"provisional": true, "analysis": evidence, "inventory": report.Inventory.CountsOnly(), "violations": report.Violations,
 		"findings": findings, "total": len(report.Findings), "policy_sha256": preview.SHA256,
 	})
 }

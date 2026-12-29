@@ -211,79 +211,60 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		}
 	}
 	finishPython := stopTiming(ctx, "python")
-	py, err := scanPython(ctx, tree, pythonFiles, readOnly, p.DynamicImports)
+	py, err := pythonAdapter.prepare(ctx, analyzerRequest{tree: tree, policy: p, paths: pythonFiles, readOnly: readOnly})
 	finishPython()
 	if err != nil {
 		return r, err
 	}
 	finishTS := stopTiming(ctx, "typescript")
-	tsImports, err := scanWithAliases(ctx, tree, tsFiles, httpFiles, effects, p.ImportAliases, p.DynamicImports)
+	tsImports, err := scriptAdapter.prepare(ctx, analyzerRequest{tree: tree, policy: p, paths: tsFiles, http: httpFiles, effects: effects})
 	finishTS()
 	if err != nil {
 		return r, err
 	}
 	finishRules := stopTiming(ctx, "resolution_and_rules")
 	defer finishRules()
+	trace, _ := ctx.Value(evidenceKey{}).(*AnalyzerEvidence)
 	for _, rel := range files {
 		from := classify.groupFor(rel)
 		contextID := contextOwners[rel]
 		path := filepath.Join(root, filepath.FromSlash(rel))
 		ext := strings.ToLower(filepath.Ext(rel))
-		var deps []sourceDependency
-		if ext == ".py" {
-			result := py[rel]
-			if p.DynamicImports {
-				result.Imports = append(append([]pythonImport(nil), result.Imports...), result.DynamicImports...)
-				addDynamicImportFindings(&r, rel, from, p, result.UnverifiableImports)
+		var facts fileFacts
+		var factErr error
+		engine := scriptAdapter.id
+		switch ext {
+		case ".py":
+			engine = pythonAdapter.id
+			facts, factErr = py(rel)
+		case ".go":
+			engine = "go-imports"
+			facts.imports, factErr = sourceDependencies(tree, path, rel, module, ext, p.ImportAliases, p.TypeScriptAST, nil)
+		default:
+			if !p.TypeScriptAST {
+				engine = "js-ts-limited"
 			}
-			deps = pythonDependencies(tree, rel, p.PythonRoots, result)
-			if patterns := readOnly[rel]; len(patterns) > 0 {
-				r.ReadOnlyCheckedFiles++
-				for _, pattern := range patterns {
-					readOnlyCoverage[pattern]++
-				}
-				for _, write := range result.ORMWrites {
-					r.Violations++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_ORM_WRITE_FORBIDDEN", Severity: "error", File: rel, Line: write.Line, From: from, Fingerprint: write.Fingerprint, Message: "potential SQLAlchemy mutation in configured read-only Python source"})
-				}
-				for _, write := range result.Writes {
-					r.Violations++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_CQRS_WRITE_FORBIDDEN", Severity: "error", File: rel, Line: write.Line, From: from, Fingerprint: write.Fingerprint, Message: "potential database mutation in configured read-only Python source"})
-				}
-			}
-			if p.Rules[from].DenyPythonSQL {
-				for _, sql := range result.SQL {
-					r.Violations++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_SQL_FORBIDDEN", Severity: "error", File: rel, Line: sql.Line, From: from, Fingerprint: sql.Fingerprint, Message: "SQL literal forbidden in this layer; use a persistence adapter behind a port"})
-				}
-			}
-		} else {
-			var depErr error
-			deps, depErr = sourceDependencies(tree, path, rel, module, ext, p.ImportAliases, p.TypeScriptAST, tsImports[rel].Imports)
-			if depErr != nil {
-				return r, depErr
+			facts, factErr = tsImports(rel)
+		}
+		if factErr != nil {
+			return r, factErr
+		}
+		if p.DynamicImports && ext != ".go" {
+			addDynamicImportFindings(&r, rel, from, p, facts.unknown)
+		}
+		if patterns := readOnly[rel]; len(patterns) > 0 {
+			r.ReadOnlyCheckedFiles++
+			for _, pattern := range patterns {
+				readOnlyCoverage[pattern]++
 			}
 		}
-		if p.DynamicImports && ext != ".py" && ext != ".go" {
-			if p.DenyUnverifiableDynamicImports && !p.TypeScriptAST {
-				return r, fmt.Errorf("deny_unverifiable_dynamic_imports requires typescript_ast: true for classified JavaScript/TypeScript sources")
-			}
-			addDynamicImportFindings(&r, rel, from, p, tsImports[rel].UnverifiableImports)
+		if err := applySignals(&r, p, rel, from, len(readOnly[rel]) > 0, facts.signals); err != nil {
+			return r, err
 		}
-		for _, effect := range tsImports[rel].Effects {
-			msg, known := effectMessages[effect.Code]
-			if !known || effect.Line <= 0 || !sha256Hash.MatchString(effect.Fingerprint) {
-				return r, fmt.Errorf("invalid effect diagnostic")
-			}
-			r.Violations++
-			r.Findings = append(r.Findings, Finding{Code: effect.Code, Severity: "error", File: rel, Line: effect.Line, From: from, Import: effect.API, Fingerprint: effect.Fingerprint, Message: msg})
+		if trace != nil {
+			trace.record(tree, engine, rel, facts)
 		}
-		if p.Rules[from].DenyTypeScriptHTTP {
-			for _, call := range tsImports[rel].HTTP {
-				r.Violations++
-				r.Findings = append(r.Findings, Finding{Code: "ARCH_HTTP_FORBIDDEN", Severity: "error", File: rel, Line: call.Line, From: from, Import: call.API, Fingerprint: call.Fingerprint, Message: "direct global HTTP API forbidden in this layer; use an adapter behind a port"})
-			}
-		}
+		deps := facts.imports
 		r.CheckedFiles++
 		r.Inventory.record(rel, "checked")
 		if !p.TypeScriptAST && ext != ".py" && ext != ".go" {

@@ -37,6 +37,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
             data = "export const value = 1"
             if path.name in ('views','components','ui'):
                 data = "import {value} from '../services/item';\nfetch('/demo');"
+                if kind=='manifest':
+                    data += "\nimport client from 'external-client';\nimport(unknown);"
             (path/'item.ts').write_text(data)
         if kind=='mvc':
             (root/'src/views/rejected.ts').symlink_to('absent')
@@ -80,6 +82,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
                         page.locator('#instant').press('Enter')
                     assert result.value.ok,result.value.text()[:400]
                     data = result.value.json()
+                    facts = data['analysis']
+                    assert facts['contract']==1 and sum(facts['files'].values())==data['inventory']['checked_files']
+                    assert facts['local']>=1, facts
                     page.wait_for_function("document.querySelector('#trial-feedback').innerText.includes('violations')")
                     print(txt('trial-feedback'),txt('trial-items')[:160],flush=True)
                     assert 'ARCH_DEPENDENCY_FORBIDDEN' in txt('trial-items')
@@ -88,6 +93,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
                     if kind=='mvc':
                         assert data['inventory']['rejected_files']==1 and data['inventory']['excluded_directory_count']>=1
                         assert 'ARCH_NONREGULAR_SOURCE' in txt('trial-items')
+                    if kind=='manifest':
+                        assert facts['unlinked']==1 and facts['dynamic']==1, facts
+                        assert facts['examples'][0]['line']==3
+                        page.locator('#trial-evidence summary').press('Enter')
+                        page.locator('#trial-evidence').scroll_into_view_if_needed()
+                        page.screenshot(path=evidence/f'rc14-evidence-{suffix}.png')
                     if kind=='mvvm':
                         page.locator('#trial-area').scroll_into_view_if_needed()
                         page.screenshot(path=evidence/f'rc14-trial-{suffix}.png')

@@ -116,3 +116,7 @@ header #locale{width:auto;min-width:108px;padding:6px 10px;margin:0;border-radiu
  #scope strong{font-size:20px}#first-check,#trial-area{padding:14px}#first-check .toolbar button{width:100%}
  #scope-title{font-size:13px}.hero h1{font-size:24px}#notice{margin-bottom:10px}
 }
+
+#trial-evidence{overflow-wrap:anywhere;font-size:14px;color:#c7d6e1}
+#trial-evidence summary{cursor:pointer;padding:6px 0}
+#trial-evidence p{margin:7px 0}

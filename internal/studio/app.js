@@ -78,10 +78,32 @@ function showInventory(){
  $('first-check').hidden=false;chooseProfile();
 }
 function units(n,one,many){return n+' '+(n===1?one:many);}
+function showEvidence(a){
+ const holder=$('trial-evidence');holder.replaceChildren();
+ if(!a||a.contract!==1)return false;
+ const engines={'python-ast':'Python AST','js-ts-ast':'JS/TS AST','go-imports':'Go','js-ts-limited':ui('JS/TS limité','Limited JS/TS')};
+ const list=Object.entries(a.files).map(([key,n])=>(engines[key]||key)+' · '+n);
+ holder.append(node('p',list.join('   /   ')));
+ const limits=a.unlinked+a.dynamic;
+ const detail=node('details'),label=node('summary',ui('Imports et dépendances','Imports and dependencies')+' · '+a.local+ui(' vers un fichier local',' linked to a local file')+' · '+a.unlinked+ui(' sans fichier local confirmé',' without a confirmed local file')+' · '+a.dynamic+ui(' dynamiques indéterminés',' unresolved dynamic'));
+ detail.append(label);
+ if(limits){
+  label.className='limited-count';
+  detail.append(node('p',ui('Une bibliothèque externe ou un chemin non résolu peut rester sans cible locale. Vérifiez les alias et les dépendances avant approbation.','External libraries and unresolved paths may have no local target. Check aliases and dependencies before approval.')));
+  for(const ex of a.examples||[]){
+   const reason=ex.reason==='package-only'?ui('Paquet Go, fichier non déterminé','Go package, file undetermined'):ex.reason==='path-only'?ui('Chemin sans fichier confirmé','Path without a confirmed file'):ui('Cible locale non établie','No established local target');
+   detail.append(node('p',ex.file+':'+ex.line+' · '+reason));
+  }
+  if(a.unlinked>8)detail.append(node('p',ui('Huit exemples affichés.','Showing eight examples.')));
+ }else detail.append(node('p',ui('Ces chiffres portent sur les imports observés par les analyseurs actifs.','Counts cover imports observed by the active analyzers.')));
+ holder.append(detail);
+ return !!limits;
+}
+
 async function runTrial(){
  if(!current||!currentProposal)return;
  const requested=revision,hash=current.sha256,output=$('trial-feedback');
- $('trial').disabled=true;$('trial-items').replaceChildren();output.className='';
+ $('trial-evidence').replaceChildren();$('trial').disabled=true;$('trial-items').replaceChildren();output.className='';
  output.textContent=ui('Analyse locale en cours…','Running local checks…');
  try{
   const r=await fetch('trial',{method:'POST',headers:{'X-DevDoctor-Language':studioLanguage,'Content-Type':'application/json'},body:JSON.stringify({proposal:currentProposal,policy_sha256:hash})});
@@ -90,7 +112,8 @@ async function runTrial(){
   if(!t.provisional||t.policy_sha256!==hash)throw Error(ui('Régénérez la proposition.','Regenerate the proposal.'));
   const c=t.inventory;
   const partial=!c.checked_files||c.scope_status==='partial'||c.checked_files<c.source_files||c.limited_files||c.rejected_files;
-  output.className=t.violations?'error':partial||t.total?'limited-count':'ok';
+  const uncertain=showEvidence(t.analysis);
+  output.className=t.violations?'error':partial||t.total||uncertain?'limited-count':'ok';
   output.textContent=[partial?ui('Couverture partielle','Partial coverage'):ui('Essai terminé','Trial finished'),c.checked_files+'/'+c.source_files+ui(c.checked_files===1?' contrôlé dont ':' contrôlés dont ',' checked including ')+units(c.limited_files,ui('limité','limited'),ui('limités','limited')),c.unsupported_files+ui(' sans analyseur',' unsupported'),units(c.unclassified_files,ui('non classé','unassigned'),ui('non classés','unassigned')),c.excluded_files+ui(' exclus',' excluded'),units(c.excluded_directory_count,ui('dossier ignoré','folder skipped'),ui('dossiers ignorés','folders skipped')),units(c.rejected_files,ui('rejeté','rejected'),ui('rejetés','rejected')),units(t.violations,'violation','violations')].join(' · ');
   for(const f of t.findings||[]){
    const item=node('li'),code=f.code||'';
