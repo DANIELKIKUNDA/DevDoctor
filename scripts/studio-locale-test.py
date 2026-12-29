@@ -25,11 +25,12 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
   def txt(id):return page.locator('#'+id).inner_text()
   def switch(l):
    page.select_option('#locale',l)
-   page.wait_for_url('**?lang='+l);page.wait_for_load_state("networkidle")
+   page.wait_for_url(lambda dest: dest.endswith('?lang='+l));page.wait_for_load_state("networkidle")
    assert page.locator('html').get_attribute('lang')==l
   assert txt('project')=='Domaine',txt('project')
   for lang in ['en','fr','en']:
    if page.locator('html').get_attribute('lang')!=lang:switch(lang)
+   assert txt('project')=='Domaine'
    assert txt('home-title')==('Set up your first check' if lang=='en' else 'Préparez votre premier contrôle'),txt('home-title')
    print(lang,txt('home-title'),txt('tab-audits'))
    page.screenshot(path='build-evidence/studio-'+lang+'.png')
@@ -46,6 +47,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pl:
   print(txt('self-test-feedback'),txt('self-test-results').splitlines()[:2])
   assert '19/19' in txt('self-test-feedback')
   assert 'Direct SQL' in txt('self-test-results')
+  page.locator('#self-test-run').scroll_into_view_if_needed()
+  page.screenshot(path='build-evidence/studio-tests.png')
   page.click('#tab-architecture')
   for i in range(3):page.click('#architecture-next')
   page.click('#preview');page.wait_for_function('!document.querySelector("#preview").disabled')
