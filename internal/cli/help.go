@@ -42,6 +42,7 @@ Commands:
   gate               Run a pinned unified architecture, security, quality and persistence gate
   workflow quick|quick-gate|start|step  Targeted approved checks and bounded correction cycle
   audit routes|tenants|business  Independent static advisories (not certification)
+  audit expected EXPECTED SHA256 OBSERVED  Compare supplied results to pinned expectations
   audit behavior CONTRACT SHA256  Compare explicitly approved isolated behavior scenarios
   architecture self-test  Test built-in isolated architecture traps
   architecture delta Compare architecture debt against a pinned Git commit and policy

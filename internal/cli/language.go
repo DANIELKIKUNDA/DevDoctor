@@ -33,6 +33,7 @@ Utilisation : devdoctor [options] commande
   workflow quick|quick-gate      Examiner les changements ciblés
   workflow start|step            Suivre les corrections
   audit routes|tenants|business  Examiner des indices de risque
+  audit expected                 Comparer les résultats fournis aux attentes approuvées
   audit behavior                 Comparer les comportements sur les scénarios approuvés
   studio                         Ouvrir l’assistant graphique local
   inspect | discover | init      Inspecter et préparer une configuration

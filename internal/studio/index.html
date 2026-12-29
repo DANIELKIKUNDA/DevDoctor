@@ -2,7 +2,7 @@
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DevDoctor Studio</title><link rel="stylesheet" href="style.css"></head>
 <body>
 <a class="skip" href="#workspace">Aller au contenu</a>
-<header><div class="brand"><span class="badge">DD</span><div><strong>DevDoctor Studio</strong><small>VOLCANO TECH · CONFIGURATION LOCALE</small></div></div><span class="pill">● Local · code en lecture seule</span></header>
+<header><div class="brand"><span class="badge">DD</span><div><strong>DevDoctor Studio</strong><small>VOLCANO TECH · CONFIGURATION LOCALE</small></div></div><span class="pill">● Local · code en lecture seule</span><label class="locale"><span aria-hidden="true">◎</span><select id="locale" aria-label="Langue / Language"><option value="fr">Français</option><option value="en">English</option></select></label></header>
 <div class="shell">
 <aside class="sidebar" aria-label="Navigation principale">
 <div class="side-caption">ESPACE DE TRAVAIL</div>
@@ -130,4 +130,4 @@
 <section class="panel" id="audit-result" hidden><h3 id="audit-title">Résultat à examiner</h3><p class="notice subtle">Avis non bloquant · Aucun résultat de conformité générale.</p><div id="audit-metrics" class="stats"></div><ul id="audit-notes" class="advisories"></ul><ol id="audit-observations" class="review-actions"></ol><p id="audit-omitted" class="muted"></p></section>
 <section class="panel"><h3>2. Comparer avant / après une modification</h3><p>DevDoctor peut rejouer des scénarios approuvés dans deux environnements Docker isolés. Le moteur exige un contrat, un programme de test approuvé et une image locale vérifiée ; le Studio ne lance pas de code candidat. Demandez à votre agent de préparer le contrat, puis relisez-le avant exécution.</p><p class="muted">Guide livré : docs/BEHAVIOR_AUDIT.md. Sans ces prérequis, la comparaison n'est pas établie.</p></section>
 </div>
-</main></div><footer>DevDoctor · From Volcano Tech · Aucun compte, aucune IA, aucun service distant.</footer><script src="app.js" defer></script></body></html>
+</main></div><footer>DevDoctor · From Volcano Tech · Aucun compte, aucune IA, aucun service distant.</footer><script src="i18n.js" defer></script><script src="app.js" defer></script></body></html>

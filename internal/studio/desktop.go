@@ -22,7 +22,7 @@ func ServeDesktop(ctx context.Context, output io.Writer) error {
 		return fmt.Errorf("dossier de configuration personnel indisponible")
 	}
 	initial := filepath.Join(userConfig, "VolcanoTech", "DevDoctor", desktopStoreName)
-	selected, existing, e := desktopSelect(initial)
+	selected, existing, e := desktopSelect(initial, english(ctx))
 	if e != nil || selected == "" {
 		return e // cancel does not write or launch anything
 	}
@@ -44,7 +44,7 @@ func ServeDesktop(ctx context.Context, output io.Writer) error {
 			return fmt.Errorf("configuration d’approbation invalide : choisissez le fichier original ou utilisez studio-open avec son empreinte")
 		}
 		a := c.approved[0]
-		message := fmt.Sprintf("Ouvrir cette configuration EXISTANTE sans changer sa référence ?\n\nProjet : %s\nCommit approuvé : %s\nPolitique SHA-256 : %s\nManifest SHA-256 : %s\n\nConservez l’empreinte hors des projets. Une application exécutée avec votre compte peut altérer des fichiers de votre compte : l’empreinte n’est pas une signature.", displayPlain(a.Project, 1024), a.Base, a.Digest, digest)
+		message := fmt.Sprintf(localized(english(ctx), "Ouvrir cette configuration EXISTANTE sans changer sa référence ?\n\nProjet : %s\nCommit approuvé : %s\nPolitique SHA-256 : %s\nManifest SHA-256 : %s\n\nConservez l’empreinte hors des projets. Une application exécutée avec votre compte peut altérer des fichiers de votre compte : l’empreinte n’est pas une signature.", "Open this EXISTING configuration without changing the baseline?\n\nProject · %s\nApproved commit · %s\nPolicy SHA-256 · %s\nManifest SHA-256 · %s\n\nKeep the digest outside projects. Applications running as your user can modify your files. A digest does not replace a signature."), displayPlain(a.Project, 1024), a.Base, a.Digest, digest)
 		ok, err := desktopConfirm(ctx, message)
 		if err != nil || !ok {
 			return err

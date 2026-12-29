@@ -3,6 +3,8 @@ package architecture
 // FrenchFinding describes a finding without reproducing its source code.
 func FrenchFinding(code string) (string, string) {
 	switch code {
+	case "ARCH_TS_UNVERIFIED":
+		return "Lecture seule non vérifiable.", "Vérifier la méthode calculée, le SQL dynamique ou la limite d’analyse. Exposer une lecture explicite et testée."
 	case "ARCH_TS_CLOCK":
 		return "Horloge système utilisée directement.", "Fournir l’instant au calcul ou injecter une horloge contrôlable."
 	case "ARCH_TS_RANDOM":

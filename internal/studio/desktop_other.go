@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-func desktopSelect(string) (string, bool, error) {
+func desktopSelect(string, ...bool) (string, bool, error) {
 	return "", false, fmt.Errorf("lanceur natif disponible sous Windows ; utilisez studio ou studio-setup sur ce système")
 }
 func desktopConfirm(context.Context, string) (bool, error) {

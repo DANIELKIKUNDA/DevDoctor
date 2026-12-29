@@ -95,7 +95,7 @@ func (l *legacyLoader) handler(host, prefix string) http.Handler {
 		switch path {
 		case "":
 			path, mime = "legacy.html", "text/html; charset=utf-8"
-		case "legacy.js":
+		case "legacy.js", "i18n.js":
 			mime = "text/javascript; charset=utf-8"
 		case "style.css":
 			mime = "text/css; charset=utf-8"
@@ -147,11 +147,11 @@ func (l *legacyLoader) open(w http.ResponseWriter, r *http.Request, host string)
 		return
 	}
 	var recap strings.Builder
-	fmt.Fprintf(&recap, "Ouvrir la configuration EXISTANTE sans changer aucune référence ?\n\nManifest : %s\nSHA-256 reçu du responsable : %s\n", displayPlain(l.manifest, 800), input.Digest)
+	fmt.Fprintf(&recap, localized(r.Header.Get("X-DevDoctor-Language") == "en", "Ouvrir la configuration EXISTANTE sans changer aucune référence ?\n\nManifest : %s\nSHA-256 reçu du responsable : %s\n", "Open the EXISTING configuration without changing the baseline?\n\nManifest · %s\nOwner supplied SHA-256 · %s\n"), displayPlain(l.manifest, 800), input.Digest)
 	for i, p := range c.roots {
 		fmt.Fprintf(&recap, "\n%d. %s\nCommit : %s\n", i+1, displayPlain(p.name, 100), c.approved[i].Base)
 	}
-	fmt.Fprintln(&recap, "\nAucune approbation ne sera créée ou remplacée.")
+	fmt.Fprintln(&recap, localized(r.Header.Get("X-DevDoctor-Language") == "en", "\nAucune approbation ne sera créée ou remplacée.", "\nNo approval will be created or replaced."))
 	ok, e := l.confirm(r.Context(), recap.String())
 	if e != nil || !ok || r.Context().Err() != nil {
 		http.Error(w, "Ouverture annulée. Aucun fichier modifié.", http.StatusConflict)

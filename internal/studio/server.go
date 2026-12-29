@@ -15,8 +15,25 @@ import (
 	"time"
 )
 
-//go:embed index.html app.js style.css legacy.html legacy.js
+//go:embed i18n.js index.html app.js style.css legacy.html legacy.js
 var assets embed.FS
+
+type languageKey struct{}
+
+func WithLanguage(ctx context.Context, lang string) context.Context {
+	return context.WithValue(ctx, languageKey{}, lang)
+}
+
+func english(ctx context.Context) bool {
+	return ctx.Value(languageKey{}) == "en"
+}
+
+func localized(en bool, french, englishText string) string {
+	if en {
+		return englishText
+	}
+	return french
+}
 
 // Serve binds only an ephemeral IPv4 loopback port. No writes to the candidate or execution of project scripts.
 func Serve(ctx context.Context, s Snapshot, output io.Writer) error {
@@ -40,9 +57,15 @@ func serveStudioAuto(ctx context.Context, makeHandler func(string, string) http.
 	prefix := "/" + hex.EncodeToString(secret[:]) + "/"
 	host := ln.Addr().String()
 	srv := &http.Server{Handler: makeHandler(host, prefix), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 105 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
-	fmt.Fprintf(output, "DevDoctor Studio — ouvrir dans votre navigateur : http://%s%s\nArrêt : Ctrl+C. Aucun fichier du projet ne sera modifié.\n", host, prefix)
+	url := "http://" + host + prefix
+	if english(ctx) {
+		url += "?lang=en"
+		fmt.Fprintf(output, "DevDoctor Studio — open in your browser · %s\nStop with Ctrl+C. No project files will be modified.\n", url)
+	} else {
+		fmt.Fprintf(output, "DevDoctor Studio — ouvrir dans votre navigateur : %s\nArrêt : Ctrl+C. Aucun fichier du projet ne sera modifié.\n", url)
+	}
 	if open != nil {
-		if err := open("http://" + host + prefix); err != nil {
+		if err := open(url); err != nil {
 			fmt.Fprintln(output, err.Error())
 		}
 	}
@@ -141,7 +164,7 @@ func handler(s Snapshot, host, prefix string) http.Handler {
 		case "":
 			path = "index.html"
 			mime = "text/html; charset=utf-8"
-		case "app.js":
+		case "app.js", "i18n.js":
 			mime = "text/javascript; charset=utf-8"
 		case "style.css":
 			mime = "text/css; charset=utf-8"

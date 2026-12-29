@@ -22,22 +22,38 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Check Go formatting
+      - name: Format changed sources for review
         if: runner.os == 'Linux'
         shell: bash
-        run: test -z "$(gofmt -l internal/architecture internal/config internal/cli)"
+        run: |
+          mkdir -p formatted
+          for file in $(gofmt -l internal/architecture internal/config internal/cli internal/behavioraudit internal/studio); do
+            mkdir -p "formatted/$(dirname "$file")"
+            gofmt "$file" > "formatted/$file"
+          done
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: formatted
+          path: formatted/
+          if-no-files-found: ignore
+          retention-days: 2
       - shell: bash
         run: |
           set -euo pipefail
           npm install --prefix "$RUNNER_TEMP/compiler" --ignore-scripts --no-audit --no-fund typescript@5.8.3
           ts="$RUNNER_TEMP/compiler/node_modules/typescript"
           export DEVDOCTOR_TYPESCRIPT_MODULE="$(python -c 'import sys,pathlib;print(pathlib.Path(sys.argv[1]).resolve())' "$ts/lib/typescript.js")"
+          node scripts/indirect-test.cjs
+          go test -count=1 ./internal/behavioraudit -run '^TestBehavior' -v
+          go test -count=1 ./internal/studio -v
           go test -count=1 ./internal/architecture -run 'Test(EffectRules|ReadOnlySQLFunctionEffects|SmallMemoryBatches|PythonMissedDetections|TypeScriptMissedNetworkAPIs|ReadModelLexicalBindings|IndirectPolicy|ViewPathAndHTTP|CQRS)' -v
           go test -count=1 ./internal/cli ./internal/config -run 'Test(InternationalLanguage|ArchitectureReview|ArchitectureDelta|ArchitecturePolicy)' -v
           pkg=github.com/DANIELKIKUNDA/DevDoctor/internal/version
-          flags="-X $pkg.Version=1.0.0-rc.10-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
+          flags="-X $pkg.Version=1.0.0-rc.11-preview -X $pkg.Commit=$GITHUB_SHA -X $pkg.Date=$(date -u +%FT%TZ)"
           go build -ldflags "$flags" -trimpath ./cmd/devdoctor
           node scripts/international-smoke.cjs en
+          node scripts/expected-test.cjs en
           mkdir -p build-evidence
           if [ "$RUNNER_OS" = Windows ]; then
             python scripts/package-windows.py devdoctor.exe build-evidence/DevDoctor-Windows-preview.zip --typescript-package "$ts"

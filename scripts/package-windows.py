@@ -18,7 +18,7 @@ GUIDES = (
     "INTEGRATION_GITHUB.md", "PREMIUM_AUTOMATION.md", "PERSISTENCE.md",
     "CONFIGURATION_V1.md", "EXIT_CODES.md", "SECURITY.md",
 )
-EXAMPLES = ("scripts/international-smoke.cjs", "extensions/vscode/README.md", "examples/github-actions/devdoctor-gate.yml",
+EXAMPLES = ("scripts/expected-test.cjs", "scripts/international-smoke.cjs", "extensions/vscode/README.md", "examples/github-actions/devdoctor-gate.yml",
             "examples/github-actions/run-approved-gate.py", "scripts/validate-rc5.py", "scripts/validate-rc6.py", "scripts/validate-rc7.py")
 
 

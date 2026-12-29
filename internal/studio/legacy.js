@@ -9,11 +9,11 @@ $('legacy-digest').oninput=()=>{$('legacy-confirm').checked=false;update();};
 $('legacy-confirm').onchange=update;
 $('legacy-open').onclick=async()=>{
  if($('legacy-open').disabled)return;
- busy=true;update();$('legacy-feedback').textContent='Vérification et confirmation Windows…';
+ busy=true;update();$('legacy-feedback').textContent=translate('Vérification et confirmation Windows…');
  try{
-  const response=await fetch('open-legacy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({manifest_sha256:digest(),confirm:true})});
-  if(!response.ok)throw Error(await response.text()||'Ouverture refusée.');
-  if(!(await response.json()).opened)throw Error('Configuration non ouverte.');
+  const response=await fetch('open-legacy',{method:'POST',headers:{'X-DevDoctor-Language':studioLanguage,'Content-Type':'application/json'},body:JSON.stringify({manifest_sha256:digest(),confirm:true})});
+  if(!response.ok)throw Error(await response.text()||translate('Ouverture refusée.'));
+  if(!(await response.json()).opened)throw Error(translate('Configuration non ouverte.'));
   location.reload();
- }catch(e){$('legacy-feedback').textContent=e.message;busy=false;update();}
+ }catch(e){$('legacy-feedback').textContent=translate(e.message);busy=false;update();}
 };

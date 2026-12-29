@@ -142,7 +142,7 @@ func (c *projectCatalog) graphicalApproval(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	recap := fmt.Sprintf("Enregistrer une NOUVELLE configuration approuvée ?\n\nProjet : %s\nCommit choisi : %s\nSHA-256 de la politique : %s\nFichiers classés : %d ; non classés : %d ; explicitement exclus : %d\n\nLes fichiers seront conservés hors du projet. Aucun code ne sera modifié.\nCette comparaison statique ne certifie pas le métier. Ne changez jamais les références pour masquer des erreurs.",
+	recap := fmt.Sprintf(localized(r.Header.Get("X-DevDoctor-Language") == "en", "Enregistrer une NOUVELLE configuration approuvée ?\n\nProjet : %s\nCommit choisi : %s\nSHA-256 de la politique : %s\nFichiers classés : %d ; non classés : %d ; explicitement exclus : %d\n\nLes fichiers seront conservés hors du projet. Aucun code ne sera modifié.\nCette comparaison statique ne certifie pas le métier. Ne changez jamais les références pour masquer des erreurs.", "Save a NEW approved configuration?\n\nProject · %s\nSelected commit · %s\nPolicy SHA-256 · %s\nClassified files · %d / unclassified · %d / explicitly excluded · %d\n\nFiles will be saved outside the project. Source code will not change. Static analysis cannot certify behavior. Never change a baseline to hide errors."),
 		displayPlain(project.root, 1024), req.Base, req.Digest, preview.Classified, preview.Unclassified, preview.Excluded)
 	accepted, e := c.graphical.confirm(r.Context(), recap)
 	if e != nil || !accepted || r.Context().Err() != nil {

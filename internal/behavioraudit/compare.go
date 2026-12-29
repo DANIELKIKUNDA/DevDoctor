@@ -250,6 +250,24 @@ func compareScenario(s Scenario, a, b rawObservation, row *ScenarioReport) {
 	}
 	row.Baseline.ComparisonSHA256 = digest(av)
 	row.Candidate.ComparisonSHA256 = digest(bv)
+	if len(s.ExpectedOutput) != 0 {
+		expected, fields, err := projection(s, s.ExpectedOutput)
+		if err != nil {
+			row.Status = "error"
+			row.Reason = "invalid expected output"
+			return
+		}
+		if !bytes.Equal(av, expected) || !bytes.Equal(bv, expected) {
+			row.Status = "failed"
+			row.Reason = "approved expectation not met"
+			for _, p := range s.Fields {
+				if !bytes.Equal(af[p], fields[p]) || !bytes.Equal(bf[p], fields[p]) {
+					row.DifferingFields = append(row.DifferingFields, p)
+				}
+			}
+			return
+		}
+	}
 	if bytes.Equal(av, bv) {
 		row.Status = "pass"
 		return

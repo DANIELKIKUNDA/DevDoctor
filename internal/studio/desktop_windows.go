@@ -96,19 +96,20 @@ func nativeMessage(text string, buttons uintptr) (uintptr, error) {
 	return r, nil
 }
 
-func desktopSelect(initial string) (string, bool, error) {
+func desktopSelect(initial string, locale ...bool) (string, bool, error) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	answer, e := nativeMessage("Avez-vous déjà créé une configuration approuvée DevDoctor (même au terminal) ?\n\nOui : ouvrir une configuration existante.\nNon : sélectionner un projet et créer une nouvelle configuration.\nAnnuler : quitter.", mbYesNoCancel)
+	en := len(locale) > 0 && locale[0]
+	answer, e := nativeMessage(localized(en, "Avez-vous déjà créé une configuration approuvée DevDoctor (même au terminal) ?\n\nOui : ouvrir une configuration existante.\nNon : sélectionner un projet et créer une nouvelle configuration.\nAnnuler : quitter.", "Have you already approved a DevDoctor configuration?\n\nYes opens an existing configuration.\nNo selects a project and starts a new configuration.\nCancel exits."), mbYesNoCancel)
 	if e != nil {
 		return "", false, e
 	}
 	if answer == idYes {
-		path, e := pickApprovalFile(initial)
+		path, e := pickApprovalFile(initial, en)
 		return path, true, e
 	}
 	if answer == idNo {
-		path, e := pickProjectFolder()
+		path, e := pickProjectFolder(en)
 		return path, false, e
 	}
 	return "", false, nil
@@ -137,7 +138,7 @@ type browseInfo struct {
 	image              int32
 }
 
-func pickProjectFolder() (string, error) {
+func pickProjectFolder(en bool) (string, error) {
 	// SHBrowseForFolder's modern style requires an STA apartment.
 	r, _, _ := oleInitialize.Call(0)
 	if r != 0 && r != 1 {
@@ -145,7 +146,7 @@ func pickProjectFolder() (string, error) {
 	}
 	defer oleUninitialize.Call()
 	display := make([]uint16, 260)
-	title := wide("Sélectionnez le dossier racine de votre dépôt Git")
+	title := wide(localized(en, "Sélectionnez le dossier racine de votre dépôt Git", "Select the root of your Git repository"))
 	info := browseInfo{displayName: &display[0], title: title, flags: 0x1 | 0x40 | 0x200}
 	item, _, _ := shBrowseForFolderW.Call(uintptr(unsafe.Pointer(&info)))
 	runtime.KeepAlive(info)
@@ -182,13 +183,13 @@ type openFileName struct {
 	reservedFlags, flagsEx       uint32
 }
 
-func pickApprovalFile(initial string) (string, error) {
+func pickApprovalFile(initial string, en bool) (string, error) {
 	path := make([]uint16, 32768)
 	filter := append(syscall.StringToUTF16("Approbations DevDoctor (*.json)"), syscall.StringToUTF16("*.json")...)
 	filter = append(filter, 0)
 	info := openFileName{
 		filter: &filter[0], filterIndex: 1, file: &path[0], maxFile: uint32(len(path)),
-		initialDir: wide(initial), title: wide("Ouvrir une approbation DevDoctor existante"),
+		initialDir: wide(initial), title: wide(localized(en, "Ouvrir une approbation DevDoctor existante", "Open an existing DevDoctor approval")),
 		flags: 0x8 | 0x800 | 0x1000 | 0x80000 | 0x02000000, // NOCHANGEDIR, PATH/FILEMUSTEXIST, EXPLORER, no recent
 	}
 	info.size = uint32(unsafe.Sizeof(info))

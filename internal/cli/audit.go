@@ -11,6 +11,9 @@ import (
 )
 
 func (r *Runner) runAudit(opts globalOptions, args []string) int {
+	if opts.Help {
+		fmt.Fprintln(r.deps.Stdout, "devdoctor [--lang fr|en] [--format agent-json] audit expected EXPECTED.json SHA256 OBSERVED.json")
+	}
 	if opts.Help && opts.Lang == "en" {
 		fmt.Fprintln(r.deps.Stdout, "devdoctor --project PATH [--format agent-json] audit routes [POLICY.json] | tenants POLICY.json | business [POLICY.json] | behavior CONTRACT.json SHA256\nStatic audits are advisory. Behavioral comparisons require an approved contract and isolated environment.")
 		return ExitOK
@@ -23,6 +26,9 @@ func (r *Runner) runAudit(opts globalOptions, args []string) int {
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.audit", "audit nécessite un sous-contrôle et sa configuration, sans --base/--scope/--profile"))
 	}
 	kind := args[0]
+	if kind == "expected" {
+		return r.expectedAudit(opts, args)
+	}
 	if kind == "behavior" {
 		if len(args) != 3 || !opts.ProjectExplicit {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.audit.behavior", "--project, contrat approuvé et empreinte SHA-256 requis"))
@@ -153,6 +159,8 @@ func printBehaviorSummary(w io.Writer, rep behavioraudit.Report) {
 		"candidate isolation verification failed":                                         "Isolation du candidat non vérifiée.",
 		"observed output differs":                                                         "Les réponses observées diffèrent.",
 	}
+	reasons["approved expectation not met"] = "Résultat différent de la valeur métier approuvée."
+	reasons["invalid expected output"] = "Résultat métier attendu invalide."
 	if rep.Reason != "" {
 		reason := reasons[rep.Reason]
 		if reason == "" {

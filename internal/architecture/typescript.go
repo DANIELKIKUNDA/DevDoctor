@@ -23,6 +23,7 @@ type jsImport struct {
 }
 
 var effectMessages = map[string]string{
+	"ARCH_TS_UNVERIFIED": "read-only operation could not be established",
 	"ARCH_TS_CQRS_WRITE": "write operation on a configured read-only client",
 	"ARCH_TS_CLOCK":      "ambient clock used in a deterministic layer",
 	"ARCH_TS_RANDOM":     "random source used in a deterministic layer",

@@ -237,7 +237,7 @@ func (c *projectCatalog) policyUpgrade(w http.ResponseWriter, r *http.Request, i
 		http.Error(w, "Politique d'origine modifiée.", 409)
 		return
 	}
-	confirmed, e := c.graphical.confirm(r.Context(), fmt.Sprintf("Enregistrer cette PROPOSITION non approuvée hors du projet ?\n\nProjet : %s\nAncienne politique : %s\nProposition : %s\n%d modification(s) de règle.\n\nAucun commit ni aucune règle active ne seront remplacés. Vous devrez approuver cette proposition séparément.", displayPlain(c.roots[id].root, 800), a.Digest, old.ProposalSHA256, len(old.Changes)))
+	confirmed, e := c.graphical.confirm(r.Context(), fmt.Sprintf(localized(r.Header.Get("X-DevDoctor-Language") == "en", "Enregistrer cette PROPOSITION non approuvée hors du projet ?\n\nProjet : %s\nAncienne politique : %s\nProposition : %s\n%d modification(s) de règle.\n\nAucun commit ni aucune règle active ne seront remplacés. Vous devrez approuver cette proposition séparément.", "Save this UNAPPROVED proposal outside the project?\n\nProject · %s\nPrevious policy · %s\nProposal · %s\nRule changes · %d\n\nNo commit or active rule will be replaced. Approve separately."), displayPlain(c.roots[id].root, 800), a.Digest, old.ProposalSHA256, len(old.Changes)))
 	if e != nil || !confirmed || r.Context().Err() != nil {
 		http.Error(w, "Enregistrement annulé ; aucun fichier créé.", 409)
 		return

@@ -44,6 +44,7 @@ type Harness struct {
 type Scenario struct {
 	ID             string          `json:"id"`
 	Input          json.RawMessage `json:"input"`
+	ExpectedOutput json.RawMessage `json:"expected_output,omitempty"`
 	ExpectedExit   *int            `json:"expected_exit"`
 	Compare        string          `json:"compare"`
 	Fields         []string        `json:"fields,omitempty"`
@@ -167,6 +168,15 @@ func loadContract(root, manifestPath, expected string) (approvedContract, error)
 				return a, fmt.Errorf("scenario %q has invalid or duplicate JSON pointer", s.ID)
 			}
 			fields[p] = true
+		}
+		if len(s.ExpectedOutput) != 0 {
+			v, err := parseJSON(s.ExpectedOutput)
+			if err != nil || s.Compare != "json" || unsafeInput(v) {
+				return a, fmt.Errorf("invalid expected JSON output")
+			}
+			if _, _, err = projection(*s, s.ExpectedOutput); err != nil {
+				return a, fmt.Errorf("expected output does not cover requested fields")
+			}
 		}
 	}
 	return approvedContract{c, harness, expected}, nil
