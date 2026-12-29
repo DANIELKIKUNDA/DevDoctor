@@ -47,10 +47,10 @@ func Setup(ctx context.Context, input io.Reader, output io.Writer) error {
 		}
 		return s, nil
 	}
-	fmt.Fprintln(output, "DevDoctor Studio | Configuration de confiance\nFrom Volcano Tech\nChoisissez des dépôts Git de test et des règles déjà relues, conservées hors de ces dépôts. L'assistant ne choisit jamais le commit de référence à votre place.")
+	fmt.Fprintln(output, localized(english(ctx), "DevDoctor Studio | Configuration de confiance\nFrom Volcano Tech\nChoisissez des dépôts Git de test et des règles déjà relues, conservées hors de ces dépôts. L'assistant ne choisit jamais le commit de référence à votre place.", "DevDoctor Studio | Trusted configuration\nFrom Volcano Tech\nSelect test repositories and reviewed rules stored outside the repositories. Choose your own baseline commit."))
 	var roots []string
 	for len(roots) < maxStudioProjects {
-		label := "Dossier absolu du projet (Entrée pour terminer la liste) : "
+		label := localized(english(ctx), "Dossier absolu du projet (Entrée pour terminer la liste) : ", "Absolute project directory (press Enter to finish the list) · ")
 		v, e := prompt(label)
 		if e != nil {
 			return e
@@ -70,8 +70,8 @@ func Setup(ctx context.Context, input io.Reader, output io.Writer) error {
 	}
 	entries := make([]approval, 0, len(roots))
 	for _, p := range c.roots {
-		fmt.Fprintf(output, "\nProjet : %q\n", p.root)
-		policy, e := prompt("Chemin absolu du YAML d'architecture déjà relu : ")
+		fmt.Fprintf(output, localized(english(ctx), "\nProjet : %q\n", "\nProject · %q\n"), p.root)
+		policy, e := prompt(localized(english(ctx), "Chemin absolu du YAML d'architecture déjà relu : ", "Absolute path to the reviewed architecture YAML · "))
 		if e != nil {
 			return e
 		}
@@ -84,7 +84,7 @@ func Setup(ctx context.Context, input io.Reader, output io.Writer) error {
 		if e != nil || !pol.RequireCoverage {
 			return fmt.Errorf("politique invalide ou couverture requise absente")
 		}
-		base, e := prompt("Commit Git COMPLET approuvé par le responsable (pas HEAD ni un nom de branche) : ")
+		base, e := prompt(localized(english(ctx), "Commit Git COMPLET approuvé par le responsable (pas HEAD ni un nom de branche) : ", "Full Git commit approved by the owner (not HEAD or a branch name) · "))
 		if e != nil {
 			return e
 		}
@@ -99,7 +99,7 @@ func Setup(ctx context.Context, input io.Reader, output io.Writer) error {
 		}
 		entries = append(entries, approval{Project: p.root, Base: base, Policy: policy, Digest: fmt.Sprintf("%x", sha256.Sum256(data))})
 	}
-	dest, e := prompt("\nChemin absolu du NOUVEAU fichier d'approbation JSON (dossier privé existant hors dépôts) : ")
+	dest, e := prompt(localized(english(ctx), "\nChemin absolu du NOUVEAU fichier d'approbation JSON (dossier privé existant hors dépôts) : ", "\nAbsolute path to a NEW approval JSON file in an existing private folder outside repositories · "))
 	if e != nil {
 		return e
 	}
@@ -108,16 +108,16 @@ func Setup(ctx context.Context, input io.Reader, output io.Writer) error {
 		return e
 	}
 	var recap strings.Builder
-	fmt.Fprintln(&recap, "\nRécapitulatif à approuver (aucun fichier n'a été créé) :")
+	fmt.Fprintln(&recap, localized(english(ctx), "\nRécapitulatif à approuver (aucun fichier n'a été créé) :", "\nReview before approval. No files have been created."))
 	for _, a := range entries {
-		fmt.Fprintf(&recap, "Projet : %q\nPolitique : %q\nCommit : %s\nEmpreinte : %s\n\n", a.Project, a.Policy, a.Base, a.Digest)
+		fmt.Fprintf(&recap, localized(english(ctx), "Projet : %q\nPolitique : %q\nCommit : %s\nEmpreinte : %s\n\n", "Project · %q\nPolicy · %q\nCommit · %s\nDigest · %s\n\n"), a.Project, a.Policy, a.Base, a.Digest)
 	}
-	fmt.Fprintf(&recap, "Nouveau fichier : %q\n", dest)
-	fmt.Fprintln(&recap, "L'approbation autorise une comparaison statique ; elle ne certifie pas le métier. Ne laissez pas un agent modifier ces références pour masquer des erreurs.")
+	fmt.Fprintf(&recap, localized(english(ctx), "Nouveau fichier : %q\n", "New file · %q\n"), dest)
+	fmt.Fprintln(&recap, localized(english(ctx), "L'approbation autorise une comparaison statique ; elle ne certifie pas le métier. Ne laissez pas un agent modifier ces références pour masquer des erreurs.", "Approval authorizes static comparison only. It cannot certify business behavior. Never let agents change these references to conceal errors."))
 	if _, e = io.WriteString(output, recap.String()); e != nil {
 		return fmt.Errorf("récapitulatif non affiché ; aucun fichier créé")
 	}
-	consent, e := prompt("Tapez APPROUVER pour enregistrer, ou toute autre réponse pour annuler : ")
+	consent, e := prompt(localized(english(ctx), "Tapez APPROUVER pour enregistrer, ou toute autre réponse pour annuler : ", "Type APPROUVER to save. Any other answer cancels · "))
 	if e != nil {
 		return e
 	}
@@ -157,8 +157,8 @@ func Setup(ctx context.Context, input io.Reader, output io.Writer) error {
 	if e != nil || fmt.Sprintf("%x", sha256.Sum256(verified)) != digest {
 		return fmt.Errorf("fichier créé non vérifiable ; ne pas l'utiliser")
 	}
-	fmt.Fprintf(output, "\nEnregistré. SHA-256 : %s\nConservez cette empreinte hors des projets. Pour ouvrir à nouveau le Studio, utilisez :\n%s studio-open %s %s\n", digest, binaryExample(), quoteShell(dest), digest)
-	fmt.Fprintln(output, "Pour votre agent, choisissez la commande du projet concerné :")
+	fmt.Fprintf(output, localized(english(ctx), "\nEnregistré. SHA-256 : %s\nConservez cette empreinte hors des projets. Pour ouvrir à nouveau le Studio, utilisez :\n%s studio-open %s %s\n", "\nSaved. SHA-256 · %s\nStore this digest outside the projects. To reopen Studio, run\n%s studio-open %s %s\n"), digest, binaryExample(), quoteShell(dest), digest)
+	fmt.Fprintln(output, localized(english(ctx), "Pour votre agent, choisissez la commande du projet concerné :", "For the agent, use the command for the selected project."))
 	for _, entry := range entries {
 		fmt.Fprintf(output, "%s --project %s --format agent-json architecture review-approved %s %s\n", binaryExample(), quoteShell(entry.Project), quoteShell(dest), digest)
 	}

@@ -60,14 +60,14 @@ func (r *Runner) runDiscover(opts globalOptions, args []string) int {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 2, "command": "discover", "status": "pass", "discovery": rep, "config_preview": cfg})
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, "DevDoctor discovery: technologies=%d suggested_checks=%d packages=%d\n", len(rep.Technologies), len(rep.Suggested), len(rep.PackageRoots))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Inventaire DevDoctor · technologies=%d contrôles proposés=%d paquets=%d\n", "DevDoctor discovery: technologies=%d suggested_checks=%d packages=%d\n"), len(rep.Technologies), len(rep.Suggested), len(rep.PackageRoots))
 	for _, t := range rep.Technologies {
 		fmt.Fprintf(r.deps.Stdout, "  %-24s %v\n", t.Name, t.Evidence)
 	}
 	for _, c := range rep.Suggested {
-		fmt.Fprintf(r.deps.Stdout, "  check %-24s %-12s %s %s\n", c.ID, c.Adapter, c.Executable, strings.Join(c.Args, " "))
+		fmt.Fprintf(r.deps.Stdout, opts.say("  contrôle %-24s %-12s %s %s\n", "  check %-24s %-12s %s %s\n"), c.ID, c.Adapter, c.Executable, strings.Join(c.Args, " "))
 	}
-	fmt.Fprintln(r.deps.Stdout, "\nConfiguration preview:\n"+cfg)
+	fmt.Fprintln(r.deps.Stdout, opts.say("\nAperçu de la configuration\n", "\nConfiguration preview:\n")+cfg)
 	return ExitOK
 }
 
@@ -101,7 +101,7 @@ func (r *Runner) runPremiumInit(opts globalOptions, args []string) int {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 2, "command": "init", "status": "written", "path": path})
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, "DevDoctor configuration written: %s\nReview it before the first run; no project source file was modified.\n", path)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Configuration créée dans %s\nRelisez-la avant toute exécution. Aucun fichier source du projet modifié.\n", "DevDoctor configuration written: %s\nReview it before the first run; no project source file was modified.\n"), path)
 	return ExitOK
 }
 
@@ -128,12 +128,12 @@ func (r *Runner) runImpact(opts globalOptions, args []string) int {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 2, "command": "impact", "status": "pass", "impact": plan})
 		return ExitOK
 	}
-	fmt.Fprintf(r.deps.Stdout, "Impact from %s: changed=%d selected=%d full_run=%t\n", plan.Baseline, len(plan.ChangedFiles), len(plan.SelectedChecks), plan.FullRun)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Impact depuis %s · modifiés=%d retenus=%d exécution complète=%t\n", "Impact from %s: changed=%d selected=%d full_run=%t\n"), plan.Baseline, len(plan.ChangedFiles), len(plan.SelectedChecks), plan.FullRun)
 	for _, c := range plan.Checks {
 		if c.Run {
-			fmt.Fprintf(r.deps.Stdout, "  RUN  %-24s %s\n", c.CheckID, strings.Join(c.Reasons, "; "))
+			fmt.Fprintf(r.deps.Stdout, opts.say("  EXÉCUTER %-24s %s\n", "  RUN  %-24s %s\n"), c.CheckID, strings.Join(c.Reasons, "; "))
 		} else {
-			fmt.Fprintf(r.deps.Stdout, "  SKIP %-24s unaffected by mapped changes\n", c.CheckID)
+			fmt.Fprintf(r.deps.Stdout, opts.say("  IGNORER  %-24s hors des changements identifiés\n", "  SKIP %-24s unaffected by mapped changes\n"), c.CheckID)
 		}
 	}
 	return ExitOK
@@ -161,7 +161,7 @@ func (r *Runner) runSmart(opts globalOptions, args []string) int {
 		if opts.Format == "agent-json" {
 			_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 2, "command": "smart-run", "run_id": runID, "status": "blocked", "preflight": pf})
 		} else {
-			fmt.Fprintf(r.deps.Stdout, "Smart run %s BLOCKED by preflight\n", runID)
+			fmt.Fprintf(r.deps.Stdout, opts.say("Exécution ciblée %s BLOQUÉE par les prérequis\n", "Smart run %s BLOCKED by preflight\n"), runID)
 		}
 		return ExitBlocked
 	}
@@ -265,7 +265,7 @@ func (r *Runner) runSmart(opts globalOptions, args []string) int {
 	issues = redactDiagnostics(redactor, issues)
 	if opts.Verbose {
 		for _, pe := range parseErrs {
-			fmt.Fprintf(r.deps.Stderr, "Diagnostic parser warning: %v\n", pe)
+			fmt.Fprintf(r.deps.Stderr, opts.say("Avertissement du diagnostic · %v\n", "Diagnostic parser warning: %v\n"), pe)
 		}
 	}
 	finalFP, err := currentFingerprints(ctx, resolved, pf.Fingerprint)
@@ -310,7 +310,7 @@ func (r *Runner) runSmart(opts globalOptions, args []string) int {
 		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]any{"schema_version": 2, "command": "smart-run", "status": map[bool]string{true: "pass", false: "not-pass"}[exit == ExitOK], "impact": plan, "cache": map[string]any{"hits": cacheHits, "misses": cacheMisses, "impact_reuses": impactReuses}, "report": bundle.Agent})
 		return exit
 	}
-	fmt.Fprintf(r.deps.Stdout, "Smart run: impact_changed=%d mapped_selected=%d cache_hits=%d cache_misses=%d impact_reuses=%d\n", len(plan.ChangedFiles), len(plan.SelectedChecks), cacheHits, cacheMisses, impactReuses)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Exécution ciblée · modifiés=%d retenus=%d cache disponible=%d absents du cache=%d réutilisés=%d\n", "Smart run: impact_changed=%d mapped_selected=%d cache_hits=%d cache_misses=%d impact_reuses=%d\n"), len(plan.ChangedFiles), len(plan.SelectedChecks), cacheHits, cacheMisses, impactReuses)
 	return r.renderRun(opts, state, issues, records, bundle.Agent)
 }
 
@@ -332,7 +332,7 @@ func (r *Runner) runCache(opts globalOptions, args []string) int {
 		if e != nil {
 			return r.fail(opts, e)
 		}
-		return r.outputPremium(opts, "cache.stats", st, fmt.Sprintf("Cache: entries=%d bytes=%d oldest=%s newest=%s\n", st.Entries, st.Bytes, timeText(st.Oldest), timeText(st.Newest)))
+		return r.outputPremium(opts, "cache.stats", st, fmt.Sprintf(opts.say("Cache · entrées=%d octets=%d plus ancienne=%s plus récente=%s\n", "Cache: entries=%d bytes=%d oldest=%s newest=%s\n"), st.Entries, st.Bytes, timeText(st.Oldest), timeText(st.Newest)))
 	case "prune":
 		age := 30 * 24 * time.Hour
 		if len(args) > 2 {
@@ -349,7 +349,7 @@ func (r *Runner) runCache(opts globalOptions, args []string) int {
 		if e != nil {
 			return r.fail(opts, e)
 		}
-		return r.outputPremium(opts, "cache.prune", map[string]any{"removed": n, "max_age": age.String()}, fmt.Sprintf("Cache pruned: %d entries removed (age %s)\n", n, age))
+		return r.outputPremium(opts, "cache.prune", map[string]any{"removed": n, "max_age": age.String()}, fmt.Sprintf(opts.say("Cache nettoyé · %d entrées supprimées (âge %s)\n", "Cache pruned: %d entries removed (age %s)\n"), n, age))
 	default:
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.cache", "available: stats, prune"))
 	}
@@ -374,12 +374,12 @@ func (r *Runner) runCI(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremiumExit(opts, "ci.parity", rep, "", exit)
 	}
-	fmt.Fprintf(r.deps.Stdout, "CI parity: workflows=%d commands=%d drift=%t missing_checks=%d\n", len(rep.Workflows), len(rep.CICommands), rep.HasDrift, len(rep.MissingChecks))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Parité CI · procédures=%d commandes=%d divergence=%t contrôles manquants=%d\n", "CI parity: workflows=%d commands=%d drift=%t missing_checks=%d\n"), len(rep.Workflows), len(rep.CICommands), rep.HasDrift, len(rep.MissingChecks))
 	for _, v := range rep.ToolVersions {
 		fmt.Fprintf(r.deps.Stdout, "  %-8s %-14s CI=%s local=%s\n", v.Tool, v.Status, v.CI, v.Local)
 	}
 	for _, m := range rep.MissingChecks {
-		fmt.Fprintf(r.deps.Stdout, "  MISSING %-24s %s\n", m.CheckID, m.Command)
+		fmt.Fprintf(r.deps.Stdout, opts.say("  ABSENT %-24s %s\n", "  MISSING %-24s %s\n"), m.CheckID, m.Command)
 	}
 	return exit
 }
@@ -425,7 +425,7 @@ func (r *Runner) runSupplyChain(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremiumExit(opts, "supply-chain", payload, "", exit)
 	}
-	fmt.Fprintf(r.deps.Stdout, "Supply chain: components=%d lockfiles=%d findings=%d fingerprint=%s\n", len(rep.Components), len(rep.Lockfiles), len(rep.Findings), rep.Fingerprint)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Dépendances · composants=%d fichiers de verrouillage=%d signalements=%d empreinte=%s\n", "Supply chain: components=%d lockfiles=%d findings=%d fingerprint=%s\n"), len(rep.Components), len(rep.Lockfiles), len(rep.Findings), rep.Fingerprint)
 	if sbomPath != "" {
 		fmt.Fprintf(r.deps.Stdout, "SBOM: %s\n", sbomPath)
 	}
@@ -454,9 +454,9 @@ func (r *Runner) runFlaky(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremiumExit(opts, "flaky", rep, "", exit)
 	}
-	fmt.Fprintf(r.deps.Stdout, "Flaky Doctor: runs=%d flaky=%d corrupt=%d\n", rep.Runs, len(rep.FlakyChecks), len(rep.CorruptRuns))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Stabilité · exécutions=%d contrôles instables=%d données corrompues=%d\n", "Flaky Doctor: runs=%d flaky=%d corrupt=%d\n"), rep.Runs, len(rep.FlakyChecks), len(rep.CorruptRuns))
 	for _, c := range rep.Checks {
-		fmt.Fprintf(r.deps.Stdout, "  %-24s %-22s samples=%d pass=%d fail=%d transitions=%d instability=%.2f\n", c.CheckID, c.Classification, c.Samples, c.Passes, c.Failures, c.OutcomeTransitions, c.Instability)
+		fmt.Fprintf(r.deps.Stdout, opts.say("  %-24s %-22s échantillons=%d réussites=%d échecs=%d transitions=%d instabilité=%.2f\n", "  %-24s %-22s samples=%d pass=%d fail=%d transitions=%d instability=%.2f\n"), c.CheckID, c.Classification, c.Samples, c.Passes, c.Failures, c.OutcomeTransitions, c.Instability)
 	}
 	return exit
 }
@@ -491,7 +491,7 @@ func (r *Runner) runPerformance(opts globalOptions, args []string) int {
 		if e := store.Add(s); e != nil {
 			return r.fail(opts, e)
 		}
-		return r.outputPremium(opts, "performance.record", s, fmt.Sprintf("Performance sample recorded: %s=%.4g %s\n", s.Metric, s.Value, s.Unit))
+		return r.outputPremium(opts, "performance.record", s, fmt.Sprintf(opts.say("Mesure enregistrée · %s=%.4g %s\n", "Performance sample recorded: %s=%.4g %s\n"), s.Metric, s.Value, s.Unit))
 	case "ingest":
 		if len(args) != 2 {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.performance", "usage: performance ingest <go-benchmark-output>"))
@@ -511,7 +511,7 @@ func (r *Runner) runPerformance(opts globalOptions, args []string) int {
 				return r.fail(opts, e)
 			}
 		}
-		return r.outputPremium(opts, "performance.ingest", map[string]any{"samples": len(xs)}, fmt.Sprintf("Performance metrics ingested: %d\n", len(xs)))
+		return r.outputPremium(opts, "performance.ingest", map[string]any{"samples": len(xs)}, fmt.Sprintf(opts.say("Mesures importées · %d\n", "Performance metrics ingested: %d\n"), len(xs)))
 	case "compare":
 		if len(args) != 1 {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.performance", "usage: performance compare"))
@@ -528,9 +528,9 @@ func (r *Runner) runPerformance(opts globalOptions, args []string) int {
 		if opts.Format == "agent-json" {
 			return r.outputPremiumExit(opts, "performance.compare", rep, "", exit)
 		}
-		fmt.Fprintf(r.deps.Stdout, "Performance Doctor: metrics=%d regressions=%d threshold=%.1f%%\n", len(rep.Comparisons), len(rep.Regressions), rep.ThresholdPercent)
+		fmt.Fprintf(r.deps.Stdout, opts.say("Performances · mesures=%d régressions=%d seuil=%.1f%%\n", "Performance Doctor: metrics=%d regressions=%d threshold=%.1f%%\n"), len(rep.Comparisons), len(rep.Regressions), rep.ThresholdPercent)
 		for _, c := range rep.Comparisons {
-			fmt.Fprintf(r.deps.Stdout, "  %-32s current=%.4g baseline=%.4g delta=%+.2f%% regression=%t\n", c.Metric, c.Current, c.Baseline, c.DeltaPercent, c.Regression)
+			fmt.Fprintf(r.deps.Stdout, opts.say("  %-32s actuel=%.4g référence=%.4g écart=%+.2f%% régression=%t\n", "  %-32s current=%.4g baseline=%.4g delta=%+.2f%% regression=%t\n"), c.Metric, c.Current, c.Baseline, c.DeltaPercent, c.Regression)
 		}
 		return exit
 	default:
@@ -553,9 +553,9 @@ func (r *Runner) runHealth(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremium(opts, "health", rep, "")
 	}
-	fmt.Fprintf(r.deps.Stdout, "Project health: runs=%d successful=%d pass_rate=%.1f%% flaky=%d latest=%s\n", rep.Runs, rep.SuccessfulRuns, 100*rep.RunPassRate, len(rep.FlakyChecks), rep.LatestRun)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Santé du projet · exécutions=%d réussites=%d taux=%.1f%% instables=%d dernière=%s\n", "Project health: runs=%d successful=%d pass_rate=%.1f%% flaky=%d latest=%s\n"), rep.Runs, rep.SuccessfulRuns, 100*rep.RunPassRate, len(rep.FlakyChecks), rep.LatestRun)
 	for _, c := range rep.Checks {
-		fmt.Fprintf(r.deps.Stdout, "  %-24s pass_rate=%6.1f%% avg=%8.1fms last=%s\n", c.CheckID, 100*c.PassRate, c.AverageDurationMS, c.LastStatus)
+		fmt.Fprintf(r.deps.Stdout, opts.say("  %-24s réussite=%6.1f%% moyenne=%8.1fms dernier état=%s\n", "  %-24s pass_rate=%6.1f%% avg=%8.1fms last=%s\n"), c.CheckID, 100*c.PassRate, c.AverageDurationMS, c.LastStatus)
 	}
 	return ExitOK
 }
@@ -573,7 +573,7 @@ func (r *Runner) runDashboard(opts globalOptions, args []string) int {
 		if opts.Format == "agent-json" {
 			return r.outputPremium(opts, "dashboard", payload, "")
 		}
-		r.renderPremiumDashboard(payload, false)
+		r.renderPremiumDashboard(opts, payload, false)
 		return ExitOK
 	}
 	if opts.Format == "agent-json" {
@@ -583,7 +583,7 @@ func (r *Runner) runDashboard(opts globalOptions, args []string) int {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	for {
-		r.renderPremiumDashboard(premiumDashboardPayload(resolved.StateDir), true)
+		r.renderPremiumDashboard(opts, premiumDashboardPayload(resolved.StateDir), true)
 		select {
 		case <-ctx.Done():
 			if errors.Is(ctx.Err(), context.Canceled) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -604,7 +604,7 @@ func premiumDashboardPayload(stateDir string) map[string]any {
 	return map[string]any{"health": h, "flaky": f, "cache": c, "performance": pc, "refreshed_at": time.Now().UTC()}
 }
 
-func (r *Runner) renderPremiumDashboard(payload map[string]any, live bool) {
+func (r *Runner) renderPremiumDashboard(opts globalOptions, payload map[string]any, live bool) {
 	h, _ := payload["health"].(health.Report)
 	f, _ := payload["flaky"].(flaky.Report)
 	c, _ := payload["cache"].(cachepkg.Stats)
@@ -612,11 +612,11 @@ func (r *Runner) renderPremiumDashboard(payload map[string]any, live bool) {
 	if live && writerIsTerminal(r.deps.Stdout) {
 		fmt.Fprint(r.deps.Stdout, "\x1b[2J\x1b[H")
 	}
-	fmt.Fprintln(r.deps.Stdout, "DevDoctor Premium Dashboard")
+	fmt.Fprintln(r.deps.Stdout, opts.say("Tableau de bord DevDoctor Premium", "DevDoctor Premium Dashboard"))
 	fmt.Fprintln(r.deps.Stdout, "===========================")
-	fmt.Fprintf(r.deps.Stdout, "Runs             %d\nRun pass rate    %.1f%%\nFlaky checks     %d\nCache entries    %d\nCache bytes      %d\nPerf regressions %d\n", h.Runs, 100*h.RunPassRate, len(f.FlakyChecks), c.Entries, c.Bytes, len(pc.Regressions))
+	fmt.Fprintf(r.deps.Stdout, opts.say("Exécutions             %d\nTaux de réussite       %.1f%%\nContrôles instables    %d\nEntrées du cache       %d\nOctets en cache        %d\nRégressions            %d\n", "Runs             %d\nRun pass rate    %.1f%%\nFlaky checks     %d\nCache entries    %d\nCache bytes      %d\nPerf regressions %d\n"), h.Runs, 100*h.RunPassRate, len(f.FlakyChecks), c.Entries, c.Bytes, len(pc.Regressions))
 	if live {
-		fmt.Fprintf(r.deps.Stdout, "Updated          %s\nCtrl+C to stop\n", time.Now().UTC().Format(time.RFC3339))
+		fmt.Fprintf(r.deps.Stdout, opts.say("Actualisé              %s\nCtrl+C pour arrêter\n", "Updated          %s\nCtrl+C to stop\n"), time.Now().UTC().Format(time.RFC3339))
 	}
 }
 
@@ -650,7 +650,7 @@ func (r *Runner) runHandoff(opts globalOptions, args []string) int {
 	if err != nil {
 		return r.fail(opts, err)
 	}
-	return r.outputPremium(opts, "handoff", res, fmt.Sprintf("Agent handoff pack: %s\nFiles=%d bytes=%d truncated_logs=%t\n", res.ZipPath, len(res.Manifest.Files), res.Manifest.TotalBytes, res.Manifest.TruncatedLogs))
+	return r.outputPremium(opts, "handoff", res, fmt.Sprintf(opts.say("Dossier de transmission à l’agent · %s\nFichiers=%d octets=%d journaux tronqués=%t\n", "Agent handoff pack: %s\nFiles=%d bytes=%d truncated_logs=%t\n"), res.ZipPath, len(res.Manifest.Files), res.Manifest.TotalBytes, res.Manifest.TruncatedLogs))
 }
 
 func (r *Runner) runPolicy(opts globalOptions, args []string) int {
@@ -681,7 +681,7 @@ func (r *Runner) runPolicy(opts globalOptions, args []string) int {
 		if opts.Format == "agent-json" {
 			return r.outputPremium(opts, "policy.show", p, "")
 		}
-		fmt.Fprintf(r.deps.Stdout, "%s — %s\n%s\n\nArchitecture:\n%s\nCertification:\n%s\n", p.ID, p.Name, p.Description, p.Architecture, p.Certification)
+		fmt.Fprintf(r.deps.Stdout, opts.say("%s — %s\n%s\n\nArchitecture\n%s\nCertification\n%s\n", "%s — %s\n%s\n\nArchitecture:\n%s\nCertification:\n%s\n"), p.ID, p.Name, p.Description, p.Architecture, p.Certification)
 		return ExitOK
 	case "install":
 		if len(args) != 2 {
@@ -691,7 +691,7 @@ func (r *Runner) runPolicy(opts globalOptions, args []string) int {
 		if e != nil {
 			return r.fail(opts, e)
 		}
-		return r.outputPremium(opts, "policy.install", map[string]any{"paths": paths}, fmt.Sprintf("Policy pack installed: %s\n", strings.Join(paths, "\n")))
+		return r.outputPremium(opts, "policy.install", map[string]any{"paths": paths}, fmt.Sprintf(opts.say("Ensemble de règles installé · %s\n", "Policy pack installed: %s\n"), strings.Join(paths, "\n")))
 	default:
 		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.policy", "available: list, show, install"))
 	}
@@ -721,8 +721,8 @@ func (r *Runner) runSandbox(opts globalOptions, args []string) int {
 		if opts.Format == "agent-json" {
 			return r.outputPremium(opts, "sandbox.plan", p, "")
 		}
-		fmt.Fprintf(r.deps.Stdout, "Sandbox %s: image=%s network=%s read_only_source=%t\n  docker %s\n", p.CheckID, p.Image, p.Network, p.ReadOnlySource, strings.Join(p.DockerArgs, " "))
-		fmt.Fprintf(r.deps.Stdout, "  command: %s\n", strings.Join(p.Command, " "))
+		fmt.Fprintf(r.deps.Stdout, opts.say("Environnement isolé %s · image=%s réseau=%s sources en lecture seule=%t\n  docker %s\n", "Sandbox %s: image=%s network=%s read_only_source=%t\n  docker %s\n"), p.CheckID, p.Image, p.Network, p.ReadOnlySource, strings.Join(p.DockerArgs, " "))
+		fmt.Fprintf(r.deps.Stdout, opts.say("  commande · %s\n", "  command: %s\n"), strings.Join(p.Command, " "))
 		return ExitOK
 	case "run":
 		if len(args) > 3 {
@@ -763,12 +763,12 @@ func (r *Runner) runWatch(opts globalOptions, args []string) int {
 		return r.runSmart(opts, nil)
 	}
 	ctx := r.ctx()
-	fmt.Fprintln(r.deps.Stdout, "DevDoctor watch active — Ctrl+C to stop. Changes are debounced before smart validation.")
+	fmt.Fprintln(r.deps.Stdout, opts.say("Surveillance DevDoctor active. Ctrl+C pour arrêter. Les modifications rapprochées sont regroupées avant validation.", "DevDoctor watch active — Ctrl+C to stop. Changes are debounced before smart validation."))
 	err = watchpkg.Run(ctx, resolved.Root, resolved.StateDir, 500*time.Millisecond, 750*time.Millisecond, func(e watchpkg.Event) error {
-		fmt.Fprintf(r.deps.Stdout, "\nChange detected (%d files): %s\n", len(e.Changed), strings.Join(e.Changed, ", "))
+		fmt.Fprintf(r.deps.Stdout, opts.say("\nChangement détecté (%d fichiers) · %s\n", "\nChange detected (%d files): %s\n"), len(e.Changed), strings.Join(e.Changed, ", "))
 		code := r.runSmart(opts, nil)
 		if code != ExitOK {
-			fmt.Fprintf(r.deps.Stderr, "Smart validation finished with exit code %d; watch continues.\n", code)
+			fmt.Fprintf(r.deps.Stderr, opts.say("Validation terminée avec le code %d. La surveillance continue.\n", "Smart validation finished with exit code %d; watch continues.\n"), code)
 		}
 		return nil
 	})
@@ -809,9 +809,9 @@ func (r *Runner) runRelease(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremiumExit(opts, "release.check", rep, "", exit)
 	}
-	fmt.Fprintf(r.deps.Stdout, "Release Doctor: %s local_ready=%t external_pending=%t\n", rep.Verdict, rep.LocalReady, rep.ExternalPending)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Livraison · %s prêt localement=%t vérifications externes en attente=%t\n", "Release Doctor: %s local_ready=%t external_pending=%t\n"), rep.Verdict, rep.LocalReady, rep.ExternalPending)
 	for _, g := range rep.Gates {
-		fmt.Fprintf(r.deps.Stdout, "  %-24s %-14s blocking=%-5t %s\n", g.ID, g.Status, g.Blocking, g.Message)
+		fmt.Fprintf(r.deps.Stdout, opts.say("  %-24s %-14s bloquant=%-5t %s\n", "  %-24s %-14s blocking=%-5t %s\n"), g.ID, g.Status, g.Blocking, g.Message)
 	}
 	return exit
 }
@@ -855,7 +855,7 @@ func (r *Runner) runMaturity(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremium(opts, "status", res, "")
 	}
-	fmt.Fprintf(r.deps.Stdout, "DevDoctor maturity: %s (rank %d/6)\n", res.Level, res.Rank)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Maturité DevDoctor · %s (niveau %d/6)\n", "DevDoctor maturity: %s (rank %d/6)\n"), res.Level, res.Rank)
 	for _, reason := range res.Reasons {
 		fmt.Fprintf(r.deps.Stdout, "  - %s\n", reason)
 	}
@@ -877,13 +877,13 @@ func (r *Runner) runUpdate(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremiumExit(opts, "update.verify", res, "", exit)
 	}
-	fmt.Fprintf(r.deps.Stdout, "Update verification: verified=%t\nexpected=%s\nactual  =%s\n", res.Verified, res.Expected, res.Actual)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Mise à jour · vérifiée=%t\nattendu=%s\nobtenu=%s\n", "Update verification: verified=%t\nexpected=%s\nactual  =%s\n"), res.Verified, res.Expected, res.Actual)
 	return exit
 }
 
 func (r *Runner) runDBPremium(opts globalOptions, args []string) int {
 	if opts.Help {
-		fmt.Fprintln(r.deps.Stdout, "Usage: devdoctor [global options] db risk | db persistence <project-relative-contract.json>")
+		fmt.Fprintln(r.deps.Stdout, opts.say("devdoctor [options] db risk | db persistence <contrat-relatif-au-projet.json>", "Usage: devdoctor [global options] db risk | db persistence <project-relative-contract.json>"))
 		return ExitOK
 	}
 	if len(args) == 2 && args[0] == "persistence" {
@@ -901,7 +901,7 @@ func (r *Runner) runDBPremium(opts globalOptions, args []string) int {
 		if opts.Format == "agent-json" {
 			return r.outputPremiumExit(opts, "db.persistence", rep, "", exit)
 		}
-		fmt.Fprintf(r.deps.Stdout, "PostgreSQL persistence: %s\n", rep.Status)
+		fmt.Fprintf(r.deps.Stdout, opts.say("Persistance PostgreSQL · %s\n", "PostgreSQL persistence: %s\n"), rep.Status)
 		for _, step := range rep.Steps {
 			fmt.Fprintf(r.deps.Stdout, "  %s %s\n", step.Status, step.Name)
 		}
@@ -928,7 +928,7 @@ func (r *Runner) runDBPremium(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremiumExit(opts, "db.risk", rep, "", exit)
 	}
-	fmt.Fprintf(r.deps.Stdout, "Database migration risk: files=%d critical=%d warnings=%d fingerprint=%s\n", len(rep.Files), rep.Critical, rep.Warnings, rep.Fingerprint)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Risque de migration · fichiers=%d critiques=%d avertissements=%d empreinte=%s\n", "Database migration risk: files=%d critical=%d warnings=%d fingerprint=%s\n"), len(rep.Files), rep.Critical, rep.Warnings, rep.Fingerprint)
 	for _, f := range rep.Findings {
 		fmt.Fprintf(r.deps.Stdout, "  %-8s %-30s %s:%d %s\n", f.Severity, f.Code, f.File, f.Line, f.Message)
 	}
@@ -962,16 +962,16 @@ func (r *Runner) runRemedy(opts globalOptions, args []string) int {
 	if opts.Format == "agent-json" {
 		return r.outputPremium(opts, "remedy", payload, "")
 	}
-	fmt.Fprintf(r.deps.Stdout, "Remediation for %s (%s/%s)\n%s\n", d.IssueID, d.Provider, d.Code, m.Recipe.Title)
-	fmt.Fprintf(r.deps.Stdout, "Why: %s\nActions:\n", m.Recipe.Explanation)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Correction pour %s (%s/%s)\n%s\n", "Remediation for %s (%s/%s)\n%s\n"), d.IssueID, d.Provider, d.Code, m.Recipe.Title)
+	fmt.Fprintf(r.deps.Stdout, opts.say("Explication · %s\nActions\n", "Why: %s\nActions:\n"), m.Recipe.Explanation)
 	for _, x := range m.Recipe.Actions {
 		fmt.Fprintf(r.deps.Stdout, "  - %s\n", x)
 	}
-	fmt.Fprintln(r.deps.Stdout, "Verification:")
+	fmt.Fprintln(r.deps.Stdout, opts.say("Vérification", "Verification:"))
 	for _, x := range m.Recipe.Verification {
 		fmt.Fprintf(r.deps.Stdout, "  - %s\n", x)
 	}
-	fmt.Fprintln(r.deps.Stdout, "Automatic source modification: disabled")
+	fmt.Fprintln(r.deps.Stdout, opts.say("Modification automatique des sources désactivée", "Automatic source modification: disabled"))
 	return ExitOK
 }
 

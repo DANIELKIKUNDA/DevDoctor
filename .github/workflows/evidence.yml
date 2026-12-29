@@ -22,22 +22,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Format changed sources for review
+      - name: Check formatting
         if: runner.os == 'Linux'
         shell: bash
-        run: |
-          mkdir -p formatted
-          for file in $(gofmt -l internal/architecture internal/config internal/cli internal/behavioraudit internal/studio); do
-            mkdir -p "formatted/$(dirname "$file")"
-            gofmt "$file" > "formatted/$file"
-          done
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
-        with:
-          name: formatted
-          path: formatted/
-          if-no-files-found: ignore
-          retention-days: 2
+        run: test -z "$(gofmt -l internal/architecture internal/config internal/cli internal/studio internal/behavioraudit)"
       - shell: bash
         run: |
           set -euo pipefail
@@ -61,7 +49,14 @@ jobs:
             python scripts/package-linux.py devdoctor build-evidence/DevDoctor-Linux-preview.tar.gz --typescript-package "$ts"
           fi
           cp docs/GRAPH_RULES.md build-evidence/
+      - name: Verify Studio in Chrome on a disposable project
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          python -m pip install --target "$RUNNER_TEMP/browsertest" playwright==1.55.0
+          PYTHONPATH="$RUNNER_TEMP/browsertest" python scripts/studio-locale-test.py .
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: DevDoctor-preview-${{ matrix.os }}
           path: build-evidence/
