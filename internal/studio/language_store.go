@@ -9,6 +9,10 @@ import (
 // Keep preferences separate from signed-off settings. Never use a path from
 // the audited project or browser, replace a link, or write inside a project.
 func savedLanguage(base string, fallback bool) bool {
+	base, resolveErr := filepath.EvalSymlinks(base)
+	if resolveErr != nil || !filepath.IsAbs(base) {
+		return fallback
+	}
 	path := filepath.Join(base, "VolcanoTech", "DevDoctor", "studio-language.txt")
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil || real != path {
@@ -29,7 +33,11 @@ func (c *projectCatalog) rememberLanguage(en bool) {
 	if !filepath.IsAbs(c.languageBase) || len(c.roots) == 0 {
 		return
 	}
-	dir := filepath.Join(c.languageBase, "VolcanoTech", "DevDoctor")
+	base, err := filepath.EvalSymlinks(c.languageBase)
+	if err != nil {
+		return
+	}
+	dir := filepath.Join(base, "VolcanoTech", "DevDoctor")
 	for _, root := range c.roots {
 		rel, err := filepath.Rel(root.root, dir)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

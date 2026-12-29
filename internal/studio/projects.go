@@ -117,6 +117,7 @@ func (c *projectCatalog) snapshot(id int) (Snapshot, error) {
 	if !p.valid() || s.root != p.root {
 		return Snapshot{}, fmt.Errorf("inventaire du projet indisponible")
 	}
+	s.RememberLanguage = c.languageBase != ""
 	c.cachedID = id
 	c.cached = s
 	return s, nil

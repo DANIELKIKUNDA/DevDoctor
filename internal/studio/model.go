@@ -27,6 +27,7 @@ type Directory struct {
 }
 type Snapshot struct {
 	overview
+	RememberLanguage    bool             `json:"remember_language,omitempty"`
 	Project             string           `json:"project"`
 	Directories         []Directory      `json:"directories"`
 	PythonFiles         []string         `json:"python_files"`

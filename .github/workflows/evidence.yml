@@ -47,7 +47,8 @@ jobs:
           node scripts/expected-test.cjs en
           node scripts/cross-file-demo.cjs fr
           node scripts/cross-file-demo.cjs en
-          mkdir -p build-evidence
+          mkdir -p build-evidence providers
+          cp "$ts/lib/typescript.js" providers/typescript.js
           python scripts/qualification/verifier.py . cible | tee build-evidence/qualification.txt
           if [ "$RUNNER_OS" = Windows ]; then
             python scripts/package-windows.py devdoctor.exe build-evidence/DevDoctor-Windows-preview.zip --typescript-package "$ts"

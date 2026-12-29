@@ -608,9 +608,12 @@ function translate(value){
   }
   let edited=false;
   document.addEventListener('input',e=>{if(e.target!==selector)edited=true;});
-  selector.onchange=()=>{
+  selector.onchange=async()=>{
     if(edited && !confirm(studioLanguage==='en'?'Switching languages reloads Studio and clears unsaved selections. Continue?':'Changer la langue recharge Studio et efface les choix non enregistrés. Continuer ?')){
       selector.value=studioLanguage;return;
+    }
+    if(document.body.dataset.remember==='yes'){
+      try{await fetch('language',{method:'POST',headers:{'X-DevDoctor-Language':selector.value,'Content-Type':'application/json'},body:'{}'});}catch{}
     }
     location.replace(location.pathname+'?lang='+(selector.value==='en'?'en':'fr'));
   };
