@@ -37,6 +37,7 @@ type jsEffect struct {
 }
 
 type jsResult struct {
+	ComponentIssue      string               `json:"component_issue,omitempty"`
 	Effects             []jsEffect           `json:"effects"`
 	EffectsChecked      bool                 `json:"effects_checked"`
 	Imports             []jsImport           `json:"imports"`
@@ -231,7 +232,26 @@ func scanWithAliases(ctx context.Context, tree scanTree, files []string, httpFil
 	sub, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	countTiming(ctx, "typescript_ast_attempts")
-	cmd := exec.CommandContext(sub, node, "-e", typescriptAST, provider)
+	args := []string{"-e", typescriptAST, provider}
+	if componentsEnabled() {
+		for rel := range sources {
+			if !isComponent(strings.ToLower(filepath.Ext(rel))) {
+				continue
+			}
+			parser := filepath.Join(filepath.Dir(provider), "components.cjs")
+			info, e := os.Lstat(parser)
+			if e != nil || !info.Mode().IsRegular() || info.Size() > 4<<20 {
+				return nil, fmt.Errorf("Vue/Svelte provider unavailable")
+			}
+			blob, e := os.ReadFile(parser)
+			if e != nil || fmt.Sprintf("%x", sha256.Sum256(blob)) != "c6c4a6ea51c332d05c642fbace9dbf4e879134034204a2900010877dfa2c1787" {
+				return nil, fmt.Errorf("unexpected Vue/Svelte provider")
+			}
+			args = append(args, parser)
+			break
+		}
+	}
+	cmd := exec.CommandContext(sub, node, args...)
 	cmd.Dir = filepath.Dir(provider)
 	// In particular, never inherit NODE_OPTIONS/NODE_PATH, which could preload project code.
 	cmd.Env = []string{}

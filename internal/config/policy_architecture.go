@@ -18,6 +18,7 @@ type ArchitecturePolicy struct {
 	RecursivePatterns              bool
 	PythonRoots                    []string
 	TypeScriptAST                  bool
+	StrictLocalImports             bool
 	DynamicImports                 bool
 	DenyUnverifiableDynamicImports bool
 	ReadOnlyPythonPaths            []string
@@ -119,7 +120,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast", "coverage_scope", "coverage_exclude", "recursive_patterns", "dynamic_imports", "deny_unverifiable_dynamic_imports"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast", "strict_local_imports", "coverage_scope", "coverage_exclude", "recursive_patterns", "dynamic_imports", "deny_unverifiable_dynamic_imports"); err != nil {
 		return ArchitecturePolicy{}, err
 	}
 	p := ArchitecturePolicy{Groups: map[string]ArchitectureGroup{}, Rules: map[string]ArchitectureRule{}, Waivers: map[string]ArchitectureWaiver{}}
@@ -211,6 +212,15 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 				return p, fmt.Errorf("invalid or duplicate read-only Python path %q (use project-relative .py glob)", pattern)
 			}
 			seen[pattern] = true
+		}
+	}
+	if x := m["strict_local_imports"]; x != nil {
+		p.StrictLocalImports, err = expectBool(x, "strict_local_imports")
+		if err != nil {
+			return p, err
+		}
+		if p.StrictLocalImports && !p.TypeScriptAST {
+			return p, fmt.Errorf("strict_local_imports requires typescript_ast")
 		}
 	}
 	p.ImportAliases = map[string]string{}

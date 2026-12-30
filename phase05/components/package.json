@@ -1,0 +1,7 @@
+{
+  "dependencies": {
+    "@vue/compiler-sfc": "^3.5.48",
+    "esbuild": "^0.25.12",
+    "svelte": "^5.63.1"
+  }
+}

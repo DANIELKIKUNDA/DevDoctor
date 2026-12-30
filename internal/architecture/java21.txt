@@ -1,0 +1,60 @@
+import com.sun.source.tree.*;
+import com.sun.source.util.*;
+import javax.tools.*;
+import java.util.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+
+class ImportFacts {
+    // Inspect only exported platform classes in the JDK image. No user classpath.
+    static final Map<String,String> modules=new HashMap<>();
+    static {
+        for(var ref: java.lang.module.ModuleFinder.ofSystem().findAll()) {
+            var mod=ref.descriptor();
+            for(var exp:mod.exports()) if(!exp.isQualified()) modules.put(exp.source(),mod.name());
+        }
+    }
+    static boolean platform(String name) {
+        int dot=name.lastIndexOf('.');
+        if(dot<=0 || name.endsWith(".*")) return false;
+        String mod=modules.get(name.substring(0,dot));
+        if(mod==null) return false;
+        var fs=java.nio.file.FileSystems.getFileSystem(java.net.URI.create("jrt:/"));
+        return java.nio.file.Files.isRegularFile(fs.getPath("/modules",mod,name.replace('.','/')+".class"));
+    }
+    static void emit(String file, String kind, long line, String value) {
+        System.out.println(file+"\t"+kind+"\t"+line+"\t"+value);
+    }
+    public static void main(String[] args) throws Exception {
+        if (Runtime.version().feature()!=21) throw new IllegalStateException("JDK 21 required");
+        var compiler=ToolProvider.getSystemJavaCompiler();
+        var paths=new ArrayList<Path>();
+        for(int i=0; i<Integer.parseInt(args[0]); i++) paths.add(Path.of(i+".java"));
+        var errors=new DiagnosticCollector<JavaFileObject>();
+        try(var files=compiler.getStandardFileManager(errors,Locale.ROOT,StandardCharsets.UTF_8)) {
+            var task=(JavacTask) compiler.getTask(null,files,errors,List.of("-proc:none","-source","21"),null,files.getJavaFileObjectsFromPaths(paths));
+            var positions=Trees.instance(task).getSourcePositions();
+            for(var unit:task.parse()) {
+                String id=Path.of(unit.getSourceFile().toUri()).getFileName().toString().split("\\.")[0];
+                String prefix=unit.getPackageName()==null ? "" : unit.getPackageName()+".";
+                emit(id,"unit",1,"-");
+                boolean declared=false;
+                for(var decl:unit.getTypeDecls()) {
+                    if(decl instanceof ClassTree t) {
+                        declared=true;
+                        emit(id,"type",1,prefix+t.getSimpleName());
+                    }
+                }
+                if(!declared || unit.getModule()!=null) emit(id,"limited",1,"-");
+                for(var imp:unit.getImports()) {
+                    long start=positions.getStartPosition(unit,imp);
+                    String name=imp.getQualifiedIdentifier().toString();
+                    String owner=imp.isStatic()?name.substring(0,name.lastIndexOf('.')):name;
+                    String kind=platform(owner)?"platform":imp.isStatic()?"static":"import";
+                    emit(id,kind,unit.getLineMap().getLineNumber(start),name);
+                }
+            }
+        }
+        if(errors.getDiagnostics().stream().anyMatch(d->d.getKind()==Diagnostic.Kind.ERROR)) System.exit(2);
+    }
+}

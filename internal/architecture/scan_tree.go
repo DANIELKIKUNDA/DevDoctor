@@ -143,10 +143,10 @@ func virtualEligible(entries []baselineTreeEntry) bool {
 	return true
 }
 func virtualSourceNeeded(rel string) bool {
-	return supportedSourceExtension(strings.ToLower(filepath.Ext(rel)))
+	return (dartEnabled() && path.Base(rel) == "pubspec.yaml") || supportedSourceExtension(strings.ToLower(filepath.Ext(rel)))
 }
 func baselineBlobNeeded(rel string) bool {
-	return SourceLanguage(rel) != "" || filepath.Base(rel) == "go.mod" || filepath.Base(rel) == "go.sum"
+	return (dartEnabled() && path.Base(rel) == "pubspec.yaml") || SourceLanguage(rel) != "" || filepath.Base(rel) == "go.mod" || filepath.Base(rel) == "go.sum"
 }
 func (v *virtualBaseline) lookup(rel string) (virtualEntry, bool) {
 	rel = filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))

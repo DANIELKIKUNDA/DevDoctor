@@ -178,6 +178,7 @@ type Metric struct {
 	Count int    `json:"count"`
 }
 type Observation struct {
+	Code   string `json:"code,omitempty"`
 	Label  string `json:"label"`
 	File   string `json:"file,omitempty"`
 	Line   int    `json:"line,omitempty"`
@@ -265,7 +266,7 @@ func Summarize(kind string, result any) (Summary, error) {
 					d = strings.TrimSpace(method + " " + route + " " + d)
 				}
 			}
-			s.Observations = append(s.Observations, Observation{Label: label, File: path, Line: line, Detail: d})
+			s.Observations = append(s.Observations, Observation{Label: label, File: path, Line: line, Detail: d, Code: field(v, "code")})
 		}
 	}
 	switch kind {
@@ -275,10 +276,18 @@ func Summarize(kind string, result any) (Summary, error) {
 			for _, x := range []struct{ label, key string }{{"Sources serveur analysées", "backend_analyzed"}, {"Sources serveur reconnues", "backend_files"}, {"Sources interface analysées", "frontend_analyzed"}, {"Sources interface reconnues", "frontend_files"}, {"Sources hors périmètre", "unscoped_files"}} {
 				s.Metrics = append(s.Metrics, Metric{x.label, number(c[x.key])})
 			}
-			if c["scope_status"] != "complete" {
+			if c["scope_status"] != "complete" && c["scope_status"] != "selected_sources_analyzed" {
 				s.Notes = append(s.Notes, "COUVERTURE LIMITÉE : vérification incomplète du périmètre des routes.")
 			}
 		}
+		add("Opérations importées", "spec_operations")
+		add("Appels avec exigences HTTP", "input_checks")
+		add("Exigences d’authentification examinées", "auth_checks")
+		add("Codes HTTP examinés", "status_checks")
+		add("Réponses examinées", "response_checks")
+		add("Appels avec contrat", "contract_calls")
+		add("Points API à vérifier", "api_issues")
+		observe("api_issues", "API")
 		add("Routes déclarées", "declared_count", "declared")
 		add("Routes rapprochées", "matched_count", "matched")
 		add("Routes sans appel local résolu (total)", "potentially_unused_count", "potentially_unused")
@@ -313,7 +322,9 @@ func Summarize(kind string, result any) (Summary, error) {
 		observe("unresolved", "Référence non résolue")
 		observe("unsupported", "Analyse limitée")
 		add("Appels sans route rapprochée", "unmatched_calls")
-		observe("unmatched_calls", "Appel à vérifier")
+		if len(list(m["api_issues"])) == 0 {
+			observe("unmatched_calls", "Appel à vérifier")
+		}
 		s.Notes = append(s.Notes, "Une adresse repérée ne prouve pas un appel réellement exécuté ; une adresse non repérée peut servir à un client externe, un webhook ou un autre service. Ne supprimez jamais automatiquement une route.")
 	case "tenants":
 		s.Title = "Séparation des données entre établissements"

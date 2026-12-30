@@ -30,7 +30,14 @@
 <article id="first-check" hidden>
 <div class="first-row"><span class="eyebrow">PROFIL PROPOSÉ</span><span class="count"><strong id="selected">0</strong> dossiers classés</span></div>
 <h3 id="profile-name"></h3><p id="profile-detail"></p><div id="profile-roots"></div>
-<p id="engine-status"></p><div class="toolbar"><button id="instant" disabled>Essayer sans approuver</button><button class="secondary" id="adjust">Ajuster les dossiers</button></div>
+<p id="engine-status"></p><label><input type="checkbox" id="strict-paths"> <span id="path-label"></span></label><p id="path-help"></p>
+<details id="module-box"><summary id="module-title"></summary>
+<p id="module-info"></p><p id="discovery-info"></p><button type="button" id="use-discovery" hidden></button>
+<label for="modules" id="modules-label"></label>
+<textarea rows="3" spellcheck="false" id="modules" placeholder="caisse caisse&#10;scolarite scolarite models/public.ts"></textarea>
+<label for="links" id="links-label"></label>
+<textarea rows="2" spellcheck="false" id="links" placeholder="caisse &gt; scolarite"></textarea>
+<button type="button" class="secondary" id="module-demo"></button></details><div class="toolbar"><button id="instant" disabled>Essayer sans approuver</button><button class="secondary" id="adjust">Ajuster les dossiers</button></div>
 </article>
 <div class="dashboard-grid">
 <article class="dashboard-card"><span class="card-index">01 · ARCHITECTURE</span><h3>Protégez les couches</h3><p>Choisissez votre modèle, confirmez les dossiers et préparez la politique.</p><p id="architecture-state" class="state-text" role="status">À configurer</p><button id="home-architecture" type="button" disabled>Configurer l’architecture <span aria-hidden="true">→</span></button></article>
@@ -124,7 +131,7 @@
 <section class="panel">
 <h3>1. Choisir un contrôle</h3>
 <label for="audit-kind">Audit</label><select id="audit-kind"><option value="routes">Routes du serveur et appels de l’interface</option><option value="business">Règles métier à relire</option><option value="tenants">Séparation des données par établissement</option></select>
-<div id="audit-routes-options"><p>Par défaut, DevDoctor détecte les dossiers serveur et interface par leurs noms. Précisez-les si nécessaire.</p><details><summary>Préciser les dossiers et les routes externes</summary>
+<div id="audit-routes-options"><label><input type="checkbox" id="api-spec"> <span id="api-spec-title"></span></label><p id="api-spec-info"></p><label for="api-rules" id="api-label"></label><textarea id="api-rules" rows="2" placeholder="POST /fees frontend/cash amount:number currency:string"></textarea><p id="api-info"></p><button type="button" class="secondary" id="api-demo"></button><p>Par défaut, DevDoctor détecte les dossiers serveur et interface par leurs noms. Précisez-les si nécessaire.</p><details><summary>Préciser les dossiers et les routes externes</summary>
 <label for="audit-backend">Dossiers du serveur (un par ligne, relatif au projet)</label><textarea id="audit-backend" rows="2" placeholder="backend/src"></textarea>
 <label for="audit-frontend">Dossiers de l’interface (un par ligne)</label><textarea id="audit-frontend" rows="2" placeholder="frontend/src"></textarea>
 <label for="audit-external">Routes utilisées par d’autres services (méthode, chemin, raison ; une par ligne)</label><textarea id="audit-external" rows="3" placeholder="POST /webhooks/paiement Confirmation fournisseur"></textarea>

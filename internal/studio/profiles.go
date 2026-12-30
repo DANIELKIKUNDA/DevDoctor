@@ -188,14 +188,17 @@ func writeClientRules(b *strings.Builder, p Proposal, py bool) {
 			}
 		}
 		presentation := role == "view" || role == "component"
-		if len(deny) == 0 && !p.TypeScriptAST && !presentation {
+		if len(deny) == 0 && !p.TypeScriptAST && !presentation && !p.StrictPaths {
 			continue
 		}
 		fmt.Fprintf(b, "  %s:\n", role)
 		if len(deny) > 0 {
 			fmt.Fprintf(b, "    deny: %s\n", yamlList(deny))
+			if p.StrictPaths {
+				fmt.Fprintf(b, "    deny_reachable: %s\n", yamlList(deny))
+			}
 		}
-		if p.TypeScriptAST {
+		if p.TypeScriptAST || p.StrictPaths {
 			b.WriteString("    deny_cycles: true\n")
 		}
 		if presentation {

@@ -25,9 +25,11 @@ type analyzerRequest struct {
 // fileFacts is consumed one file at a time. Keep the source position and
 // fingerprint, and leave policy decisions, waivers and graph rules downstream.
 type fileFacts struct {
-	imports []sourceDependency
-	unknown []unverifiableImport
-	signals []signal
+	javaLimited    bool
+	directiveIssue string
+	imports        []sourceDependency
+	unknown        []unverifiableImport
+	signals        []signal
 }
 
 type signal struct {
@@ -89,6 +91,10 @@ func loadPythonFacts(ctx context.Context, req analyzerRequest) (readFacts, error
 
 func loadScriptFacts(ctx context.Context, req analyzerRequest) (readFacts, error) {
 	p := req.policy
+	selected := map[string]bool{}
+	for _, p := range req.paths {
+		selected[p] = true
+	}
 	out, err := scanWithAliases(ctx, req.tree, req.paths, req.http, req.effects, p.ImportAliases, p.DynamicImports)
 	if err != nil {
 		return nil, err
@@ -99,11 +105,36 @@ func loadScriptFacts(ctx context.Context, req analyzerRequest) (readFacts, error
 			return fileFacts{}, fmt.Errorf("missing JS/TS analyzer output for %s", rel)
 		}
 		ext := strings.ToLower(filepath.Ext(rel))
+		if isComponent(ext) && !p.TypeScriptAST {
+			return fileFacts{directiveIssue: "requires TypeScript AST"}, nil
+		}
 		deps, err := sourceDependencies(req.tree, filepath.Join(req.tree.root, filepath.FromSlash(rel)), rel, "", ext, p.ImportAliases, p.TypeScriptAST, x.Imports)
 		if err != nil {
 			return fileFacts{}, err
 		}
 		f := fileFacts{imports: deps}
+		if isComponent(ext) {
+			f.directiveIssue = x.ComponentIssue
+			if len(x.UnverifiableImports) > 0 {
+				f.directiveIssue = "computed import"
+			}
+			for i, d := range f.imports {
+				base := scriptBase(rel, d.Import, p.ImportAliases)
+				count := 0
+				if base != "" {
+					for _, candidate := range scriptCandidates(base) {
+						if selected[candidate] {
+							count++
+						}
+					}
+				}
+				if count != 1 || !selected[d.TargetRel] {
+					f.directiveIssue = "missing, external or ambiguous component import"
+					f.imports[i].TargetRel = ""
+					f.imports[i].ContextTarget = ""
+				}
+			}
+		}
 		if p.DynamicImports {
 			if p.DenyUnverifiableDynamicImports && !p.TypeScriptAST {
 				return fileFacts{}, fmt.Errorf("deny_unverifiable_dynamic_imports requires typescript_ast: true for classified JavaScript/TypeScript sources")

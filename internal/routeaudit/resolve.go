@@ -98,7 +98,7 @@ func resolveRoutes(r *Report, parsed map[string]parsedFile, files []string, poli
 			r.Unsupported = append(r.Unsupported, Observation{File: d.File, Line: d.Line, Code: "METHOD_UNSUPPORTED", Message: "Méthode ou protocole de route non pris en charge."})
 			return
 		}
-		route := Route{Method: d.Method, Path: full, File: d.File, Line: d.Line, Framework: n.Framework, Resolved: resolved}
+		route := Route{status: d.Status, response: d.Response, Method: d.Method, Path: full, File: d.File, Line: d.Line, Framework: n.Framework, Resolved: resolved}
 		key := fmt.Sprintf("%s\x00%d\x00%s\x00%s\x00%t", route.File, route.Line, route.Method, route.Path, route.Resolved)
 		if routeSeen[key] {
 			return
@@ -266,33 +266,45 @@ func jsModules(f, m string, parsed map[string]parsedFile) []string {
 }
 
 func matchRoutes(ctx context.Context, r *Report, p Policy) error {
+	rules, err := parseContracts(p.Contracts)
+	if err != nil {
+		return err
+	}
 	external := map[string]string{}
 	for _, e := range p.ExternalUses {
 		external[e.Method+" "+e.Path] = e.Reason
 	}
 	matched := map[int][]Call{}
-	// Index by method and number of segments to bound common comparisons.
+	// Index by trailing slash and number of segments to bound common comparisons.
 	buckets := map[string][]int{}
 	for i, route := range r.Declared {
 		if route.Resolved {
-			key := bucket(route.Method, route.Path)
+			key := bucket("", route.Path)
 			buckets[key] = append(buckets[key], i)
 		}
 	}
 	work := 0
 	for _, call := range r.Calls {
+		if len(r.APIIssues) > maxObservations {
+			return fmt.Errorf("trop de constats API")
+		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		candidates := []int{}
 		best := -1
-		for _, i := range buckets[bucket(call.Method, call.Path)] {
+		methods := map[string]bool{}
+		for _, i := range buckets[bucket("", call.Path)] {
 			work++
 			if work > 8000000 {
 				return fmt.Errorf("trop de comparaisons de chemins ; réduisez le périmètre")
 			}
 			score, ok := matchPath(r.Declared[i].Path, call.Path)
 			if !ok {
+				continue
+			}
+			if method := r.Declared[i].Method; method != call.Method {
+				methods[method] = true
 				continue
 			}
 			if score > best {
@@ -303,13 +315,42 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 			}
 		}
 		if len(candidates) == 1 {
+			d := r.Declared[candidates[0]]
+			rule := rules[d.Method+" "+d.Path]
+			r.checkContract(call, rule)
+			if op, ok := p.ops[specKey(d.Method, d.Path)]; ok {
+				r.checkInputs(call, op.inputs)
+				if rule.caller == "" {
+					r.ContractCalls++
+				}
+				if op.required || call.Shape != "-" {
+					r.compareShape(call, op.request, false)
+				}
+			}
+			call.Shape = ""
 			matched[candidates[0]] = append(matched[candidates[0]], call)
 		} else {
 			r.UnmatchedCalls = append(r.UnmatchedCalls, call)
-			if len(candidates) > 1 {
+			if len(candidates) == 0 {
+				if len(methods) == 0 {
+					r.apiIssue(call, "API_ROUTE_NOT_FOUND", "")
+				} else {
+					var allowed []string
+					for m := range methods {
+						allowed = append(allowed, m)
+					}
+					sort.Strings(allowed)
+					r.apiIssue(call, "API_METHOD_MISMATCH", "→ "+strings.Join(allowed, ", "))
+				}
+			} else {
+				r.apiIssue(call, "API_AMBIGUOUS", "")
 				r.Unresolved = append(r.Unresolved, Observation{File: call.File, Line: call.Line, Code: "CLIENT_AMBIGUOUS", Message: "Plusieurs routes déclarées correspondent au chemin et à la méthode ; correspondance non attribuée."})
 			}
 		}
+	}
+	r.finishContracts(rules)
+	if len(r.APIIssues) > maxObservations {
+		return fmt.Errorf("trop de constats API")
 	}
 	for i, route := range r.Declared {
 		if !route.Resolved {

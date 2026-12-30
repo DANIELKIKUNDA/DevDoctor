@@ -11,6 +11,7 @@ import (
 type evidenceKey struct{}
 
 type AnalyzerEvidence struct {
+	Platform int `json:"platform,omitempty"`
 	selected map[string]bool
 
 	Contract int            `json:"contract"`
@@ -38,6 +39,10 @@ func (e *AnalyzerEvidence) record(engine, rel string, facts fileFacts, aliases m
 	e.Files[engine]++
 	e.Dynamic += len(facts.unknown)
 	for _, dep := range facts.imports {
+		if dep.Platform {
+			e.Platform++
+			continue
+		}
 		target := dep.TargetRel
 		if engine == "js-ts-limited" {
 			target = dep.ContextTarget

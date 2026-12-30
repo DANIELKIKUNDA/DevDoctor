@@ -1,0 +1,76 @@
+package architecture
+
+import (
+	"context"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"testing"
+)
+
+func TestJavaStudioAdapter(t *testing.T) {
+	exe, e := exec.LookPath("java")
+	if e != nil {
+		t.Skip("JDK 21 not installed")
+	}
+	if err := exec.Command(exe, "--version").Run(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DEVDOCTOR_JAVA21", exe)
+	root := t.TempDir()
+	put := func(p, s string) {
+		t.Helper()
+		file := filepath.Join(root, p)
+		if err := os.MkdirAll(filepath.Dir(file), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(s), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := config.ArchitecturePolicy{RequireCoverage: true, Groups: map[string]config.ArchitectureGroup{"domain": {Paths: []string{"domain/*.java"}}, "infra": {Paths: []string{"infra/*.java"}}}, Rules: map[string]config.ArchitectureRule{"domain": {Deny: []string{"infra"}, DenyCycles: true}}}
+	put("infra/Db.java", "package app.infra; public class Db {public static int value;}")
+	for _, tc := range []struct {
+		name, src                  string
+		violations, local, limited int
+	}{
+		{"clean", "// import app.infra.Db;\nclass Fee {}", 0, 0, 0},
+		{"direct", "import app.infra.Db; class Fee {}", 1, 1, 0},
+		{"repair", "record Fee(int amount) {}", 0, 0, 0},
+		{"static", "import static app.infra.Db.value; class Fee {}", 1, 1, 0},
+		{"jdk", "import java.util.List; import static java.lang.Math.abs; class Fee {}", 0, 0, 0},
+		{"fakeJdk", "import java.util.UnknownExample; class Fee {}", 1, 0, 1},
+		{"unknown", "import missing.Type; class Fee {}", 1, 0, 1},
+		{"wildcard", "import app.infra.*; class Fee {}", 1, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			put("domain/Fee.java", "package app.domain;\n"+tc.src)
+			r, ev, err := TrialWithEvidence(context.Background(), root, policy)
+			if err != nil || r.Violations != tc.violations || r.Inventory.LimitedFiles != tc.limited || ev.Local != tc.local || ev.Files[javaAdapter.id] != 2 {
+				t.Fatalf("%v %#v %#v", err, r.Findings, ev)
+			}
+			if tc.name == "jdk" && (ev.Platform != 2 || ev.Unlinked != 0) {
+				t.Fatal(ev)
+			}
+			if tc.local > 0 && (r.Findings[0].Code != "ARCH_DEPENDENCY_FORBIDDEN" || r.Findings[0].Line != 2) {
+				t.Fatal(r.Findings)
+			}
+		})
+	}
+	put("domain/Fee.java", "import app.infra.Db; class Fee {}")
+	put("infra/Other.java", "package app.infra; class Db {}")
+	r, ev, err := TrialWithEvidence(context.Background(), root, policy)
+	if err != nil || r.Inventory.LimitedFiles != 3 || ev.Local != 0 {
+		t.Fatal("duplicate", err, r.Findings)
+	}
+	put("domain/Fee.java", "class Fee {")
+	if _, err := Trial(context.Background(), root, policy); err == nil {
+		t.Fatal("syntax error accepted")
+	}
+	t.Setenv("DEVDOCTOR_JAVA21", "")
+	var inv SourceInventory
+	if inv.CountStudioSource("Foo.java") || inv.UnsupportedFiles != 1 {
+		t.Fatal("default changed")
+	}
+}

@@ -3,6 +3,13 @@
 // paths, commands, identifiers, code, YAML, digests or user-entered values.
 const studioLanguage=new URLSearchParams(location.search).get('lang')==='en'?'en':'fr';
 const studioLabels=Object.freeze({
+ "Appels avec exigences HTTP":"Calls with HTTP requirements",
+ "Exigences d’authentification examinées":"Authentication requirements reviewed",
+ "Codes HTTP examinés":"HTTP statuses checked",
+ "Opérations importées":"Imported operations",
+ "Réponses examinées":"Responses reviewed",
+ "Appels avec contrat":"Calls with a contract",
+ "Points API à vérifier":"API items to review",
   "SOURCES REPÉRÉES": "SOURCES FOUND",
   "ANALYSABLES": "ELIGIBLE",
   "SANS ANALYSEUR": "UNSUPPORTED",

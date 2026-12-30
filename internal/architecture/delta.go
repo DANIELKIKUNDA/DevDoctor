@@ -612,7 +612,7 @@ func materializeProjectedTree(ctx context.Context, root, dst string, entries []b
 			countTiming(ctx, "baseline_directories_created")
 			continue
 		}
-		if SourceLanguage(entry.name) != "" || filepath.Base(entry.name) == "go.mod" || filepath.Base(entry.name) == "go.sum" {
+		if baselineBlobNeeded(entry.name) {
 			sources = append(sources, entry)
 			batch.WriteString(entry.oid + "\n")
 			continue
@@ -813,8 +813,8 @@ func verifyTree(ctx context.Context, root, base, dst string) error {
 		if fields[0] == "160000" {
 			return diagnostic("ARCH_BASE_SUBMODULE", "Submodules are not supported by architecture delta.", name, fmt.Errorf("submodules are not supported by architecture delta: %s", name))
 		}
-		// Every source and Go module file may affect static resolution.
-		if SourceLanguage(name) == "" && filepath.Base(name) != "go.mod" && filepath.Base(name) != "go.sum" {
+		// Every source and supported manifest may affect static resolution.
+		if !baselineBlobNeeded(name) {
 			continue
 		}
 		if fields[0] != "100644" && fields[0] != "100755" {

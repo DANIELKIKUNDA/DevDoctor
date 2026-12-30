@@ -6,6 +6,34 @@ import sys
 
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace", "connect"}
 
+def response_shape(fn):
+    body = fn.body
+    if len(body) != 1 or not isinstance(body[0], ast.Return):
+        return ""
+    fields = {}
+    def visit(value,name,depth):
+        if depth>8 or len(fields)>=256 or name in fields:
+            return False
+        if isinstance(value,ast.Dict):
+            fields[name]="object"
+            if len(value.keys)>64:return False
+            for k,v in zip(value.keys,value.values):
+                if not isinstance(k,ast.Constant) or not isinstance(k.value,str):return False
+                key=k.value
+                if not key.isascii() or not key.isidentifier() or len(key)>64:return False
+                if not visit(v,key if name=="$" else name+"."+key,depth+1):return False
+        elif isinstance(value,ast.List):
+            fields[name]="array"
+            if len(value.elts)>64:return False
+            for i,v in enumerate(value.elts):
+                if isinstance(v,ast.Starred) or not visit(v,f"{name}[{i}]",depth+1):return False
+        elif isinstance(value,ast.Constant):
+            fields[name]={str:"string",bool:"boolean",int:"integer",float:"number",type(None):"null"}.get(type(value.value),"?")
+        else:fields[name]="?"
+        return True
+    if not visit(body[0].value,"$",0) or fields["$"]=="?":return ""
+    return " ".join(k+":"+v for k,v in fields.items())
+
 def arg(call, key, pos=None):
     for k in call.keywords:
         if k.arg == key:
@@ -101,7 +129,7 @@ def scan(file, tree):
                 out["nodes"].append(node)
             else:
                 note(tree.body[0] if not seq else seq[0], "ROUTER_BINDING_AMBIGUOUS", "Objet routeur réaffecté ou ambigu.")
-        def emit_route(owner, call, method, methods_arg=None):
+        def emit_route(owner, call, method, methods_arg=None,shape=""):
             if owner is None or owner[0] != "node":
                 note(call,"ROUTER_UNRESOLVED","Objet FastAPI routeur non résolu.")
                 return
@@ -114,10 +142,12 @@ def scan(file, tree):
                 else: methods=None
             if methods is None:
                 note(call,"METHOD_DYNAMIC","Méthode de route calculée ou non vérifiable.");return
+            status=arg(call,"status_code")
+            code=str(status.value) if isinstance(status,ast.Constant) and type(status.value)==int and 100<=status.value<600 else ""
             for m in methods:
                 out["declarations"].append({"instance":owner[1],"method":m.upper(),"path":path or "",
-                                            "known":path is not None,"line":call.lineno})
-        def decoration(d):
+                                            "status":code,"response_shape":shape,"known":path is not None,"line":call.lineno})
+        def decoration(d,fn):
             if not isinstance(d, ast.Call) or not isinstance(d.func,ast.Attribute):return
             method=d.func.attr
             if method not in METHODS|{"api_route","websocket"}:return
@@ -126,13 +156,13 @@ def scan(file, tree):
                 if method=="websocket":
                     note(d,"WEBSOCKET_UNSUPPORTED","Route WebSocket hors périmètre HTTP.",True);return
                 if method=="api_route":
-                    emit_route(owner,d,"GET",arg(d,"methods"))
-                else:emit_route(owner,d,method)
+                    emit_route(owner,d,"GET",arg(d,"methods"),response_shape(fn))
+                else:emit_route(owner,d,method,shape=response_shape(fn))
             elif isinstance(d.func.value,ast.Name) and ("router" in d.func.value.id.lower() or d.func.value.id=="app"):
                 note(d,"ROUTER_UNRESOLVED","Décorateur de route sur un objet non résolu.")
         for n in items:
             if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)):
-                for d in n.decorator_list:decoration(d)
+                for d in n.decorator_list:decoration(d,n)
                 args=n.args
                 ps=[a.arg for a in [*args.posonlyargs,*args.args,*args.kwonlyargs]]
                 if args.vararg:ps.append(args.vararg.arg)

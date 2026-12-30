@@ -58,9 +58,27 @@ function showInventory(){
   if(paths.length)body.append(node('pre',paths.slice(0,50).join('\n')+(paths.length>50?'\n…':'')));
   else body.append(node('br'));
  }
- const js=langs.some(([k,v])=>['JavaScript','TypeScript'].includes(k)&&v.discovered>v.unsupported);
+ const js=langs.some(([k,v])=>['JavaScript','TypeScript','Vue','Svelte'].includes(k)&&v.discovered>v.unsupported);
  $('ts').checked=js&&inventory.ast_ready;
  $('engine-status').textContent=js?inventory.ast_ready?ui('JS/TS · Analyse approfondie disponible','JS/TS · Deep analysis available'):ui('JS/TS limité. Vérifiez Node.js et le fournisseur TypeScript, puis relancez Studio.','Limited JS/TS. Check Node.js and the TypeScript provider, then restart Studio.'):'';
+ for(const [key,v] of langs.filter(([k])=>k==='PHP'||k==='C#')){
+  const msg=v.unsupported?ui('Ouvrez le lanceur 09 pour activer cet analyseur.','Use launcher 09 to enable this analyzer.'):ui('Imports explicites · cibles locales uniquement','Explicit imports · local targets only');
+  $('engine-status').textContent+=($('engine-status').textContent?' · ':'')+key+' · '+msg;
+ }
+ for(const [key,v] of langs.filter(([k])=>k==='Vue'||k==='Svelte')){
+  const msg=v.unsupported?ui('Utilisez le lanceur 10.','Use launcher 10.'):ui('Blocs script uniquement · activez l’analyse approfondie.','Script blocks only · enable deep analysis.');
+  $('engine-status').textContent+=($('engine-status').textContent?' · ':'')+key+' · '+msg;
+ }
+ const dart=langs.find(([k])=>k==='Dart')?.[1];
+ if(dart?.discovered){
+  const msg=dart.unsupported?ui('Dart non activé. Ouvrez le lanceur 08.','Dart disabled. Use launcher 08.'):ui('Dart · Imports, exports et parties. Les cibles inconnues bloquent la validation.','Dart · Imports, exports and parts. Unknown targets block validation.');
+  $('engine-status').textContent+=($('engine-status').textContent?' · ':'')+msg;
+ }
+ const java=langs.find(([k])=>k==='Java')?.[1];
+ if(java?.discovered){
+  const msg=java.unsupported?ui('Java non activé. Ouvrez Studio avec le lanceur Java 21.','Java disabled. Open Studio with the Java 21 launcher.'):ui('Java 21 · Imports explicites uniquement. Les références non résolues bloquent la validation.','Java 21 · Explicit imports only. Unresolved references block validation.');
+  $('engine-status').textContent+=($('engine-status').textContent?' · ':'')+msg;
+ }
  if(js&&!inventory.ast_ready)$('engine-status').className='limited-count';
  for(const r of inventory.profiles||[]){
   const label=node('label',r.path+'  ·  ');
@@ -81,7 +99,7 @@ function units(n,one,many){return n+' '+(n===1?one:many);}
 function showEvidence(a){
  const holder=$('trial-evidence');holder.replaceChildren();
  if(!a||a.contract!==1)return false;
- const engines={'python-ast':'Python AST','js-ts-ast':'JS/TS AST','go-imports':'Go','js-ts-limited':ui('JS/TS limité','Limited JS/TS')};
+ const engines={'vue-script':'Vue · script','svelte-script':'Svelte · script','php-use':'PHP · use','csharp-using':'C# · using','dart-directives':ui('Dart · directives','Dart · directives'),'java21-explicit-imports':ui('Java 21 · imports explicites','Java 21 · explicit imports'),'python-ast':'Python AST','js-ts-ast':'JS/TS AST','go-imports':'Go','js-ts-limited':ui('JS/TS limité','Limited JS/TS')};
  const list=Object.entries(a.files).map(([key,n])=>(engines[key]||key)+' · '+n);
  holder.append(node('p',list.join('   /   ')));
  const limits=a.unlinked+a.dynamic;
@@ -94,6 +112,7 @@ function showEvidence(a){
   metrics.append(cell);
  }
  holder.append(metrics);
+ if(a.platform)holder.append(node('p',ui('Références de plateforme · ','Platform references · ')+a.platform));
  detail.append(label);
  if(limits){
   label.className='limited-count';
@@ -125,8 +144,13 @@ async function runTrial(){
   output.textContent=[partial?ui('Couverture partielle','Partial coverage'):ui('Essai terminé','Trial finished'),c.checked_files+'/'+c.source_files+ui(c.checked_files===1?' contrôlé dont ':' contrôlés dont ',' checked including ')+units(c.limited_files,ui('limité','limited'),ui('limités','limited')),c.unsupported_files+ui(' sans analyseur',' unsupported'),units(c.unclassified_files,ui('non classé','unassigned'),ui('non classés','unassigned')),c.excluded_files+ui(' exclus',' excluded'),units(c.excluded_directory_count,ui('dossier ignoré','folder skipped'),ui('dossiers ignorés','folders skipped')),units(c.rejected_files,ui('rejeté','rejected'),ui('rejetés','rejected')),units(t.violations,'violation','violations')].join(' · ');
   for(const f of t.findings||[]){
    const item=node('li'),code=f.code||'';
-   const msg=code==='ARCH_DYNAMIC_IMPORT_UNVERIFIABLE'?ui('La cible dépend d’une valeur calculée. Vérifiez les modules possibles.','The target depends on a computed value. Review the possible modules.'):code==='ARCH_NONREGULAR_SOURCE'?ui('Vérifiez le type de fichier. Cette entrée a été rejetée.','Check the file type. This entry was rejected.'):code.includes('HTTP')?ui('Déplacez l’appel HTTP vers un service.','Move the HTTP call to a service.'):code.includes('CYCLE')?ui('Vérifiez le cycle de dépendances.','Check the dependency cycle.'):code.includes('DEPENDENCY')?ui('Dépendance interdite. Passez par la couche prévue.','Forbidden dependency. Route through the intended layer.'):code.includes('IMPORT')?ui('Vérifiez cet import et la règle de la couche.','Check this import against the layer rule.'):ui('Vérifiez la règle et le fichier concernés.','Review the affected file and rule.');
+   const msg=code==='ARCH_LOCAL_UNRESOLVED'?ui('Cible locale introuvable. Vérifiez le chemin et l’alias.','Local target missing. Check the path and alias.'):code==='ARCH_LOCAL_AMBIGUOUS'?ui('Plusieurs fichiers correspondent. Précisez le nom et l’extension.','Multiple matches. Specify the file name and extension.'):code==='ARCH_CONTEXT_PRIVATE_IMPORT'?ui('Fichier privé. Utilisez le fichier public du module.','Private file. Use the public entry point.'):code==='ARCH_CONTEXT_EDGE_FORBIDDEN'?ui('Accès interdit entre modules. Vérifiez le sens de l’autorisation.','Cross-module import denied. Check permission direction.'):code==='ARCH_REACHABLE_FORBIDDEN'?ui('Chemin interdit. Vérifiez chaque import de cette chaîne.','Forbidden path. Check each import in this chain.'):['ARCH_VUE_INCOMPLETE','ARCH_SVELTE_INCOMPLETE'].includes(code)?ui('Vérifiez le bloc script, la cible de cet import et le mode approfondi.','Check the script block, import target and deep analysis mode.'):['ARCH_PHP_INCOMPLETE','ARCH_CSHARP_INCOMPLETE'].includes(code)?ui('Vérifiez la déclaration des types, les espaces de noms, les doublons et les dépendances externes.','Check type declarations, namespaces, duplicates and external dependencies.'):code==='ARCH_DART_INCOMPLETE'?ui('Vérifiez la syntaxe Dart, le chemin, le nom du paquet dans pubspec.yaml ou une bibliothèque externe.','Check Dart syntax, the path, the package name in pubspec.yaml or an external library.'):code==='ARCH_JAVA_INCOMPLETE'?ui('Vérifiez les imports non résolus, les types en double et les déclarations de module.','Check unresolved imports, duplicate types and module declarations.'):code==='ARCH_DYNAMIC_IMPORT_UNVERIFIABLE'?ui('La cible dépend d’une valeur calculée. Vérifiez les modules possibles.','The target depends on a computed value. Review the possible modules.'):code==='ARCH_NONREGULAR_SOURCE'?ui('Vérifiez le type de fichier. Cette entrée a été rejetée.','Check the file type. This entry was rejected.'):code.includes('HTTP')?ui('Déplacez l’appel HTTP vers un service.','Move the HTTP call to a service.'):code.includes('CYCLE')?ui('Vérifiez le cycle de dépendances.','Check the dependency cycle.'):code.includes('DEPENDENCY')?ui('Dépendance interdite. Passez par la couche prévue.','Forbidden dependency. Route through the intended layer.'):code.includes('IMPORT')?ui('Vérifiez cet import et la règle de la couche.','Check this import against the layer rule.'):ui('Vérifiez la règle et le fichier concernés.','Review the affected file and rule.');
    item.append(node('strong',[f.file,f.line].filter(Boolean).join(':')),node('code',code),node('p',msg));
+   if(f.message && (code==='ARCH_REACHABLE_FORBIDDEN'||code==='ARCH_FILE_CYCLE')){
+    const detail=node('p',f.message.replace(/^cycle edge to /,ui('Retour dans le cycle vers ','Cycle edge to ')).split(' -> ').join(' → '));
+    detail.className='path-detail';item.append(detail);
+   }
+   if(code.startsWith('ARCH_CONTEXT_')&&f.from&&f.to)item.append(node('p',f.from+' → '+f.to));
    if(f.import)item.append(node('span',ui('Référence · ','Reference · ')+f.import));
    $('trial-items').append(item);
   }
@@ -135,6 +159,16 @@ async function runTrial(){
  finally{$('trial').disabled=false;}
 }
 $('trial').onclick=runTrial;
+$('path-label').textContent=ui('Contrôler les chemins interdits et les cycles','Check forbidden paths and cycles');
+$('path-help').textContent=ui('Suit les imports résolus, même via plusieurs fichiers. Un accès direct peut déclencher deux règles. Pour JS/TS, activez l’analyse approfondie.','Follows resolved imports across files. A direct dependency can trigger two rules. Enable deep analysis for JS/TS.');
+$('strict-paths').onchange=invalid;
+$('module-title').textContent=ui('Modules et alias JS/TS · facultatif','JS/TS modules and aliases · optional');
+$('module-info').textContent=ui('Déclarez au moins deux dossiers distincts. Chaque nom crée un alias @nom/. Seuls les accès entre modules explicitement autorisés vers un fichier public sont permis. Les imports relatifs et alias déclarés doivent avoir une cible unique. Videz les deux champs pour désactiver.','Declare at least two separate folders. Each name creates an @name/ alias. Cross-module imports require explicit permission and a public file. Relative imports and declared aliases must have a unique target. Clear both fields to disable.');
+$('modules-label').textContent=ui('Par ligne, nom puis dossier puis fichier public facultatif, séparés par des espaces','One per line, name then folder then optional public file, separated by spaces');
+$('links-label').textContent=ui('Autorisations, une par ligne (source > destination)','Permissions, one per line (source > destination)');
+$('modules').oninput=$('links').oninput=()=>{$('use-discovery').disabled=$('module-demo').disabled=!!($('modules').value||$('links').value);invalid();};
+$('module-demo').textContent=ui('Remplir avec l’exemple Caisse et Scolarité','Fill in the Cashier and School example');
+$('module-demo').onclick=()=>{for(const id of ['modules','links'])$(id).value=$(id).placeholder;$('modules').oninput();};
 $('instant').onclick=async()=>{
  $('instant').disabled=true;
  try{switchTab('architecture');showStep('architecture',3,true);await preview();if(current)await runTrial();}
@@ -257,7 +291,7 @@ async function preview(){
  invalid();const requested=revision;const groups={},excludedDirectories=[];for(const [dir,g] of assignments){if(g==='excluded')excludedDirectories.push(dir);else if(g)(groups[g]??=[]).push(dir);}
  $('preview').disabled=true;$('feedback').textContent=translate('Validation de la proposition…');
  try{
-  const proposal={preset:preset(),groups,python_roots:[...roots],read_only:preset()==='cqrs'?[...reads]:[],typescript_ast:$('ts').checked,dynamic_modules:$('dynamic-modules').checked,strict_python_scope:$('strict-python-scope').checked,excluded_directories:excludedDirectories};
+  const proposal={preset:preset(),groups,python_roots:[...roots],read_only:preset()==='cqrs'?[...reads]:[],modules:$('modules').value,links:$('links').value,strict_paths:$('strict-paths').checked,typescript_ast:$('ts').checked,dynamic_modules:$('dynamic-modules').checked,strict_python_scope:$('strict-python-scope').checked,excluded_directories:excludedDirectories};
   const response=await fetch('preview',{method:'POST',headers:{'X-DevDoctor-Language':studioLanguage,'Content-Type':'application/json'},body:JSON.stringify(proposal)});
   if(!response.ok)throw new Error(await response.text());
   const result=await response.json();if(requested!==revision)return;current=result;currentProposal=proposal;$('architecture-state').textContent=approvedArchitecture?translate('Nouvelle proposition · référence inchangée'):translate('Proposition générée · non approuvée');$('yaml').textContent=current.yaml;$('digest').textContent=current.sha256;
@@ -342,6 +376,18 @@ loadProjects();
 (async()=>{try{
  const r=await fetch('inventory');if(!r.ok)throw Error(await r.text()||translate('Inventaire indisponible'));inventory=await r.json();
  showInventory();
+ const found=inventory.suggested_modules||'';
+ if(found){
+  $('module-box').open=true;
+  $('use-discovery').hidden=false;
+  $('use-discovery').textContent=ui('Reprendre les modules détectés','Use detected modules');
+  $('use-discovery').onclick=()=>{$('modules').value=found;$('modules').oninput();};
+ }
+ $('discovery-info').textContent=(found?found.split('\n').length+ui(' modules proposés. Vérifiez les fichiers publics et les alias. Un point dans le nom représente une barre oblique. Aucune autorisation ajoutée.',' suggested modules. Review public files and aliases. A dot in a name represents a slash. No permissions added.'):'')+(inventory.discovery_partial?ui(' Détection partielle. Vérifiez les configurations.',' Partial discovery. Review configurations.'):'');
+ if(inventory.config_count){
+  $('module-box').open=true;
+  $('discovery-info').textContent+=' · TypeScript · '+inventory.config_count+ui(' configurations lues, dont ',' configurations read, including ')+(inventory.inherited_count||0)+ui(' avec héritage local.',' with local inheritance.');
+ }
  roots=new Set(inventory.python_roots);
  $('python-section').hidden=inventory.python_files.length===0;render();renderRoots();renderReads();renderQuality();for(const id of ['home-architecture','home-quality','tab-architecture','tab-quality','tab-audits'])$(id).disabled=false;
  }catch(e){$('notice').textContent=translate(e.message);$('preview').disabled=true;$('quality-preview').disabled=true;}})();
@@ -543,11 +589,49 @@ function resetAudit(){
  $('audit-result').hidden=true;$('audit-feedback').textContent='';
 }
 $('audit-kind').onchange=resetAudit;
-for(const id of ['audit-backend','audit-frontend','audit-external','audit-business-roots','audit-business-terms','audit-tenant-roots','audit-tenant-tables'])$(id).oninput=()=>{auditRevision++;$('audit-result').hidden=true;$('audit-feedback').textContent='';};
+$('api-label').textContent=ui('Contrats API facultatifs · une règle par ligne','Optional API contracts · one rule per line');
+$('api-info').textContent=ui('Méthode, route exacte du serveur, dossier client autorisé (* pour tous), puis champs JSON obligatoires. Les valeurs dynamiques restent à vérifier.','Method, exact server route, permitted client folder (* for all), then required JSON fields. Dynamic values need review.');
+$('api-demo').textContent=ui('Insérer la règle de démonstration','Insert demo rule');
+$('api-demo').onclick=()=>{if(!$('api-rules').value){$('api-rules').value=$('api-rules').placeholder;$('api-rules').dispatchEvent(new Event('input'));}};
+$('api-spec-title').textContent=ui('Lire le contrat OpenAPI 3 ou Swagger 2 du projet','Read the project OpenAPI 3 or Swagger 2 contract');
+$('api-spec-info').textContent=ui('À la racine, un fichier openapi ou swagger (.json, .yaml ou .yml). Paramètres, en-têtes, authentification déclarée et réponses. Seule la présence du mécanisme est examinée. Aucune requête réseau.','One openapi or swagger file (.json, .yaml or .yml) at project root. Checks parameters, headers, declared authentication and responses. Only the presence of authentication is reviewed. No network requests.');
+const apiLabels={
+ API_QUERY_MISSING:ui('Paramètre de requête obligatoire absent','Missing required query parameter'),
+ API_HEADER_MISSING:ui('En-tête obligatoire absent','Missing required header'),
+ API_INPUT_UNKNOWN:ui('Paramètre ou en-tête à vérifier','Review parameter or header'),
+ API_AUTH_MISSING:ui('Authentification déclarée non visible ou incompatible','Declared authentication missing or incompatible'),
+ API_AUTH_UNKNOWN:ui('Authentification à vérifier manuellement','Review authentication manually'),
+ RESPONSE_STATUS_UNKNOWN:ui('Plusieurs réponses possibles, code à vérifier','Several possible responses, check status'),
+ RESPONSE_STATUS:ui('Code HTTP absent du contrat','Undocumented HTTP status'),
+ SPEC_INVALID:ui('Contrat ambigu, non pris en charge ou illisible','Ambiguous, unsupported or unreadable specification'),
+ SPEC_MISSING:ui('Aucun contrat JSON ou YAML à la racine','No JSON or YAML specification at project root'),
+ SPEC_PARTIAL:ui('Schéma à vérifier manuellement','Review schema manually'),
+ SPEC_NO_ROUTE:ui('Opération documentée sans route résolue','Documented operation without resolved route'),
+ SPEC_UNDOCUMENTED:ui('Route absente du contrat','Undocumented route'),
+ RESPONSE_FIELD_MISSING:ui('Réponse · champ obligatoire absent','Response · required field missing'),
+ RESPONSE_TYPE_MISMATCH:ui('Réponse · type produit → attendu','Response · returned type → expected'),
+ RESPONSE_BODY_UNKNOWN:ui('Réponse à vérifier manuellement','Review response manually'),
+ API_METHOD_MISMATCH:ui('Méthode incompatible · méthodes disponibles après la flèche','Method mismatch · available methods after arrow'),
+ API_ROUTE_NOT_FOUND:ui('Route absente du périmètre résolu','Route absent from resolved scope'),
+ API_AMBIGUOUS:ui('Plusieurs routes possibles','Multiple possible routes'),
+ API_RULE_UNBOUND:ui('Contrat sans route résolue','Contract without a resolved route'),
+ API_FIELD_MISSING:ui('Champ JSON obligatoire absent','Missing required JSON field'),
+ API_TYPE_MISMATCH:ui('Type JSON reçu → attendu','JSON type received → expected'),
+ API_BODY_UNKNOWN:ui('Corps JSON à vérifier manuellement','Review JSON body manually'),
+ API_CALLER_DENIED:ui('Appel hors du dossier autorisé','Call outside permitted folder')
+};
+for(const id of ['api-spec','api-rules','audit-backend','audit-frontend','audit-external','audit-business-roots','audit-business-terms','audit-tenant-roots','audit-tenant-tables'])$(id).oninput=()=>{auditRevision++;$('audit-result').hidden=true;$('audit-feedback').textContent='';};
 $('audit-run').onclick=async()=>{
  if(auditBusy)return;const kind=$('audit-kind').value;const policy={};
  try{
  if(kind==='routes'){
+   policy.use_spec=$('api-spec').checked;policy.contracts=auditLines('api-rules');
+   const keys=new Set();
+   for(const [i,row] of policy.contracts.entries()){
+    const [method,url,folder,...fields]=row.split(/\s+/),key=method.toUpperCase()+' '+url;
+    if(!/^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|CONNECT|TRACE)$/i.test(method)||!url?.startsWith('/')||!folder||keys.has(key)||fields.length>32||fields.some(x=>!/^[_A-Za-z][_A-Za-z0-9]{0,63}:(number|string|array|object|boolean)$/.test(x))||new Set(fields.map(x=>x.split(':')[0])).size!==fields.length)throw Error(ui('Contrat API invalide ou répété à la ligne ','Invalid or repeated API contract on line ')+(i+1));
+    keys.add(key);
+   }
    policy.backend_roots=auditLines('audit-backend');policy.frontend_roots=auditLines('audit-frontend');
    policy.external_uses=auditLines('audit-external').map(x=>{const a=x.match(/^(GET|POST|PUT|PATCH|DELETE|OPTIONS|HEAD|CONNECT|TRACE)\s+(\S+)\s+(.+)$/i);if(!a)throw Error(translate('Chaque route externe doit préciser une méthode, un chemin et une raison.'));return {method:a[1].toUpperCase(),path:a[2],reason:a[3]};});
  }else if(kind==='business'){policy.roots=auditLines('audit-business-roots');const terms=auditLines('audit-business-terms');if(terms.length)policy.business_terms=terms;}
@@ -564,7 +648,7 @@ $('audit-run').onclick=async()=>{
    $('audit-title').textContent=translate(summary.title);
    $('audit-metrics').replaceChildren(...summary.metrics.map(m=>{const c=node('div');c.append(node('small',translate(m.label)),node('strong',String(m.count)));return c;}));
    $('audit-notes').replaceChildren(...summary.notes.map(x=>node('li',translate(x))));
-   $('audit-observations').replaceChildren(...summary.observations.map(o=>{const c=node('li');c.append(node('strong',translate(o.label)),node('p',[o.file,o.line?translate('ligne ')+o.line:'',o.detail].filter(Boolean).join(' · ')));return c;}));
+   $('audit-observations').replaceChildren(...summary.observations.map(o=>{const c=node('li');c.append(node('strong',apiLabels[o.code]||translate(o.label)),node('p',[o.file,o.line?translate('ligne ')+o.line:'',o.detail].filter(Boolean).join(' · ')));return c;}));
    $('audit-omitted').textContent=summary.omitted?summary.omitted+translate(' détail(s) non affichés. Utilisez le rapport complet de l’agent.'):'';
    $('audit-feedback').textContent=translate('Analyse terminée. Examinez les avis et la couverture.');$('audit-result').hidden=false;
  }catch(e){if(requested===auditRevision)$('audit-feedback').textContent=translate(e.message);}

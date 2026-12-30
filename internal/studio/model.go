@@ -39,19 +39,26 @@ type Snapshot struct {
 	root                string
 }
 type overview struct {
-	Coverage        architecture.SourceInventory `json:"coverage"`
-	Profiles        []profileRoot                `json:"profiles"`
-	SuggestedPreset string                       `json:"suggested_preset,omitempty"`
-	Ambiguous       bool                         `json:"ambiguous"`
-	OtherFiles      int                          `json:"other_files"`
-	ASTReady        bool                         `json:"ast_ready"`
+	ConfigCount      int                          `json:"config_count,omitempty"`
+	InheritedCount   int                          `json:"inherited_count,omitempty"`
+	SuggestedModules string                       `json:"suggested_modules,omitempty"`
+	DiscoveryPartial bool                         `json:"discovery_partial,omitempty"`
+	Coverage         architecture.SourceInventory `json:"coverage"`
+	Profiles         []profileRoot                `json:"profiles"`
+	SuggestedPreset  string                       `json:"suggested_preset,omitempty"`
+	Ambiguous        bool                         `json:"ambiguous"`
+	OtherFiles       int                          `json:"other_files"`
+	ASTReady         bool                         `json:"ast_ready"`
 }
 
 type Proposal struct {
+	Modules             string              `json:"modules,omitempty"`
+	Links               string              `json:"links,omitempty"`
 	Preset              string              `json:"preset"`
 	Groups              map[string][]string `json:"groups"`
 	PythonRoots         []string            `json:"python_roots"`
 	ReadOnly            []string            `json:"read_only"`
+	StrictPaths         bool                `json:"strict_paths,omitempty"`
 	TypeScriptAST       bool                `json:"typescript_ast"`
 	DynamicModules      bool                `json:"dynamic_modules"`
 	StrictPythonScope   bool                `json:"strict_python_scope"`
@@ -91,6 +98,7 @@ func Scan(root string) (Snapshot, error) {
 	}
 	s := Snapshot{Project: filepath.Base(abs), Directories: []Directory{}, PythonFiles: []string{}, PythonRoots: []string{}, root: abs}
 	dirs := map[string]*Directory{}
+	var workspace workspaceScan
 	hints := map[string]string{}
 	err = filepath.WalkDir(abs, func(p string, d fs.DirEntry, e error) error {
 		if e != nil {
@@ -120,6 +128,7 @@ func Scan(root string) (Snapshot, error) {
 		if !d.Type().IsRegular() || !safe(rel) {
 			return nil
 		}
+		workspace.read(rel, p)
 		if d.Name() == "package.json" && len(hints) < 64 {
 			hints[filepath.ToSlash(filepath.Dir(rel))] = componentHint(p)
 		}
@@ -168,6 +177,7 @@ func Scan(root string) (Snapshot, error) {
 		s.PythonRoots = []string{"."}
 	}
 	s.suggestProfiles(hints)
+	workspace.suggest(&s)
 	s.Coverage.ScopeStatus = "inventory"
 	s.Coverage.ExcludedDirCount = s.ExcludedDirectories
 	s.Quality = discoverQuality(abs)
@@ -467,6 +477,9 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 			}
 		}
 	}
+	if p.StrictPaths && !p.TypeScriptAST && s.Coverage.Languages["TypeScript"].Discovered+s.Coverage.Languages["JavaScript"].Discovered > 0 {
+		return Preview{}, fmt.Errorf("activez l’analyse approfondie JS/TS pour vérifier les chemins / enable deep JS/TS analysis to check paths")
+	}
 	var b strings.Builder
 	b.WriteString("version: 1\nrequire_coverage: true\ndynamic_imports: true\n")
 	if p.DynamicModules {
@@ -495,6 +508,9 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 	if p.TypeScriptAST {
 		b.WriteString("typescript_ast: true\n")
 	}
+	if err := modulePolicy(&b, s, p); err != nil {
+		return Preview{}, err
+	}
 	if len(p.ReadOnly) > 0 {
 		fmt.Fprintf(&b, "read_only_python_paths: %s\n", yamlList(readPatterns))
 	}
@@ -518,6 +534,9 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 			deny = append(deny, "interfaces")
 		}
 		fmt.Fprintf(&b, "  %s:\n    deny: %s\n", g, yamlList(deny))
+		if p.StrictPaths {
+			fmt.Fprintf(&b, "    deny_reachable: %s\n    deny_cycles: true\n", yamlList(deny))
+		}
 		imports := []string{}
 		if pyCount > 0 {
 			imports = append(imports, "sqlalchemy", "psycopg", "psycopg2", "fastapi", "requests", "httpx", "aiohttp", "urllib.request", "urllib3", "http.client")
@@ -540,6 +559,14 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 	if p.Preset != "ddd-clean" && p.Preset != "mixed" && len(p.Groups["interfaces"]) > 0 && pyCount > 0 {
 		b.WriteString("  interfaces:\n    deny_python_sql: true\n")
 		fmt.Fprintf(&b, "    deny_imports: %s\n", yamlList([]string{"sqlalchemy", "psycopg", "psycopg2"}))
+		if p.StrictPaths {
+			b.WriteString("    deny_cycles: true\n")
+		}
+	} else if p.StrictPaths && len(p.Groups["interfaces"]) > 0 {
+		b.WriteString("  interfaces:\n    deny_cycles: true\n")
+	}
+	if p.StrictPaths && len(p.Groups["infrastructure"]) > 0 {
+		b.WriteString("  infrastructure:\n    deny_cycles: true\n")
 	}
 	writeClientRules(&b, p, pyCount > 0)
 	yaml := b.String()

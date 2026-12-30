@@ -41,7 +41,7 @@ const (
 
 func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 	r := Report{
-		Declared: []Route{}, Calls: []Call{}, Matched: []Match{}, PotentiallyUnused: []Route{}, NoFrontendTrace: []Route{}, AddressWithoutResolvedCall: []AddressReference{},
+		APIIssues: []Observation{}, Declared: []Route{}, Calls: []Call{}, Matched: []Match{}, PotentiallyUnused: []Route{}, NoFrontendTrace: []Route{}, AddressWithoutResolvedCall: []AddressReference{},
 		External: []ExternalRoute{}, UnmatchedCalls: []Call{}, Unresolved: []Observation{}, Unsupported: []Observation{}, AdvisoryOnly: true,
 		Limitations: []string{
 			"Inventaire statique : un appel trouvé n'est pas une preuve qu'il est exécuté ni qu'il aboutit.",
@@ -245,6 +245,10 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 	if len(r.Declared) > maxRoutes {
 		return r, errors.New("trop de routes ; réduisez le périmètre")
 	}
+	if policy.UseSpec {
+		policy.ops = r.loadSpec(root)
+		r.checkResponses(policy.ops)
+	}
 	if err = matchRoutes(ctx, &r, policy); err != nil {
 		return r, err
 	}
@@ -300,6 +304,9 @@ func readRegularSource(root, full string, expected fs.FileInfo) ([]byte, error) 
 }
 
 func validatePolicy(root string, p *Policy) error {
+	if _, err := parseContracts(p.Contracts); err != nil {
+		return err
+	}
 	for _, roots := range [][]string{p.BackendRoots, p.FrontendRoots} {
 		if len(roots) > 64 {
 			return fmt.Errorf("au maximum 64 racines par rôle")

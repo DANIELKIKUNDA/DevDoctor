@@ -11,17 +11,32 @@ const result = Object.create(null);
 const posix = require("node:path").posix;
 const prefixes = Object.keys(aliases || {}).sort((a,b)=>b.length-a.length);
 const extensions = [".ts",".tsx",".js",".jsx",".mjs",".cjs"];
+const extract=process.argv[2]?require(process.argv[2]):null;
+const componentNames = new Set();
 const files = new Map();
 const linked = Object.values(effect_rules || {}).some(r=>r.clients?.length);
 for (const [name, encoded] of Object.entries(sources)) {
-  const file = ts.createSourceFile(name, Buffer.from(encoded,"base64").toString("utf8"),
-    ts.ScriptTarget.Latest, true);
+  let text=Buffer.from(encoded,"base64").toString("utf8");
+  let kind;
+  if (/\.(vue|svelte)$/i.test(name)) {
+    componentNames.add(name);
+    try {
+      const block=extract(text,name);
+      text=block.text;
+      kind=({js:ts.ScriptKind.JS,javascript:ts.ScriptKind.JS,ts:ts.ScriptKind.TS,typescript:ts.ScriptKind.TS,jsx:ts.ScriptKind.JSX,tsx:ts.ScriptKind.TSX})[block.lang];
+    } catch {
+      result[name]={component_issue:"invalid or unsupported component"};
+      continue;
+    }
+  }
+  const file = ts.createSourceFile(name,text,ts.ScriptTarget.Latest,true,kind);
   // Plain scripts must not accidentally share globals with unrelated inputs.
   if (linked && !file.externalModuleIndicator) file.externalModuleIndicator = true;
   files.set(name,file);
 }
 const localPath = (spec, from) => {
   if (/^\.\.?\//.test(spec)) return posix.join(posix.dirname(from),spec);
+  if (/^@[^/]+[/][^/]+$/.test(spec) && aliases?.[spec+"/"]) return aliases[spec+"/"];
   const prefix = prefixes.find(p=>spec.startsWith(p));
   if (prefix) return posix.join(aliases[prefix],spec.slice(prefix.length));
 };
@@ -29,6 +44,7 @@ const resolveModule = (spec, from) => {
   const path = localPath(spec,from);
   if (!path || path===".." || path.startsWith("../") || posix.isAbsolute(path)) return;
   const names = [path,...extensions.map(ext=>path+ext)];
+  if(extract&&!posix.extname(path))for(const ext of [".vue",".svelte"]) names.push(path+ext,posix.join(path,"index"+ext));
   if (path.endsWith(".js")) names.push(path.slice(0,-3)+".ts",path.slice(0,-3)+".tsx");
   names.push(...extensions.map(ext=>posix.join(path,"index"+ext)));
   const matches = [...new Set(names.filter(f=>files.has(f)))];
@@ -387,7 +403,7 @@ for (const [name,sf] of files) {
       && (node.expression.kind === ts.SyntaxKind.ImportKeyword
         || (node.arguments.length === 1 && ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
       add(node.arguments[0]);
-      if (dynamic_imports && !(ts.isStringLiteral(node.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]))
+      if ((dynamic_imports || componentNames.has(name)) && !(ts.isStringLiteral(node.arguments[0]) || ts.isNoSubstitutionTemplateLiteral(node.arguments[0]))
           && (node.expression.kind === ts.SyntaxKind.ImportKeyword
               || globalIdentifier(node.expression))) {
         unverifiable_imports.push({line: sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,

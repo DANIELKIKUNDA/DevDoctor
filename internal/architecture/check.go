@@ -66,6 +66,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			return Report{}, fmt.Errorf("deny_typescript_http requires typescript_ast: true")
 		}
 	}
+	var javaFiles, dartFiles, phpFiles, csFiles []string
 	module := ""
 	if tree.projected == nil {
 		module = readModule(root)
@@ -185,6 +186,14 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		files = append(files, rel)
 		if ext == ".py" {
 			pythonFiles = append(pythonFiles, rel)
+		} else if ext == ".php" {
+			phpFiles = append(phpFiles, rel)
+		} else if ext == ".cs" {
+			csFiles = append(csFiles, rel)
+		} else if ext == ".dart" {
+			dartFiles = append(dartFiles, rel)
+		} else if ext == ".java" {
+			javaFiles = append(javaFiles, rel)
 		} else if ext != ".go" && p.TypeScriptAST {
 			tsFiles = append(tsFiles, rel)
 			group := classify.groupFor(rel)
@@ -222,11 +231,33 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 	if err != nil {
 		return r, err
 	}
+	java, err := javaAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: javaFiles})
+	if err != nil {
+		return r, err
+	}
+	dart, err := dartAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: dartFiles})
+	if err != nil {
+		return r, err
+	}
+	php, err := phpAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: phpFiles})
+	if err != nil {
+		return r, err
+	}
+	cs, err := csAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: csFiles})
+	if err != nil {
+		return r, err
+	}
 	finishRules := stopTiming(ctx, "resolution_and_rules")
 	defer finishRules()
 	trace, _ := ctx.Value(evidenceKey{}).(*AnalyzerEvidence)
 	if trace != nil {
 		trace.index(files)
+	}
+	selectedScripts := map[string]bool{}
+	if p.StrictLocalImports {
+		for _, name := range files {
+			selectedScripts[name] = true
+		}
 	}
 	for _, rel := range files {
 		from := classify.groupFor(rel)
@@ -237,6 +268,18 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		var factErr error
 		engine := scriptAdapter.id
 		switch ext {
+		case ".php":
+			engine = phpAdapter.id
+			facts, factErr = php(rel)
+		case ".cs":
+			engine = csAdapter.id
+			facts, factErr = cs(rel)
+		case ".dart":
+			engine = dartAdapter.id
+			facts, factErr = dart(rel)
+		case ".java":
+			engine = javaAdapter.id
+			facts, factErr = java(rel)
 		case ".py":
 			engine = pythonAdapter.id
 			facts, factErr = py(rel)
@@ -248,6 +291,9 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 				engine = "js-ts-limited"
 			}
 			facts, factErr = tsImports(rel)
+			if isComponent(ext) {
+				engine = ext[1:] + "-script"
+			}
 		}
 		if factErr != nil {
 			return r, factErr
@@ -270,7 +316,26 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		deps := facts.imports
 		r.CheckedFiles++
 		r.Inventory.record(rel, "checked")
-		if !p.TypeScriptAST && ext != ".py" && ext != ".go" {
+		if facts.directiveIssue != "" {
+			r.Inventory.record(rel, "limited")
+			r.Violations++
+			kind := map[string]string{".dart": "DART", ".cs": "CSHARP", ".php": "PHP", ".vue": "VUE", ".svelte": "SVELTE"}[ext]
+			finding := Finding{Code: "ARCH_" + kind + "_INCOMPLETE", Severity: "error", File: rel, Message: kind + ": " + facts.directiveIssue}
+			for _, dep := range facts.imports {
+				if !dep.Platform && dep.TargetRel == "" {
+					finding.Line = dep.Line
+					finding.Import = dep.Import
+					break
+				}
+			}
+			r.Findings = append(r.Findings, finding)
+		}
+		if facts.javaLimited {
+			r.Inventory.record(rel, "limited")
+			r.Violations++
+			r.Findings = append(r.Findings, Finding{Code: "ARCH_JAVA_INCOMPLETE", Severity: "error", File: rel, Message: "Java: ambiguous or unresolved import, duplicate type, module or missing declaration"})
+		}
+		if !p.TypeScriptAST && !isComponent(ext) && ext != ".java" && ext != ".dart" && ext != ".php" && ext != ".cs" && ext != ".py" && ext != ".go" {
 			r.Inventory.record(rel, "limited")
 			if matchAny(rel, p.CoverageScope) {
 				r.Violations++
@@ -298,12 +363,35 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			}
 		}
 		if edges != nil && ext != ".go" {
-			if ext != ".py" && !p.TypeScriptAST {
+			if !isComponent(ext) && ext != ".py" && ext != ".java" && ext != ".dart" && ext != ".php" && ext != ".cs" && !p.TypeScriptAST {
 				return r, fmt.Errorf("file graph checks require typescript_ast for JS/TS")
 			}
 			edges[rel] = deps
 		}
-		for _, dep := range deps {
+		for i, dep := range deps {
+			if p.StrictLocalImports && (engine == scriptAdapter.id || isComponent(ext)) {
+				base := scriptBase(rel, dep.Import, p.ImportAliases)
+				if base != "" {
+					matches := 0
+					for _, name := range scriptCandidates(base) {
+						if selectedScripts[name] {
+							matches++
+						}
+					}
+					if matches != 1 || !selectedScripts[dep.TargetRel] {
+						code := "ARCH_LOCAL_UNRESOLVED"
+						if matches > 1 {
+							code = "ARCH_LOCAL_AMBIGUOUS"
+						}
+						r.Violations++
+						r.Findings = append(r.Findings, Finding{Code: code, Severity: "error", File: rel, Line: dep.Line, Import: dep.Import, Message: "local import must resolve to one audited source"})
+						// Keep import-name rules, but never follow a guessed target in a graph.
+
+						dep.TargetRel, dep.ContextTarget = "", ""
+						deps[i] = dep
+					}
+				}
+			}
 			if finding := contextDependency(contextID, rel, dep, p); finding != nil {
 				r.Violations++
 				r.Findings = append(r.Findings, *finding)
@@ -312,7 +400,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 				continue
 			}
 			for _, prefix := range p.Rules[from].DenyImports {
-				if dep.Import == prefix || strings.HasPrefix(dep.Import, prefix+".") || strings.HasPrefix(dep.Import, prefix+"/") || (strings.HasSuffix(prefix, ":") && strings.HasPrefix(dep.Import, prefix)) {
+				if dep.Import == prefix || strings.HasPrefix(dep.Import, prefix+".") || (ext == ".php" && strings.HasPrefix(strings.ToLower(dep.Import)+"\\", strings.ToLower(prefix)+"\\")) || strings.HasPrefix(dep.Import, prefix+"/") || (strings.HasSuffix(prefix, ":") && strings.HasPrefix(dep.Import, prefix)) {
 					r.Violations++
 					r.Findings = append(r.Findings, Finding{Code: "ARCH_IMPORT_FORBIDDEN", Severity: "error", File: rel, Line: dep.Line, From: from, Import: dep.Import, Message: "forbidden import: " + prefix})
 					break
@@ -431,6 +519,7 @@ func matchInventoryAny(inventory SourceInventory, pattern string) bool {
 }
 
 type sourceDependency struct {
+	Platform      bool
 	Import        string
 	TargetRel     string
 	ContextTarget string
@@ -442,7 +531,21 @@ var (
 	jsRequire    = regexp.MustCompile(`(?m)^\s*(?:const|let|var)?[^\n;]*?require\(\s*["']([^"']+)["']\s*\)`)
 )
 
+func isComponent(ext string) bool { return ext == ".vue" || ext == ".svelte" }
+func componentsEnabled() bool     { return os.Getenv("DEVDOCTOR_COMPONENTS") == "1" }
 func supportedSourceExtension(ext string) bool {
+	if isComponent(ext) {
+		return componentsEnabled()
+	}
+	if ext == ".php" || ext == ".cs" {
+		return nsEnabled()
+	}
+	if ext == ".dart" {
+		return dartEnabled()
+	}
+	if ext == ".java" {
+		return javaEnabled()
+	}
 	switch ext {
 	case ".go", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".py":
 		return true
@@ -524,6 +627,9 @@ func scriptBase(rel, spec string, aliases map[string]string) string {
 	} else {
 		longest := ""
 		for alias := range aliases {
+			if strings.Count(alias, "/") == 2 && alias == spec+"/" {
+				return aliases[alias]
+			}
 			if strings.HasPrefix(spec, alias) && len(alias) > len(longest) {
 				longest = alias
 			}
@@ -540,6 +646,7 @@ func jsContextTarget(root, candidate string) string {
 }
 func scriptCandidates(candidate string) []string {
 	paths := []string{candidate}
+
 	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
 		paths = append(paths, candidate+ext)
 	}
@@ -548,6 +655,9 @@ func scriptCandidates(candidate string) []string {
 	}
 	for _, ext := range []string{".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"} {
 		paths = append(paths, candidate+"/index"+ext)
+	}
+	if componentsEnabled() && candidate != "" && filepath.Ext(candidate) == "" {
+		paths = append(paths, candidate+".vue", candidate+".svelte", candidate+"/index.vue", candidate+"/index.svelte")
 	}
 	return paths
 }

@@ -3,6 +3,9 @@
 package routeaudit
 
 type Policy struct {
+	UseSpec       bool `json:"use_spec,omitempty"`
+	ops           map[string]operation
+	Contracts     []string      `json:"contracts,omitempty"`
 	BackendRoots  []string      `json:"backend_roots,omitempty"`
 	FrontendRoots []string      `json:"frontend_roots,omitempty"`
 	ExternalUses  []ExternalUse `json:"external_uses,omitempty"`
@@ -15,6 +18,8 @@ type ExternalUse struct {
 }
 
 type Route struct {
+	status    string
+	response  string
 	Method    string `json:"method"`
 	Path      string `json:"path"`
 	File      string `json:"file"`
@@ -24,6 +29,8 @@ type Route struct {
 }
 
 type Call struct {
+	facts    *inputFacts
+	Shape    string `json:"body_shape,omitempty"`
 	Method   string `json:"method"`
 	Path     string `json:"path"`
 	File     string `json:"file"`
@@ -80,6 +87,13 @@ type Coverage struct {
 }
 
 type Report struct {
+	InputChecks                int                `json:"input_checks,omitempty"`
+	AuthChecks                 int                `json:"auth_checks,omitempty"`
+	StatusChecks               int                `json:"status_checks,omitempty"`
+	SpecOperations             int                `json:"spec_operations,omitempty"`
+	ResponseChecks             int                `json:"response_checks,omitempty"`
+	APIIssues                  []Observation      `json:"api_issues"`
+	ContractCalls              int                `json:"contract_calls"`
 	Declared                   []Route            `json:"declared"`
 	Calls                      []Call             `json:"calls"`
 	Matched                    []Match            `json:"matched"`
@@ -115,6 +129,8 @@ type instance struct {
 }
 
 type declaration struct {
+	Status   string `json:"status,omitempty"`
+	Response string `json:"response_shape,omitempty"`
 	Instance string `json:"instance"`
 	Method   string `json:"method"`
 	Path     string `json:"path"`

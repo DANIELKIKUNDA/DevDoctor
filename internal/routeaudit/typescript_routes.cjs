@@ -65,6 +65,58 @@ function scan(file,item){
     if(ts.isPropertyAccessExpression(fn)&&fn.name.text==="Router"&&packageName(fn.expression)==="express")return {kind:"router",framework:"express"};
     return null;
   }
+  function objectShape(body){
+    if(!body)return "";
+    const fields=new Map();
+    function visit(v,k,depth){
+      if(depth>8||fields.size>=256||fields.has(k))return false;
+      v=unwrap(v);
+      if(ts.isObjectLiteralExpression(v)){
+        if(v.properties.length>64)return false;
+        fields.set(k,"object");
+        for(const p of v.properties){
+          if(!ts.isPropertyAssignment(p))return false;
+          const key=pname(p.name);
+          if(!/^[A-Za-z_][A-Za-z_0-9]{0,63}$/.test(key)||key==="__proto__"||key==="toJSON")return false;
+          if(!visit(p.initializer,k==="$"?key:k+"."+key,depth+1))return false;
+        }
+      }else if(ts.isArrayLiteralExpression(v)){
+        if(v.elements.length>64)return false;
+        fields.set(k,"array");
+        for(let i=0;i<v.elements.length;i++)if(ts.isSpreadElement(v.elements[i])||!visit(v.elements[i],k+"["+i+"]",depth+1))return false;
+      }else{
+        const num=ts.isNumericLiteral(v)?v:ts.isPrefixUnaryExpression(v)&&v.operator===ts.SyntaxKind.MinusToken&&ts.isNumericLiteral(v.operand)?v.operand:null;
+        fields.set(k,num?(Number.isInteger(Number(num.text))?"integer":"number"):literal(v)!==null?"string":[ts.SyntaxKind.TrueKeyword,ts.SyntaxKind.FalseKeyword].includes(v.kind)?"boolean":v.kind===ts.SyntaxKind.NullKeyword?"null":"?");
+      }
+      return true;
+    }
+    if(!visit(body,"$",0)||fields.get("$")==="?")return "";
+    return Array.from(fields,([k,v])=>k+":"+v).join(" ");
+  }
+  function responseInfo(owner,n){
+    const handler=n.arguments[n.arguments.length-1];
+    if(!handler||(!ts.isArrowFunction(handler)&&!ts.isFunctionExpression(handler)))return {};
+    let body=handler.body;
+    if(ts.isBlock(body)){
+      if(body.statements.length!==1)return {};
+      const st=body.statements[0];
+      if(!ts.isReturnStatement(st)&&!ts.isExpressionStatement(st))return {};
+      body=st.expression;
+    }
+    if(!body)return {};
+    body=unwrap(body);
+    if(ts.isCallExpression(body)&&ts.isPropertyAccessExpression(body.expression)&&body.arguments.length===1&&
+       ["send","json"].includes(body.expression.name.text)&&handler.parameters.length>1){
+      let recv=body.expression.expression,status="";
+      if(ts.isCallExpression(recv)&&ts.isPropertyAccessExpression(recv.expression)&&["status","code"].includes(recv.expression.name.text)&&recv.arguments.length===1){
+        const v=recv.arguments[0];
+        if(ts.isNumericLiteral(v)&&/^[1-5][0-9]{2}$/.test(v.text))status=v.text;
+        recv=recv.expression.expression;
+      }
+      if(id(recv)&&id(recv)===id(handler.parameters[1].name))return {response_shape:objectShape(body.arguments[0]),status};
+    }
+    return owner.framework==="fastify"?{response_shape:objectShape(body)}:{};
+  }
   if(item.backend){
     for(const n of all){
       if(!ts.isVariableDeclaration(n)||!id(n.name)||duplicate.has(id(n.name)))continue;
@@ -88,7 +140,7 @@ function scan(file,item){
     for(const [key,list] of exports)if(list.length===1&&instances.has(list[0]))instances.get(list[0]).exports.push(key);
     const emit=(owner,n,method,pathExpr)=>{
       const p=fixed(pathExpr);
-      out.declarations.push({instance:owner.id,method:method.toUpperCase(),path:p||"",known:p!==null,line:ln(n)});
+      out.declarations.push({...responseInfo(owner,n),instance:owner.id,method:method.toUpperCase(),path:p||"",known:p!==null,line:ln(n)});
     };
     const member=(obj,k)=>obj&&ts.isObjectLiteralExpression(obj)?obj.properties.find(x=>ts.isPropertyAssignment(x)&&pname(x.name)===k)?.initializer:undefined;
     for(const n of all){
@@ -260,6 +312,67 @@ function scan(file,item){
     checker=ts.createProgram([file],options,host).getTypeChecker();
     const global=n=>ts.isIdentifier(n)&&!(checker.getSymbolAtLocation(n)?.declarations||[]).length;
     const isFetch=n=>id(n)==="fetch"&&global(n)||ts.isPropertyAccessExpression(n)&&n.name.text==="fetch"&&["window","globalThis","self"].includes(id(n.expression))&&global(n.expression);
+    // Only names and literal types. Never serialize values or execute user code.
+    function bodyShape(call){
+      const f=call.expression,a=call.arguments;
+      let body;
+      if(isFetch(f)){
+        if(!a[1])return "-";
+        if(!ts.isObjectLiteralExpression(a[1]))return "";
+        for(const p of a[1].properties){
+          if(!ts.isPropertyAssignment(p)||!pname(p.name))return "";
+          if(pname(p.name)==="body")body=p.initializer;
+        }
+        if(!body)return "-";
+        if(!ts.isCallExpression(body)||body.arguments.length!==1||!ts.isPropertyAccessExpression(body.expression)||body.expression.name.text!=="stringify"||id(body.expression.expression)!=="JSON"||!global(body.expression.expression))return "";
+        body=body.arguments[0];
+      }else if(ts.isPropertyAccessExpression(f)&&packageName(f.expression)==="axios"&&["post","put","patch"].includes(f.name.text)){
+        body=a[1];if(!body)return "-";
+      }else return "";
+      return objectShape(body);
+    }
+    function inputFacts(call,value){
+      const f=call.expression,args=call.arguments;
+      const fetchCall=isFetch(f);
+      const axios=ts.isPropertyAccessExpression(f)&&packageName(f.expression)==="axios";
+      const facts={headers:[],query:[],authorization:"unknown"};
+      if(!fetchCall&&!axios)return {dynamic_query:true,dynamic_headers:true};
+      const query=value.v.split("#")[0].split("?").slice(1).join("?");
+      if(query.length>4096)facts.dynamic_query=true;
+      else for(const k of new URLSearchParams(query).keys())if(k.length<=100)facts.query.push(k);
+      if(value.template&&value.v.includes("?"))facts.dynamic_query=true;
+      const options=args[fetchCall?1:(["post","put","patch"].includes(f.name.text)?2:1)];
+      if(!options)return facts;
+      function read(obj,key){
+        if(!ts.isObjectLiteralExpression(obj))return null;
+        let found;
+        for(const p of obj.properties){
+          if(!ts.isPropertyAssignment(p)||!pname(p.name))return null;
+          if(pname(p.name)===key)found=p.initializer;
+        }
+        return found;
+      }
+      for(const where of (axios?["headers","params"]:["headers"])){
+        const headers=where==="headers",dyn=headers?"dynamic_headers":"dynamic_query";
+        const obj=read(options,where);
+        if(obj===undefined)continue;
+        if(!obj||!ts.isObjectLiteralExpression(obj)||obj.properties.length>128){facts[dyn]=true;continue}
+        for(const p of obj.properties){
+          if(!ts.isPropertyAssignment(p)||!pname(p.name)){facts[dyn]=true;continue}
+          const key=pname(p.name),v=p.initializer;
+          if(key.length>100)continue;
+          if(headers){
+            facts.headers.push(key.toLowerCase());
+            if(key.toLowerCase()==="authorization"){
+              const text=literal(v);
+              facts.authorization=text===null?"unknown":(/^Bearer\s+\S+/i.test(text)?"bearer":/^Basic\s+\S+/i.test(text)?"basic":"other");
+            }
+          }else if(v.kind!==ts.SyntaxKind.NullKeyword&&id(v)!=="undefined")facts.query.push(key);
+        }
+      }
+      if(axios&&read(options,"auth")!==undefined)facts.dynamic_headers=true;
+      return facts;
+    }
     const summaries=new Map();
     function signature(call,params){
       const f=call.expression,a=call.arguments;
@@ -309,7 +422,7 @@ function scan(file,item){
       if(!s.value.v.startsWith("/")||s.value.v.startsWith("//")){
         note(n,"CLIENT_EXTERNAL_OR_DYNAMIC","Origine du client externe ou non vérifiable ; aucune correspondance locale attribuée.");continue;
       }
-      out.calls.push({method:s.method.fixed,path:s.value.v,line:ln(n),
+      out.calls.push({facts:inputFacts(n,s.value),body_shape:bodyShape(n),method:s.method.fixed,path:s.value.v,line:ln(n),
         evidence:s.value.fallback?"configured_default":s.value.template?"path_template":summaries.has(id(n.expression))?"forwarding_wrapper":"literal"});
     }
   }

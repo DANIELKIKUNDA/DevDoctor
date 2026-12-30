@@ -1,0 +1,2 @@
+tree_sitter==0.27.0 --hash=sha256:0f0f07dadd989cfc18f58443385f34f14cf71e68921aece953d6c359ddad028e
+tree_sitter_dart==0.1.0 --hash=sha256:ee1d5f2109d2a206583227cfc4e2b0890f48700a0796207c2eecb5c3d7f23f63
