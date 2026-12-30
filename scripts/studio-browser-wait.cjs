@@ -7,7 +7,8 @@ async function until(locator, predicate, label) {
   if(await predicate(locator))return;
   await new Promise(resolve=>setTimeout(resolve,50));
  }
- throw Error('Timed out: '+label);
+ const state=await locator.page().locator('#review-status,#review-message,#workflow-quick-status,#workflow-quick-message').allTextContents();
+ throw Error('Timed out: '+label+'; Studio: '+JSON.stringify(state).slice(0,600));
 }
 const waitText=(page,id,value,exact=false)=>until(page.locator('#'+id),async loc=>{
  const text=await loc.textContent();

@@ -9,8 +9,13 @@ const assert=require('node:assert/strict');
  try {
   const page=await browser.newPage({viewport:{width:1280,height:800}});
   await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:new URL(url).origin}).catch(()=>{});
+  page.on('response',r=>{
+    if(r.request().method()==='POST')console.log('Studio POST',new URL(r.url()).pathname.split('/').pop(),r.status());
+  });
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url);
+  // Inventory and review share the scan lock. Approval may arrive first.
+  await waitEnabled(page,'home-architecture');
   await waitText(page,'review-approval','Référence approuvée',true);
   await waitText(page,'review-base',base,true);
   await waitEnabled(page,'home-quick-review');

@@ -6,8 +6,13 @@ const assert=require('node:assert/strict');
  const browser=await chromium.launch({headless:true,...(process.env.DEVDOCTOR_CHROMIUM_PATH?{executablePath:process.env.DEVDOCTOR_CHROMIUM_PATH}:{})});
  try {
   const page=await browser.newPage({viewport:{width:1280,height:850}});
+  page.on('response',r=>{
+    if(r.request().method()==='POST')console.log('Studio POST',new URL(r.url()).pathname.split('/').pop(),r.status());
+  });
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url);
+  // Inventory and review share the scan lock. Approval may arrive first.
+  await waitEnabled(page,'home-architecture');
   await waitText(page,'review-approval','Référence approuvée',true);
   const originalDigest=await page.locator('#review-digest').textContent();
   assert.equal(await page.locator('#review-base').textContent(),base);
@@ -33,6 +38,8 @@ const assert=require('node:assert/strict');
   await waitText(page,'review-message','Aucune nouvelle');
   assert.equal(await page.locator('#review-base').textContent(),base);
   await page.goto(strictURL);
+  // Inventory and review share the scan lock. Approval may arrive first.
+  await waitEnabled(page,'home-architecture');
   await waitText(page,'review-approval','Référence approuvée',true);
   await page.locator('#review-run').click();
   await waitText(page,'review-coverage-diagnostic-summary','5 fichier(s) non classé(s) dans 3 dossier(s)');
