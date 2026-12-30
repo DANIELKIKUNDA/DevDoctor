@@ -1,0 +1,62 @@
+PASS Vue-Erreur fr 1366
+PASS Vue-Erreur en 390
+PASS Svelte-Correction fr 1366
+PASS Svelte-Correction en 390
+PASS Svelte-Erreur fr 1366
+PASS Svelte-Erreur en 390
+PASS Vue-Correction fr 1366
+PASS Vue-Correction en 390
+PASS Modules-Prive fr 1366
+PASS Modules-Prive en 390
+PASS Modules-Public fr 1366
+PASS Modules-Public en 390
+PASS Modules-Inverse fr 1366
+PASS Modules-Inverse en 390
+PASS Modules-Absent fr 1366
+PASS Modules-Absent en 390
+PASS Modules-Ambigu fr 1366
+PASS Modules-Ambigu en 390
+PASS Modules-Relatif fr 1366
+PASS Modules-Relatif en 390
+PASS Detection-Public fr 1366
+PASS Detection-Public en 390
+PASS Detection-Prive fr 1366
+PASS Detection-Prive en 390
+PASS False Frontieres-Erreur fr 1366
+PASS False Frontieres-Erreur en 390
+PASS True Frontieres-Erreur fr 1366
+PASS True Frontieres-Erreur en 390
+PASS True Frontieres-Correction fr 1366
+PASS True Frontieres-Correction en 390
+PASS True Frontieres-Cycle fr 1366
+PASS True Frontieres-Cycle en 390
+PASS HTTP-Erreur fr
+PASS HTTP-Erreur en
+PASS HTTP-Correction fr
+PASS HTTP-Correction en
+PASS HTTP-Dynamique fr
+PASS HTTP-Dynamique en
+PASS OpenAPI-Erreur fr
+PASS OpenAPI-Erreur en
+PASS OpenAPI-Correction fr
+PASS OpenAPI-Correction en
+PASS OpenAPI-Dynamique fr
+PASS OpenAPI-Dynamique en
+PASS Swagger-Erreur fr
+PASS Swagger-Erreur en
+PASS Swagger-Correction fr
+PASS Swagger-Correction en
+PASS Swagger-Dynamique fr
+PASS Swagger-Dynamique en
+PASS API-Erreur fr
+PASS API-Erreur en
+PASS API-Correction fr
+PASS API-Correction en
+PASS API-Dynamique fr
+PASS API-Dynamique en
+PASS YAML-Erreur fr
+PASS YAML-Erreur en
+PASS YAML-Correction fr
+PASS YAML-Correction en
+PASS edu73 {'Sources serveur analysées': 2, 'Sources serveur reconnues': 2, 'Sources interface analysées': 1, 'Sources interface reconnues': 1, 'Sources hors périmètre': 0, 'Opérations importées': 1, 'Codes HTTP examinés': 1, 'Réponses examinées': 1, 'Appels avec contrat': 1, 'Points API à vérifier': 3, 'Routes déclarées': 2, 'Routes rapprochées': 1, 'Routes sans appel local résolu (total)': 1, 'Aucune trace d’adresse détectée': 1, 'Adresse repérée, appel non résolu': 0, 'Usages externes déclarés': 0, 'Cas non résolus': 58, 'Cas non pris en charge': 0, 'Appels sans route rapprochée': 0} ['SPEC_UNDOCUMENTED', 'RESPONSE_BODY_UNKNOWN', 'API_BODY_UNKNOWN']
+PASS edu73control {'Sources serveur analysées': 2, 'Sources serveur reconnues': 2, 'Sources interface analysées': 1, 'Sources interface reconnues': 1, 'Sources hors périmètre': 0, 'Opérations importées': 1, 'Codes HTTP examinés': 1, 'Réponses examinées': 1, 'Appels avec contrat': 1, 'Points API à vérifier': 4, 'Routes déclarées': 2, 'Routes rapprochées': 1, 'Routes sans appel local résolu (total)': 1, 'Aucune trace d’adresse détectée': 1, 'Adresse repérée, appel non résolu': 0, 'Usages externes déclarés': 0, 'Cas non résolus': 58, 'Cas non pris en charge': 0, 'Appels sans route rapprochée': 0} ['SPEC_UNDOCUMENTED', 'RESPONSE_STATUS', 'RESPONSE_BODY_UNKNOWN', 'API_BODY_UNKNOWN']

@@ -1,0 +1,147 @@
+[
+  {
+    "test": "T20",
+    "exit": 10,
+    "findings": [
+      {
+        "code": "ARCH_AMBIGUOUS_GROUP",
+        "severity": "error",
+        "file": "shared/pay.py",
+        "from": "service,view",
+        "to": "",
+        "import": "",
+        "message": "source file matches multiple architecture groups"
+      }
+    ]
+  },
+  {
+    "test": "T21",
+    "fixture": "correct",
+    "exit": 0,
+    "consumer": {
+      "receipt_balance": 60,
+      "receipt_currency": "USD"
+    },
+    "producer": {
+      "receipt": {
+        "balance": 60,
+        "currency": "USD"
+      }
+    },
+    "report": {
+      "command": "audit.expected",
+      "different_or_missing": [],
+      "exit_code": 0,
+      "expected_count": 2,
+      "project_executed": false,
+      "provenance_verified": false,
+      "schema_version": 1,
+      "status": "pass"
+    }
+  },
+  {
+    "test": "T21",
+    "fixture": "removed",
+    "exit": 10,
+    "consumer": {
+      "receipt_balance": 60,
+      "receipt_currency": "USD"
+    },
+    "producer": {
+      "receipt": {
+        "balance": 60
+      }
+    },
+    "report": {
+      "command": "audit.expected",
+      "different_or_missing": [
+        "receipt_currency"
+      ],
+      "exit_code": 10,
+      "expected_count": 2,
+      "project_executed": false,
+      "provenance_verified": false,
+      "schema_version": 1,
+      "status": "failed"
+    }
+  },
+  {
+    "test": "T22",
+    "fixture": "A",
+    "exit": 10,
+    "consumer": {
+      "receipt_balance": 60,
+      "receipt_currency": "USD"
+    },
+    "producer": {
+      "receipt": {
+        "balance": 140,
+        "currency": "USD"
+      }
+    },
+    "report": {
+      "command": "audit.expected",
+      "different_or_missing": [
+        "receipt_balance"
+      ],
+      "exit_code": 10,
+      "expected_count": 2,
+      "project_executed": false,
+      "provenance_verified": false,
+      "schema_version": 1,
+      "status": "failed"
+    }
+  },
+  {
+    "test": "T22",
+    "fixture": "B",
+    "exit": 10,
+    "consumer": {
+      "receipt_balance": 60,
+      "receipt_currency": "USD"
+    },
+    "producer": {
+      "receipt": {
+        "balance": 140,
+        "currency": "USD"
+      }
+    },
+    "report": {
+      "command": "audit.expected",
+      "different_or_missing": [
+        "receipt_balance"
+      ],
+      "exit_code": 10,
+      "expected_count": 2,
+      "project_executed": false,
+      "provenance_verified": false,
+      "schema_version": 1,
+      "status": "failed"
+    }
+  },
+  {
+    "test": "T22",
+    "fixture": "correct",
+    "exit": 0,
+    "consumer": {
+      "receipt_balance": 60,
+      "receipt_currency": "USD"
+    },
+    "producer": {
+      "receipt": {
+        "balance": 60,
+        "currency": "USD"
+      }
+    },
+    "report": {
+      "command": "audit.expected",
+      "different_or_missing": [],
+      "exit_code": 0,
+      "expected_count": 2,
+      "project_executed": false,
+      "provenance_verified": false,
+      "schema_version": 1,
+      "status": "pass"
+    }
+  }
+]

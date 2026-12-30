@@ -1,0 +1,62 @@
+Volcano Tech | DevDoctor RC15 · Phase 07.3 | 30 décembre 2026
+Préversion privée Windows x64 non signée, compilée sous Linux.
+Décompresser séparément et conserver la version précédente et ses approbations.
+Utiliser Node.js de confiance sur le PATH et Python 3 pour FastAPI.
+Conserver les protections Windows.
+
+ESSAI GUIDÉ
+1. Ouvrir 12-API-STUDIO.cmd puis sélectionner YAML-Erreur.
+2. Ouvrir Audits complémentaires et choisir l’audit des routes du serveur.
+3. Cocher Lire le contrat OpenAPI 3 ou Swagger 2 du projet. Laisser les
+   contrats manuels vides. Cliquer sur Lancer l’audit.
+4. Vérifier les cinq constats dans le panneau des résultats.
+   student.id manque.
+   student.name est facultatif mais son type est incorrect.
+   items[1].amount est du texte dans le deuxième élément du tableau.
+   receipt.id est du texte dans la réponse au lieu d’un entier.
+   Le serveur indique 200 alors que le contrat prévoit 201.
+5. Refaire l’essai sur YAML-Correction. Ces cinq constats disparaissent.
+Les captures YAML-Erreur.png et YAML-Correction.png montrent le résultat
+obtenu sous Chromium. Les exemples précédents restent disponibles.
+
+PORTÉE
+Choisir un seul fichier openapi ou swagger avec extension .json, .yaml ou
+.yml à la racine. OpenAPI 3.0 et 3.1, Swagger 2, sous-ensemble statique.
+Références internes uniquement. Le lecteur YAML refuse les ancres, alias,
+balises explicites, clés dupliquées et documents multiples. Limite de 4 Mio.
+Les objets sont contrôlés jusqu’à huit niveaux, avec au plus 64 propriétés
+par objet ou éléments par tableau et 256 nœuds par structure. Un champ
+facultatif absent est accepté. S’il est présent, son type est vérifié.
+Les expressions calculées, compositions complexes et schémas non pris en
+charge demandent une revue. Une seule réponse de succès est analysée pour
+le contenu. Les codes HTTP explicitement visibles dans status_code de FastAPI
+ou dans une chaîne simple status ou code suivie de json ou send côté
+Express ou Fastify sont comparés aux codes déclarés. Vérifier le compteur
+Codes HTTP examinés. Les codes implicites ne sont pas déduits.
+Aucun appel métier lancé. La présence d’un code ne prouve pas que toutes les
+branches sont couvertes. Ni validation OpenAPI exhaustive ni test réseau.
+
+CONTRÔLE EDUSYNC WEB
+Révision 50cfc3d3ff1bafb933fb37684e4e7d094fd31f29, extrait de trois fichiers.
+Le test utilise le formulaire de création d’école, son routeur public et la
+configuration de l’application. Le contrat YAML de test a été déduit du code.
+Il couvre uniquement POST /api/v1/school-openings. Le code 201 est reconnu.
+Avec une copie du contrat attendant 200, RESPONSE_STATUS apparaît.
+Les deux corps dynamiques restent à vérifier. GET /health apparaît hors
+contrat parce que le document de test est volontairement limité.
+La couverture est partielle. Aucun code source EduSync n’est livré.
+Voir Tests-Phase07-3/eduweb73.log pour les compteurs des deux essais.
+
+Le correctif cumulatif RC15-Phase07-3.patch part de 785d022 et inclut go.mod
+et go.sum. La recompilation nécessite go.yaml.in/yaml/v3 v3.0.4, intégré au
+binaire. Sa licence figure dans providers/yaml-v3.0.4. Windows 11 reste à tester.
+
+ENGLISH
+Private unsigned Windows preview, cross-built on Linux. Extract separately.
+Use trusted Node.js on PATH and Python 3 for FastAPI. Launch 12-API-STUDIO.cmd
+and select YAML-Erreur. In additional audits choose the routes audit, enable
+the OpenAPI or Swagger checkbox, leave manual rules empty and run the audit.
+Expect five issues. Repeat on YAML-Correction for zero. One root JSON or YAML
+file only. Checks simple literal nested data, array elements, optional fields
+when present and explicitly visible status codes. No live HTTP or complete
+schema validation. The EduSync test used a derived, limited specification.

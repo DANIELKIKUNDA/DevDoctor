@@ -1,0 +1,4 @@
+{
+ // Configuration héritée
+ "extends":"./config/tsconfig.base",
+}

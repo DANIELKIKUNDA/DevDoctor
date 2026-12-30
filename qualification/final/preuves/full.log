@@ -1,0 +1,420 @@
+?   	github.com/DANIELKIKUNDA/DevDoctor/cmd/devdoctor	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/adapters	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/apperr	[no test files]
+=== RUN   TestAdapterReplay
+    adapter_reuse_test.go:74: clean: shared == full, violations=0, unlinked=0
+    adapter_reuse_test.go:74: write: shared == full, violations=1, unlinked=0
+    adapter_reuse_test.go:74: computed: shared == full, violations=1, unlinked=0
+    adapter_reuse_test.go:74: removed: shared == full, violations=1, unlinked=1
+    adapter_reuse_test.go:74: restored: shared == full, violations=0, unlinked=0
+    adapter_reuse_test.go:74: ambiguous: shared == full, violations=1, unlinked=1
+    adapter_reuse_test.go:74: unique: shared == full, violations=0, unlinked=0
+    adapter_reuse_test.go:91: external import, computed import and bounded recursion distinguished
+--- PASS: TestAdapterReplay (6.96s)
+=== RUN   TestComponentPairs
+=== RUN   TestComponentPairs/vueARCH_DEPENDENCY_FORBIDDEN
+=== RUN   TestComponentPairs/svelteARCH_DEPENDENCY_FORBIDDEN
+=== RUN   TestComponentPairs/vueARCH_HTTP_FORBIDDEN
+=== RUN   TestComponentPairs/svelteARCH_HTTP_FORBIDDEN
+--- PASS: TestComponentPairs (2.13s)
+    --- PASS: TestComponentPairs/vueARCH_DEPENDENCY_FORBIDDEN (0.40s)
+    --- PASS: TestComponentPairs/svelteARCH_DEPENDENCY_FORBIDDEN (0.44s)
+    --- PASS: TestComponentPairs/vueARCH_HTTP_FORBIDDEN (0.53s)
+    --- PASS: TestComponentPairs/svelteARCH_HTTP_FORBIDDEN (0.75s)
+=== RUN   TestComponents
+=== RUN   TestComponents/vue
+=== RUN   TestComponents/vue/direct
+=== RUN   TestComponents/vue/repair
+=== RUN   TestComponents/vue/again
+=== RUN   TestComponents/vue/comment
+=== RUN   TestComponents/vue/literal
+=== RUN   TestComponents/vue/extensionless
+=== RUN   TestComponents/vue/dynamic
+=== RUN   TestComponents/vue/computed
+=== RUN   TestComponents/vue/external
+=== RUN   TestComponents/vue/missing
+=== RUN   TestComponents/vue/source
+=== RUN   TestComponents/vue/disabled
+=== RUN   TestComponents/vue/ambiguous
+=== RUN   TestComponents/vue/typescript
+=== RUN   TestComponents/svelte
+=== RUN   TestComponents/svelte/direct
+=== RUN   TestComponents/svelte/repair
+=== RUN   TestComponents/svelte/again
+=== RUN   TestComponents/svelte/comment
+=== RUN   TestComponents/svelte/literal
+=== RUN   TestComponents/svelte/extensionless
+=== RUN   TestComponents/svelte/dynamic
+=== RUN   TestComponents/svelte/computed
+=== RUN   TestComponents/svelte/external
+=== RUN   TestComponents/svelte/missing
+=== RUN   TestComponents/svelte/source
+=== RUN   TestComponents/svelte/disabled
+=== RUN   TestComponents/svelte/ambiguous
+=== RUN   TestComponents/svelte/typescript
+--- PASS: TestComponents (13.57s)
+    --- PASS: TestComponents/vue (7.01s)
+        --- PASS: TestComponents/vue/direct (0.39s)
+        --- PASS: TestComponents/vue/repair (0.43s)
+        --- PASS: TestComponents/vue/again (0.47s)
+        --- PASS: TestComponents/vue/comment (0.58s)
+        --- PASS: TestComponents/vue/literal (0.41s)
+        --- PASS: TestComponents/vue/extensionless (0.52s)
+        --- PASS: TestComponents/vue/dynamic (0.52s)
+        --- PASS: TestComponents/vue/computed (0.63s)
+        --- PASS: TestComponents/vue/external (0.39s)
+        --- PASS: TestComponents/vue/missing (0.47s)
+        --- PASS: TestComponents/vue/source (0.45s)
+        --- PASS: TestComponents/vue/disabled (0.48s)
+        --- PASS: TestComponents/vue/ambiguous (0.63s)
+        --- PASS: TestComponents/vue/typescript (0.62s)
+    --- PASS: TestComponents/svelte (6.56s)
+        --- PASS: TestComponents/svelte/direct (0.58s)
+        --- PASS: TestComponents/svelte/repair (0.40s)
+        --- PASS: TestComponents/svelte/again (0.56s)
+        --- PASS: TestComponents/svelte/comment (0.45s)
+        --- PASS: TestComponents/svelte/literal (0.39s)
+        --- PASS: TestComponents/svelte/extensionless (0.42s)
+        --- PASS: TestComponents/svelte/dynamic (0.46s)
+        --- PASS: TestComponents/svelte/computed (0.59s)
+        --- PASS: TestComponents/svelte/external (0.40s)
+        --- PASS: TestComponents/svelte/missing (0.46s)
+        --- PASS: TestComponents/svelte/source (0.36s)
+        --- PASS: TestComponents/svelte/disabled (0.36s)
+        --- PASS: TestComponents/svelte/ambiguous (0.71s)
+        --- PASS: TestComponents/svelte/typescript (0.44s)
+=== RUN   TestDartTrial
+=== RUN   TestDartTrial/relative
+=== RUN   TestDartTrial/correct
+=== RUN   TestDartTrial/package
+=== RUN   TestDartTrial/export
+=== RUN   TestDartTrial/part
+=== RUN   TestDartTrial/conditional
+=== RUN   TestDartTrial/sdk
+=== RUN   TestDartTrial/sdk_unknown
+=== RUN   TestDartTrial/third_party
+=== RUN   TestDartTrial/wrong_package
+=== RUN   TestDartTrial/outside
+=== RUN   TestDartTrial/missing
+=== RUN   TestDartTrial/syntax
+=== RUN   TestDartTrial/string
+=== RUN   TestDartTrial/comment
+--- PASS: TestDartTrial (0.64s)
+    --- PASS: TestDartTrial/relative (0.06s)
+    --- PASS: TestDartTrial/correct (0.04s)
+    --- PASS: TestDartTrial/package (0.04s)
+    --- PASS: TestDartTrial/export (0.03s)
+    --- PASS: TestDartTrial/part (0.03s)
+    --- PASS: TestDartTrial/conditional (0.06s)
+    --- PASS: TestDartTrial/sdk (0.06s)
+    --- PASS: TestDartTrial/sdk_unknown (0.04s)
+    --- PASS: TestDartTrial/third_party (0.04s)
+    --- PASS: TestDartTrial/wrong_package (0.04s)
+    --- PASS: TestDartTrial/outside (0.04s)
+    --- PASS: TestDartTrial/missing (0.04s)
+    --- PASS: TestDartTrial/syntax (0.04s)
+    --- PASS: TestDartTrial/string (0.04s)
+    --- PASS: TestDartTrial/comment (0.04s)
+=== RUN   TestJavaStudioAdapter
+=== RUN   TestJavaStudioAdapter/clean
+=== RUN   TestJavaStudioAdapter/direct
+=== RUN   TestJavaStudioAdapter/repair
+=== RUN   TestJavaStudioAdapter/static
+=== RUN   TestJavaStudioAdapter/jdk
+=== RUN   TestJavaStudioAdapter/fakeJdk
+=== RUN   TestJavaStudioAdapter/unknown
+=== RUN   TestJavaStudioAdapter/wildcard
+--- PASS: TestJavaStudioAdapter (13.79s)
+    --- PASS: TestJavaStudioAdapter/clean (1.38s)
+    --- PASS: TestJavaStudioAdapter/direct (1.56s)
+    --- PASS: TestJavaStudioAdapter/repair (1.20s)
+    --- PASS: TestJavaStudioAdapter/static (1.55s)
+    --- PASS: TestJavaStudioAdapter/jdk (1.43s)
+    --- PASS: TestJavaStudioAdapter/fakeJdk (1.64s)
+    --- PASS: TestJavaStudioAdapter/unknown (1.10s)
+    --- PASS: TestJavaStudioAdapter/wildcard (1.46s)
+=== RUN   TestNamespaces
+=== RUN   TestNamespaces/php-basic
+=== RUN   TestNamespaces/php-clean
+=== RUN   TestNamespaces/php-alias
+=== RUN   TestNamespaces/php-case
+=== RUN   TestNamespaces/php-group
+=== RUN   TestNamespaces/php-external
+=== RUN   TestNamespaces/php-loader
+=== RUN   TestNamespaces/php-bad
+=== RUN   TestNamespaces/php-duplicate
+=== RUN   TestNamespaces/cs-basic
+=== RUN   TestNamespaces/cs-clean
+=== RUN   TestNamespaces/cs-global
+=== RUN   TestNamespaces/cs-static
+=== RUN   TestNamespaces/cs-alias
+=== RUN   TestNamespaces/cs-space-alias
+=== RUN   TestNamespaces/cs-case
+=== RUN   TestNamespaces/cs-external
+=== RUN   TestNamespaces/cs-bad
+=== RUN   TestNamespaces/cs-several
+--- PASS: TestNamespaces (1.77s)
+    --- PASS: TestNamespaces/php-basic (0.10s)
+    --- PASS: TestNamespaces/php-clean (0.06s)
+    --- PASS: TestNamespaces/php-alias (0.06s)
+    --- PASS: TestNamespaces/php-case (0.07s)
+    --- PASS: TestNamespaces/php-group (0.06s)
+    --- PASS: TestNamespaces/php-external (0.06s)
+    --- PASS: TestNamespaces/php-loader (0.06s)
+    --- PASS: TestNamespaces/php-bad (0.07s)
+    --- PASS: TestNamespaces/php-duplicate (0.08s)
+    --- PASS: TestNamespaces/cs-basic (0.07s)
+    --- PASS: TestNamespaces/cs-clean (0.06s)
+    --- PASS: TestNamespaces/cs-global (0.11s)
+    --- PASS: TestNamespaces/cs-static (0.09s)
+    --- PASS: TestNamespaces/cs-alias (0.09s)
+    --- PASS: TestNamespaces/cs-space-alias (0.43s)
+    --- PASS: TestNamespaces/cs-case (0.09s)
+    --- PASS: TestNamespaces/cs-external (0.08s)
+    --- PASS: TestNamespaces/cs-bad (0.07s)
+    --- PASS: TestNamespaces/cs-several (0.07s)
+=== RUN   TestFlutterLocal
+=== RUN   TestFlutterLocal/sdk
+=== RUN   TestFlutterLocal/unknown
+=== RUN   TestFlutterLocal/outside
+=== RUN   TestFlutterLocal/local-package
+=== RUN   TestFlutterLocal/mismatch
+=== RUN   TestFlutterLocal/sdk-unset
+--- PASS: TestFlutterLocal (0.25s)
+    --- PASS: TestFlutterLocal/sdk (0.04s)
+    --- PASS: TestFlutterLocal/unknown (0.05s)
+    --- PASS: TestFlutterLocal/outside (0.05s)
+    --- PASS: TestFlutterLocal/local-package (0.05s)
+    --- PASS: TestFlutterLocal/mismatch (0.03s)
+    --- PASS: TestFlutterLocal/sdk-unset (0.03s)
+PASS
+ok  	github.com/DANIELKIKUNDA/DevDoctor/internal/architecture	39.128s
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/audit	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/behavioraudit	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/businessaudit	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/cache	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/certify	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/change	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/ciparity	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/cli	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/config	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/database	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/dbrisk	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/diagnostics	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/discovery	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/domain	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/evidence	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/flaky	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/gate	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/handoff	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/health	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/identity	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/impact	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/inspect	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/logging	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/maturity	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/performance	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/persistence	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/platform/atomicfile	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/platform/filesystem	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/platform/privatefile	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/policypack	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/ports	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/preflight	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/pythonprovider	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/releasecheck	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/remediation	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/report	[no test files]
+=== RUN   TestContracts
+=== RUN   TestContracts/ok
+=== RUN   TestContracts/method
+=== RUN   TestContracts/missing
+=== RUN   TestContracts/prefix
+=== RUN   TestContracts/type
+=== RUN   TestContracts/unknown
+=== RUN   TestContracts/dynamic
+=== RUN   TestContracts/absent
+=== RUN   TestContracts/ambiguous
+--- PASS: TestContracts (0.00s)
+    --- PASS: TestContracts/ok (0.00s)
+    --- PASS: TestContracts/method (0.00s)
+    --- PASS: TestContracts/missing (0.00s)
+    --- PASS: TestContracts/prefix (0.00s)
+    --- PASS: TestContracts/type (0.00s)
+    --- PASS: TestContracts/unknown (0.00s)
+    --- PASS: TestContracts/dynamic (0.00s)
+    --- PASS: TestContracts/absent (0.00s)
+    --- PASS: TestContracts/ambiguous (0.00s)
+=== RUN   TestBadContracts
+--- PASS: TestBadContracts (0.00s)
+=== RUN   TestRealParsers
+=== RUN   TestRealParsers/FastAPI
+=== RUN   TestRealParsers/Express
+=== RUN   TestRealParsers/Fastify
+--- PASS: TestRealParsers (1.38s)
+    --- PASS: TestRealParsers/FastAPI (0.63s)
+    --- PASS: TestRealParsers/Express (0.33s)
+    --- PASS: TestRealParsers/Fastify (0.43s)
+=== RUN   TestInputRules
+=== RUN   TestInputRules/global
+=== RUN   TestInputRules/disabled
+=== RUN   TestInputRules/optional
+=== RUN   TestInputRules/unsupported
+=== RUN   TestInputRules/dynamic
+=== RUN   TestInputRules/basicNotBearer
+=== RUN   TestInputRules/and
+=== RUN   TestInputRules/or
+=== RUN   TestInputRules/queryCase
+=== RUN   TestInputRules/queryKey
+--- PASS: TestInputRules (0.00s)
+    --- PASS: TestInputRules/global (0.00s)
+    --- PASS: TestInputRules/disabled (0.00s)
+    --- PASS: TestInputRules/optional (0.00s)
+    --- PASS: TestInputRules/unsupported (0.00s)
+    --- PASS: TestInputRules/dynamic (0.00s)
+    --- PASS: TestInputRules/basicNotBearer (0.00s)
+    --- PASS: TestInputRules/and (0.00s)
+    --- PASS: TestInputRules/or (0.00s)
+    --- PASS: TestInputRules/queryCase (0.00s)
+    --- PASS: TestInputRules/queryKey (0.00s)
+=== RUN   TestHTTPMetadata
+--- PASS: TestHTTPMetadata (0.66s)
+=== RUN   TestResponseSelection
+=== RUN   TestResponseSelection/status200
+=== RUN   TestResponseSelection/status202
+=== RUN   TestResponseSelection/status404
+=== RUN   TestResponseSelection/status
+--- PASS: TestResponseSelection (0.00s)
+    --- PASS: TestResponseSelection/status200 (0.00s)
+    --- PASS: TestResponseSelection/status202 (0.00s)
+    --- PASS: TestResponseSelection/status404 (0.00s)
+    --- PASS: TestResponseSelection/status (0.00s)
+=== RUN   TestSpecBoundaries
+=== RUN   TestSpecBoundaries/absent
+=== RUN   TestSpecBoundaries/broken
+=== RUN   TestSpecBoundaries/duplicate
+=== RUN   TestSpecBoundaries/unsupported
+=== RUN   TestSpecBoundaries/invalidRef
+=== RUN   TestSpecBoundaries/cycle
+=== RUN   TestSpecBoundaries/mixed
+=== RUN   TestSpecBoundaries/prefix
+--- PASS: TestSpecBoundaries (0.01s)
+    --- PASS: TestSpecBoundaries/absent (0.00s)
+    --- PASS: TestSpecBoundaries/broken (0.00s)
+    --- PASS: TestSpecBoundaries/duplicate (0.00s)
+    --- PASS: TestSpecBoundaries/unsupported (0.00s)
+    --- PASS: TestSpecBoundaries/invalidRef (0.00s)
+    --- PASS: TestSpecBoundaries/cycle (0.00s)
+    --- PASS: TestSpecBoundaries/mixed (0.00s)
+    --- PASS: TestSpecBoundaries/prefix (0.01s)
+=== RUN   TestSpecStatic
+=== RUN   TestSpecStatic/valid
+=== RUN   TestSpecStatic/wrong
+=== RUN   TestSpecStatic/missing
+=== RUN   TestSpecStatic/unknown
+--- PASS: TestSpecStatic (2.03s)
+    --- PASS: TestSpecStatic/valid (0.65s)
+    --- PASS: TestSpecStatic/wrong (0.40s)
+    --- PASS: TestSpecStatic/missing (0.50s)
+    --- PASS: TestSpecStatic/unknown (0.47s)
+=== RUN   TestNestedSchemas
+=== RUN   TestNestedSchemas/optionalAbsent
+=== RUN   TestNestedSchemas/optionalType
+=== RUN   TestNestedSchemas/secondItem
+=== RUN   TestNestedSchemas/wrongArray
+=== RUN   TestNestedSchemas/emptyArray
+=== RUN   TestNestedSchemas/nullable
+=== RUN   TestNestedSchemas/dynamic
+--- PASS: TestNestedSchemas (0.00s)
+    --- PASS: TestNestedSchemas/optionalAbsent (0.00s)
+    --- PASS: TestNestedSchemas/optionalType (0.00s)
+    --- PASS: TestNestedSchemas/secondItem (0.00s)
+    --- PASS: TestNestedSchemas/wrongArray (0.00s)
+    --- PASS: TestNestedSchemas/emptyArray (0.00s)
+    --- PASS: TestNestedSchemas/nullable (0.00s)
+    --- PASS: TestNestedSchemas/dynamic (0.00s)
+=== RUN   TestYamlRejected
+=== RUN   TestYamlRejected/duplicate
+=== RUN   TestYamlRejected/alias
+=== RUN   TestYamlRejected/multi
+=== RUN   TestYamlRejected/tag
+=== RUN   TestYamlRejected/broken
+--- PASS: TestYamlRejected (0.00s)
+    --- PASS: TestYamlRejected/duplicate (0.00s)
+    --- PASS: TestYamlRejected/alias (0.00s)
+    --- PASS: TestYamlRejected/multi (0.00s)
+    --- PASS: TestYamlRejected/tag (0.00s)
+    --- PASS: TestYamlRejected/broken (0.00s)
+PASS
+ok  	github.com/DANIELKIKUNDA/DevDoctor/internal/routeaudit	4.089s
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/runner	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/sandbox	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/scheduler	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/security	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/state	[no test files]
+=== RUN   TestDiscovery
+=== RUN   TestDiscovery/pnpm
+=== RUN   TestDiscovery/npm
+=== RUN   TestDiscovery/npmObject
+=== RUN   TestDiscovery/aliases
+=== RUN   TestDiscovery/bad
+=== RUN   TestDiscovery/exclude
+=== RUN   TestDiscovery/external
+--- PASS: TestDiscovery (0.01s)
+    --- PASS: TestDiscovery/pnpm (0.00s)
+    --- PASS: TestDiscovery/npm (0.00s)
+    --- PASS: TestDiscovery/npmObject (0.00s)
+    --- PASS: TestDiscovery/aliases (0.00s)
+    --- PASS: TestDiscovery/bad (0.00s)
+    --- PASS: TestDiscovery/exclude (0.00s)
+    --- PASS: TestDiscovery/external (0.00s)
+=== RUN   TestConfigInheritance
+=== RUN   TestConfigInheritance/jsonc
+=== RUN   TestConfigInheritance/override
+=== RUN   TestConfigInheritance/cycle
+=== RUN   TestConfigInheritance/outside
+=== RUN   TestConfigInheritance/bad-comment
+=== RUN   TestConfigInheritance/package
+--- PASS: TestConfigInheritance (0.00s)
+    --- PASS: TestConfigInheritance/jsonc (0.00s)
+    --- PASS: TestConfigInheritance/override (0.00s)
+    --- PASS: TestConfigInheritance/cycle (0.00s)
+    --- PASS: TestConfigInheritance/outside (0.00s)
+    --- PASS: TestConfigInheritance/bad-comment (0.00s)
+    --- PASS: TestConfigInheritance/package (0.00s)
+=== RUN   TestStudioJavaTrial
+    java21_test.go:65: trial 1: 1 violations, 4 Java sources
+    java21_test.go:65: trial 2: 0 violations, 4 Java sources
+    java21_test.go:65: trial 3: 1 violations, 4 Java sources
+--- PASS: TestStudioJavaTrial (4.71s)
+=== RUN   TestStrictPathProposal
+--- PASS: TestStrictPathProposal (0.00s)
+=== RUN   TestModuleDeclarations
+=== RUN   TestModuleDeclarations/allowed
+=== RUN   TestModuleDeclarations/isolated
+=== RUN   TestModuleDeclarations/reverse-private
+=== RUN   TestModuleDeclarations/unknown
+=== RUN   TestModuleDeclarations/duplicate
+=== RUN   TestModuleDeclarations/nested
+=== RUN   TestModuleDeclarations/traversal
+=== RUN   TestModuleDeclarations/missing
+=== RUN   TestModuleDeclarations/duplicate-alias
+--- PASS: TestModuleDeclarations (0.00s)
+    --- PASS: TestModuleDeclarations/allowed (0.00s)
+    --- PASS: TestModuleDeclarations/isolated (0.00s)
+    --- PASS: TestModuleDeclarations/reverse-private (0.00s)
+    --- PASS: TestModuleDeclarations/unknown (0.00s)
+    --- PASS: TestModuleDeclarations/duplicate (0.00s)
+    --- PASS: TestModuleDeclarations/nested (0.00s)
+    --- PASS: TestModuleDeclarations/traversal (0.00s)
+    --- PASS: TestModuleDeclarations/missing (0.00s)
+    --- PASS: TestModuleDeclarations/duplicate-alias (0.00s)
+PASS
+ok  	github.com/DANIELKIKUNDA/DevDoctor/internal/studio	4.742s
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/supplychain	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/tenantaudit	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/updateverify	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/version	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/watch	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/workflow	[no test files]
+?   	github.com/DANIELKIKUNDA/DevDoctor/internal/workflowquick	[no test files]

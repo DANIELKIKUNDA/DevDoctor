@@ -1,0 +1,64 @@
+Volcano Tech | DevDoctor RC15 · Phase 07.2 | 30 décembre 2026
+
+Préversion privée Windows x64 non signée, compilée sous Linux.
+Extraire dans un dossier distinct. Garder la version précédente et les
+approbations. Utiliser Node.js de confiance dans le PATH. Conserver les
+protections Windows. Python 3 est requis pour analyser FastAPI.
+
+ESSAI SANS SAISIE MANUELLE
+1. Lancer 12-API-STUDIO.cmd et choisir le dossier OpenAPI-Erreur.
+2. Dans Audits complémentaires, choisir Routes du serveur et appels de
+   l’interface. Cocher Lire le contrat OpenAPI 3 ou Swagger 2 du projet.
+3. Laisser le champ des contrats manuels vide. Cliquer sur Lancer l’audit.
+4. Quatre points sont à examiner. Dans le client, amount est une chaîne
+   au lieu d’un nombre et currency manque. Dans le serveur, receiptId est
+   une chaîne au lieu d’un entier et accepted manque.
+5. Répéter avec OpenAPI-Correction. Les quatre alertes doivent disparaître.
+6. OpenAPI-Dynamique demande deux vérifications manuelles. Le corps envoyé
+   et le résultat renvoyé sont calculés. Refaire ces essais avec les trois
+   dossiers Swagger pour voir le même contrôle avec Express.
+
+VOTRE PROJET
+Placer un seul contrat openapi.json ou swagger.json à la racine choisie.
+Les exemples utilisent frontend et backend. Si les noms diffèrent, préciser
+les dossiers dans les options de l’audit. Le contrat est lu uniquement quand
+la case est cochée. Les règles manuelles de la version 07.1 restent actives
+si elles sont renseignées. Une règle manuelle peut donc doubler une alerte.
+L’agent peut activer la lecture dans sa politique routes avec "use_spec": true.
+
+PÉRIMÈTRE
+OpenAPI 3.0 et 3.1 ou Swagger 2.0 en JSON. Jusqu’à 4 Mio et 512 opérations.
+Références internes au même fichier. Préfixe unique sous forme de chemin
+local. Les paramètres /fees/{id} et /fees/:id sont rapprochés par position.
+Contrôle des champs JSON obligatoires au premier niveau, jusqu’à 32 champs
+par schéma objet. Types simples, listes et objets sans descente récursive.
+Une seule réponse de succès documentée par opération. Les réponses 204 ne
+font pas l’objet d’une comparaison de corps. Les codes HTTP effectifs,
+les en-têtes, les paramètres de requête et les règles d’authentification
+ne sont pas vérifiés. Pas de YAML, de téléchargement de références externes,
+de validation complète des schémas composés ou de test réseau.
+
+Le client doit utiliser une forme reconnue de fetch ou Axios. Côté serveur,
+les objets simples retournés directement par Fastify, les appels directs à
+res.json ou send et les dictionnaires retournés directement par FastAPI
+sont pris en charge. Les transformations par les frameworks et les données
+réelles ne sont pas observées. Un résultat sans alerte ne certifie pas l’API.
+Lire aussi les avis du rapport. Les exemples sont statiques et ne nécessitent
+pas de lancer les applications, de créer une base ou d’installer leurs paquets.
+
+Les journaux Linux sont dans Tests-Phase07-2. Les captures PNG proviennent
+de Chromium. Le correctif cumulatif RC15-Phase07-2.patch part de 785d022.
+Ne pas cumuler les correctifs des éditions précédentes. Le dossier providers
+est fourni avec l’archive. Validation Windows 11 sur 8 Go encore à réaliser.
+
+ENGLISH
+Unsigned private Windows x64 preview, cross-built on Linux. Extract separately.
+Use trusted Node.js on PATH. Python 3 is required for FastAPI analysis.
+Run 12-API-STUDIO.cmd, select OpenAPI-Erreur and open the additional audits
+tab. Select the server routes audit and check Read the project OpenAPI 3
+or Swagger 2 contract. Leave manual contracts empty and run the audit.
+Expect two request issues and two response issues. Repeat with
+OpenAPI-Correction for zero issues and OpenAPI-Dynamique for two manual
+checks. Swagger examples use Express. Only one root JSON file is supported.
+Required top-level fields and simple literal responses only. No live HTTP
+requests, remote references, YAML, nested validation or status code testing.

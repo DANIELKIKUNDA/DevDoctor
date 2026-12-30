@@ -1,0 +1,35 @@
+Volcano Tech · DevDoctor RC15 · Qualification 08 · 30 décembre 2026
+Préversion privée Windows x64 non signée. Moteur inchangé depuis 07.4.
+La validation sur Windows 11 avec 8 Go reste ouverte. Conserver l'ancien kit.
+Extraire le ZIP entier dans un chemin court. Garder les protections actives.
+Utiliser Python 3.10 ou supérieur et Node.js de confiance déjà installés.
+
+1. Déconnecter le réseau et lancer 13-VERIFIER.cmd dans le dossier extrait.
+   Attendre SHA-256 OK, Architecture 19/19, HTTP-Erreur 4, HTTP-Correction 0.
+   Si un contrôle échoue, arrêter et conserver une capture. Le manifeste
+   détecte les changements de fichiers. Il ne signe pas la distribution.
+2. Fermer Studio. Installation facultative, réservée à cet utilisateur.
+   Pour inclure 07.4 dans le retour arrière, avant la première installation,
+   ouvrir une invite de commandes dans le dossier 08 et exécuter cette ligne
+   en adaptant le chemin au dossier extrait de 07.4 intact.
+   py -3 -I -B qualifier.py install "C:\DD\DevDoctor-Phase07-4"
+   Le manifeste exact de 07.4 est exigé. Aucun projet ne doit être déplacé.
+3. Lancer 14-INSTALLER.cmd. Chaque version a son propre dossier dans
+   %LOCALAPPDATA%\VolcanoTech\DevDoctor-Qualif. L'ancien install-windows.ps1
+   ne copie que le moteur et reste réservé à la ligne de commande.
+4. Depuis le kit extrait, lancer 16-OUVRIR.cmd, puis dans le dossier actif
+   12-API-STUDIO.cmd. Suivre Guide-Phase07-4.txt pour les cas HTTP.
+   Essayer aussi 02-STUDIO.cmd et 05-ECOLE.cmd. Tester en français et anglais.
+5. Fermer Studio. 15-RETOUR.cmd échange les deux dernières versions gérées.
+   Sans version précédente, le retour est refusé. Relancer 16 pour contrôler
+   le dossier. Aucun retour de données, de configuration ou de projet.
+   Garder le kit extrait pour disposer des commandes 13 à 16.
+6. Avant validation, relever temps et mémoire sur le PC 8 Go, tester
+   l'annulation pendant une analyse sur une copie, rouvrir et vérifier
+   les fichiers, puis refaire les contrôles après le retour arrière.
+
+English · Unsigned private preview. Extract separately. Keep 07.4.
+Use trusted Python 3.10+ and Node.js. Run 13 offline before installing.
+Optionally register the intact prior kit using the command above first.
+14 installs side by side, 16 opens the active folder, 15 swaps versions.
+No data migration. Windows 11 and cancellation checks remain pending.

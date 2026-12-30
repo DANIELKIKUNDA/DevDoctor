@@ -1,0 +1,42 @@
+openapi: 3.0.3
+info:
+  title: Paiements scolaires
+  version: '1.0'
+paths:
+  /payments:
+    post:
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [student, items]
+              properties:
+                student:
+                  type: object
+                  required: [id]
+                  properties:
+                    id: {type: integer}
+                    name: {type: string}
+                items:
+                  type: array
+                  items:
+                    type: object
+                    required: [amount]
+                    properties:
+                      amount: {type: number}
+      responses:
+        '201':
+          description: Paiement enregistré
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [receipt]
+                properties:
+                  receipt:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: {type: integer}

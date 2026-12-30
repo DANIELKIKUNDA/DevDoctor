@@ -1,0 +1,63 @@
+Volcano Tech | DevDoctor RC15 · Phase 07.4 | 30 décembre 2026
+Préversion privée Windows x64 non signée, compilée sous Linux.
+Extraire dans un nouveau dossier. Garder l’ancienne version et ses approbations.
+Utiliser Node.js de confiance dans le PATH. Python 3 pour les routes FastAPI.
+Garder les protections Windows actives.
+
+DÉMONSTRATION
+1. Lancer 12-API-STUDIO.cmd et choisir le dossier HTTP-Erreur.
+2. Ouvrir Audits complémentaires et sélectionner l’audit des routes du serveur.
+3. Cocher Lire le contrat OpenAPI 3 ou Swagger 2 du projet. Laisser les règles
+   manuelles vides, puis cliquer sur Lancer l’audit.
+4. Le rapport doit signaler quatre points.
+   Le paramètre year est absent de la requête.
+   L’en-tête X-School est absent.
+   Le mécanisme Bearer déclaré n’est pas visible dans le client.
+   Le code 202 impose pending, mais le serveur fournit amount, prévu pour 200.
+5. Refaire les mêmes étapes avec HTTP-Correction. Aucun des quatre constats
+   ne doit subsister. Le texte Bearer est fictif. Aucun vrai jeton requis.
+6. Essayer HTTP-Dynamique. Les en-têtes sont fournis par une variable.
+   Deux avis invitent à vérifier l’en-tête et l’authentification manuellement.
+
+Trois captures HTTP-*.png illustrent les résultats dans Chromium.
+Aucun de ces projets de démonstration ne nécessite de démarrer un serveur.
+
+INTERPRÉTATION
+L’outil compare les appels fetch et Axios reconnus aux déclarations d’un
+fichier OpenAPI ou Swagger local. Les paramètres obligatoires de requête
+et les en-têtes sont vérifiés par leur nom. Les noms d’en-têtes sont comparés
+sans distinction de casse. La valeur, les formats et l’encodage des paramètres
+ne sont pas validés. Une déclaration locale peut remplacer celle du chemin.
+Les règles de sécurité peuvent être globales, propres à l’opération, cumulées
+ou alternatives. Le contrôle reconnaît Basic, Bearer et les clés API en
+en-tête ou dans la requête. Il ne valide ni les identifiants ni les droits
+réels. Les mécanismes non pris en charge restent à examiner. Un intercepteur
+ou une passerelle peut fournir des en-têtes invisibles dans le code étudié.
+Ne jamais insérer de secret réel pour tester le produit.
+
+Réponses multiples. Pour une route dont le code est statiquement visible,
+DevDoctor cherche d’abord le code exact, puis la famille comme 2XX, puis
+default. Si le statut manque, un unique schéma de succès peut servir de
+référence. Avec plusieurs succès possibles, une revue manuelle est signalée.
+La couverture des différentes branches d’un gestionnaire à l’exécution reste
+à vérifier. Consulter les limites des formats dans Guide-Phase07-3.txt.
+
+QUALIFICATION
+Les journaux sont dans Tests-Phase07-4. Le cas EduSync est le même extrait
+de trois fichiers et le même contrat de test dérivé du code que dans 07.3.
+Il ne valide pas le système complet. Les exemples HTTP sont synthétiques.
+Aucun appel aux services métier. L’exécutable Windows a été reconstruit à
+l’identique à partir du correctif cumulatif RC15-Phase07-4.patch sur 785d022.
+Ne pas cumuler les correctifs. Les essais sous Windows 11 restent à faire.
+
+ENGLISH
+Private unsigned Windows x64 preview, cross-built on Linux. Extract separately.
+Use trusted Node.js on PATH. Start 12-API-STUDIO.cmd and select HTTP-Erreur.
+In additional audits select the routes audit and enable OpenAPI or Swagger.
+Leave manual rules empty. Run the audit. Expect four issues covering year,
+X-School, the declared Bearer mechanism and the missing pending response
+field for HTTP 202. Repeat with HTTP-Correction for zero and HTTP-Dynamique
+for two manual checks. All examples use fictional data. No real tokens needed.
+Checks visible names, not values or access rights. Responses are selected
+by explicit code, range or default when available. Static analysis only.
+Windows testing remains pending.

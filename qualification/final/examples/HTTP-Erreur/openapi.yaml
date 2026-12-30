@@ -1,0 +1,32 @@
+openapi: 3.0.3
+info: {title: Suivi des paiements, version: '1'}
+components:
+  securitySchemes:
+    session:
+      type: http
+      scheme: bearer
+security:
+  - session: []
+paths:
+  /payments:
+    parameters:
+      - {in: query, name: year, required: true, schema: {type: integer}}
+    get:
+      parameters:
+        - {in: header, name: X-School, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Résultat disponible
+          content:
+            application/json:
+              schema: {type: object, required: [amount], properties: {amount: {type: number}}}
+        '202':
+          description: Traitement en attente
+          content:
+            application/json:
+              schema: {type: object, required: [pending], properties: {pending: {type: boolean}}}
+        '404':
+          description: Introuvable
+          content:
+            application/json:
+              schema: {type: object, required: [message], properties: {message: {type: string}}}

@@ -1,0 +1,60 @@
+Volcano Tech | DevDoctor RC15 · Phase 06.3 | 30 décembre 2026
+
+Préversion privée Windows x64 non signée. Extraire dans un dossier distinct.
+Conserver les versions et approbations précédentes. Laisser les protections
+Windows actives. Utiliser une installation de confiance de Node.js dans le PATH.
+
+ESSAI GUIDÉ
+1. Ouvrir 11-MODULES-STUDIO.cmd et sélectionner Detection-Prive.
+2. Dans Modules et alias JS/TS, cliquer sur Reprendre les modules détectés.
+   Vérifier les deux lignes proposées. La Scolarité expose models/public.ts.
+3. Dans Autorisations, saisir uniquement la ligne suivante
+caisse > scolarite
+4. Cocher le contrôle des chemins interdits et des cycles. Conserver le mode
+   JS/TS approfondi. Cliquer sur Essayer sans approuver.
+5. La ligne 2 de caisse/viewmodels/Fee.ts vise le fichier interne Amount.
+   ARCH_CONTEXT_PRIVATE_IMPORT signale cet accès.
+6. Refaire les étapes avec Detection-Public. L’accès au fichier public est
+   autorisé et l’essai doit afficher zéro violation.
+
+DÉTECTION
+Les suggestions restent modifiables. Elles ne changent ni les permissions
+ni les politiques déjà approuvées. Un fichier index.ts ou public.ts proposé
+doit être vérifié par le responsable du module. La présence du fichier ne
+prouve pas qu’il constitue l’interface publique. Vérifier aussi les dossiers
+hors src. Pour @scope/nom, écrire scope.nom dans les deux champs.
+Les limites du guide 06.2 restent pertinentes pour les règles manuelles.
+
+Périmètre pris en charge
+- tsconfig.json racine en JSON strict, baseUrl relatif et chemins de type
+  @nom/* vers un seul répertoire suivi de /*.
+- workspaces npm en liste ou objet packages, et liste simple packages de
+  pnpm-workspace.yaml avec motifs comme packages/*.
+- Noms de paquets de type @scope/nom. Le détecteur privilégie le dossier
+  src s’il contient des sources. L’import direct du paquet suit la convention
+  index, sans interpréter les exports, main ou conditions de compilation.
+- Au moins 2 modules disjoints et au plus 64. Lecture limitée à 128 Kio par
+  manifeste. Vérifier manuellement les configurations complexes, les alias
+  non reconnus, les exclusions, JSONC, extends et références de projets.
+  Une absence de suggestion ne démontre pas une absence de modules.
+
+VÉRIFICATION
+Essai sur un extrait privé de ContextForge, limité aux configurations,
+manifestes et fichiers d’entrée. Les 12 noms et dossiers correspondent aux
+deux applications et dix paquets attendus. Aucun code de ce projet n’est
+distribué ici. L’analyse complète des dépendances réelles reste à faire.
+Les parcours Chromium utilisent des exemples locaux sous Linux.
+Exécutable Windows compilé sous Linux, à valider sur Windows 11 avec 8 Go.
+Le correctif RC15-Phase06-3.patch est cumulatif depuis 785d022. Ne pas
+empiler les correctifs. Conserver le dossier providers fourni.
+
+ENGLISH
+Unsigned Windows x64 preview, cross-built on Linux. Extract separately.
+Using trusted Node.js on PATH, launch 11-MODULES-STUDIO.cmd and select
+Detection-Prive. Choose Use detected modules. Review both proposals and enter
+caisse > scolarite
+in Permissions. Enable forbidden paths and cycles and deep JS/TS analysis.
+Run a trial without approval. Expect a private access on line 2. Repeat with
+Detection-Public for zero violations. Review every suggested public file.
+Only simple root TypeScript JSON paths and npm or pnpm workspace declarations
+are supported. No automatic permissions. Real Windows testing is pending.

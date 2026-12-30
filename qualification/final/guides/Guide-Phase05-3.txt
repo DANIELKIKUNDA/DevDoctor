@@ -1,0 +1,79 @@
+Volcano Tech | DevDoctor RC15 | Phase 05, édition 3 | 30 décembre 2026
+Windows 11 x64 • version d’essai privée non signée
+
+DÉMARRAGE
+Extraire tout le ZIP dans un nouveau dossier. Garder l’ancienne version et
+ses approbations. Conserver les protections Windows si un fichier est bloqué.
+
+Ouvrir 09-MULTI-STUDIO.cmd pour examiner un projet existant en PHP, C#,
+Dart ou une combinaison de ces langages. Ce lanceur nécessite Python 3.13
+x64 avec pip. Les quatre paquets nécessaires sont fournis pour une
+installation temporaire hors connexion. Aucune clé API.
+07-JAVA-STUDIO.cmd active Java avec un JDK 21 séparé et JAVA_HOME.
+08-DART-STUDIO.cmd active Dart seul. Le lanceur 02 conserve la couverture
+d'origine. Le pilote 06 reste un outil séparé. Les modèles de création 04
+ne couvrent pas les nouveaux langages.
+
+PREMIER ESSAI
+Sélectionner le dossier PHP-Erreur et lancer l’essai sans approuver. Le
+profil DDD + Clean repère domain, application, infrastructure et interfaces.
+Le fichier domain/Receipt.php importe une classe d’infrastructure à la
+ligne 2. Attendre une violation ARCH_DEPENDENCY_FORBIDDEN. Recommencer
+avec PHP-Correction. Le résultat attendu est zéro violation.
+Rejouer avec CSharp-Erreur et CSharp-Correction. Même principe pour
+Dart-Erreur et Dart-Correction. Le dossier Dart-Paquets montre une
+dépendance interdite entre deux paquets locaux, dont le second est déclaré
+avec path dans pubspec.yaml. Ces exemples sont conçus pour le contrôle
+statique et ne constituent pas des applications à compiler.
+
+FLUTTER
+Le lanceur lit la variable FLUTTER_ROOT si elle est définie. Elle doit
+désigner la racine d’un SDK Flutter local de confiance hors du projet.
+Dart-Externe importe package:flutter/widgets.dart. En l’absence de SDK ou
+de fichier correspondant, le résultat attendu est ARCH_DART_INCOMPLETE.
+La présence de la bibliothèque dans le SDK peut être vérifiée si le
+manifeste déclare sdk: flutter. Seule la présence du fichier est contrôlée,
+sans vérification des symboles exportés ni exécution de Flutter.
+Les chemins locaux de dépendances doivent rester dans le périmètre du
+projet et aboutir à un fichier classé. Seule la forme simple en bloc des
+rubriques dependencies et dev_dependencies est reconnue. Les configurations
+complexes et les extensions du registre pub.dev restent hors garantie.
+
+PORTÉE RÉELLE
+PHP examine les imports use explicites de types, groupes et alias. Les
+chargements require/include, imports de fonctions et constantes et classes
+externes peuvent rendre le contrôle incomplet. Pas de résolution Composer.
+C# examine using, global using, using static et alias. Une référence à un
+espace de noms peut produire plusieurs cibles. Il s’agit d’une analyse
+conservatrice. Les types partiels, alias complexes, références .NET et NuGet
+ne bénéficient pas d’une résolution complète. Pas de compilation MSBuild.
+Dart examine import, export et part. Les branches conditionnelles sont
+analysées ensemble. Java examine les imports explicites locaux et certaines
+classes du JDK. Pas de résolution générale des dépendances Maven ou Gradle.
+Ces contrôles ne vérifient pas les références implicites, la réflexion ou
+l’ensemble des appels. Un contrôle sans violation n’est pas une certification.
+Chaque nouvel analyseur traite au maximum 2 000 fichiers et 16 Mio par passe.
+Le délai maximum est de 40 secondes par analyseur externe. Limite de 2 Mio
+par fichier pour PHP, C# et Dart. L’essai Studio a aussi son propre délai.
+
+RÉSULTATS ET REPRISE
+Consulter Tests-Phase05-3 pour les rapports de cette édition. Les dossiers
+Historique décrivent des versions antérieures. Les essais se sont déroulés
+sous Linux. Les tests SDK Flutter utilisent une arborescence simulée.
+L'exécutable Windows a été compilé sous Linux. Il reste à vérifier les
+lanceurs et la consommation sur Windows 11 avec 8 Go de RAM.
+RC15-Phase05-3.patch contient le correctif cumulatif pour la révision
+785d022 de qualification/rc15-phase05. Ne pas cumuler avec les anciens
+correctifs. Le dépôt GitHub n’a pas été modifié.
+Prochaine priorité proposée dans la phase 05, validation sur un vrai projet
+Flutter avec SDK et dépendances locales, puis analyse de Vue et Svelte.
+
+ENGLISH
+Extract the unsigned preview into a separate folder. Use 09-MULTI-STUDIO.cmd
+with standard x64 Python 3.13 and pip. Dependencies are bundled for offline
+use. Run a trial on PHP-Erreur and PHP-Correction. Expect one forbidden
+dependency at line 2, then zero. Repeat with CSharp-Erreur and
+CSharp-Correction. Set FLUTTER_ROOT to a trusted SDK outside the project
+for Flutter library presence checks. SDK tests used fixtures. Explicit
+imports only. No full package manager or compiler resolution. The Windows
+build was cross-compiled and has not been run on a Windows PC.

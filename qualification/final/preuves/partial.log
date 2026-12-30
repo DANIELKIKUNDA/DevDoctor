@@ -1,0 +1,19 @@
+test_php_group (test_imports.Pilot.test_php_group) ... ok
+test_php_multi (test_imports.Pilot.test_php_multi) ... ok
+test_php_include (test_imports.Pilot.test_php_include) ... ok
+test_php_text (test_imports.Pilot.test_php_text) ... ok
+test_php_alias (test_imports.Pilot.test_php_alias) ... ok
+test_cs_global (test_imports.Pilot.test_cs_global) ... ok
+test_cs_static (test_imports.Pilot.test_cs_static) ... ok
+test_cs_comment (test_imports.Pilot.test_cs_comment) ... ok
+test_dart_conditional (test_imports.Pilot.test_dart_conditional) ... ok
+test_dart_parts (test_imports.Pilot.test_dart_parts) ... ok
+test_dart_comment (test_imports.Pilot.test_dart_comment) ... ok
+test_empty (test_imports.Pilot.test_empty) ... ok
+test_oversize (test_imports.Pilot.test_oversize) ... ok
+test_link (test_imports.Pilot.test_link) ... ok
+
+----------------------------------------------------------------------
+Ran 14 tests in 0.012s
+
+OK

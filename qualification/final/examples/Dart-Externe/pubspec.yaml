@@ -1,0 +1,4 @@
+name: school
+dependencies:
+  flutter:
+    sdk: flutter

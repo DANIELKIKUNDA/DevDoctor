@@ -1,0 +1,7 @@
+connect blocked
+Architecture 19/19 OK
+HTTP-Erreur 4 OK
+HTTP-Correction 0 OK
+2.961 s 381.4 MiB 1000 calls 1 matched
+2.076 s 397.3 MiB 1000 calls 1 matched
+2.194 s 380.6 MiB 1000 calls 1 matched

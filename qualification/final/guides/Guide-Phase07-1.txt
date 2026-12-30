@@ -1,0 +1,58 @@
+Volcano Tech | DevDoctor RC15 · Phase 07.1 | 30 décembre 2026
+
+Préversion privée Windows x64 non signée, compilée sous Linux. Décompresser
+dans un nouveau dossier, conserver la version précédente et les approbations.
+Utiliser Node.js de confiance dans le PATH. Laisser les protections actives.
+
+PREMIER ESSAI
+1. Ouvrir 12-API-STUDIO.cmd et choisir le dossier API-Erreur.
+2. Ouvrir Audits complémentaires, puis Routes du serveur et appels de l’interface.
+3. Cliquer sur Insérer la règle de démonstration puis Lancer l’audit.
+4. Examiner les cinq points API. Dans frontend/cash/pay.ts, la ligne 1
+   appelle DELETE à la place de GET et la ligne 2 vise une route inconnue.
+   Ligne 3, amount est du texte et currency manque. Dans frontend/guest,
+   le client est hors du dossier autorisé.
+5. Refaire ces étapes sur API-Correction. Les deux routes correspondent,
+   un appel est soumis au contrat et aucun point API n’est signalé.
+6. Refaire sur API-Dynamique. Le corps calculé doit être revu manuellement.
+
+RÈGLES
+Sans contrat, l’outil compare les chemins et méthodes des appels reconnus.
+Pour approfondir, saisir une règle par ligne. Exemple
+POST /fees frontend/cash amount:number currency:string
+La règle s’applique aux appels POST associés à la route /fees. Seuls les
+fichiers de frontend/cash et de ses sous-dossiers sont autorisés par cette
+règle. Remplacer ce dossier par * pour accepter tous les dossiers clients.
+Les champs indiqués sont obligatoires au premier niveau. Types pris en charge
+number, string, boolean, array, object. Les champs supplémentaires sont admis.
+Utiliser le chemin déclaré exact, y compris :id ou {id} pour les paramètres.
+Une seule règle par méthode et chemin. Les dossiers sont relatifs au projet.
+Pour un client situé dans un autre service, préciser ses dossiers dans les
+options de l’audit. Les règles saisies sont temporaires et consultatives.
+
+PÉRIMÈTRE
+Analyse statique locale. Aucun serveur lancé et aucune requête métier envoyée.
+Les exemples utilisent Fastify et fetch. Les tests analysent aussi des sources
+Express, FastAPI et Axios. La lecture des corps JSON couvre les objets simples
+passés directement à JSON.stringify dans fetch et les objets littéraux fournis
+à axios.post, put ou patch. Une expression calculée peut exiger une revue.
+Les contrats sont fournis par le responsable du projet. Les schémas OpenAPI,
+les réponses du serveur, les droits réels et les échanges réseau ne sont pas
+vérifiés. Une route non rapprochée peut être hors périmètre. Un dossier client
+ne constitue pas une preuve de l’identité d’un service.
+Les tests Chromium ont été exécutés sous Linux. Windows 11 reste à qualifier.
+Le dossier Tests-Phase07-1 contient les résultats. Correctif cumulatif depuis
+785d022, à appliquer seul. Le dossier providers est nécessaire à la distribution.
+
+ENGLISH
+Unsigned Windows x64 preview cross-built on Linux. Extract separately.
+Use trusted Node.js on PATH. Start 12-API-STUDIO.cmd, select API-Erreur,
+open the additional audits tab, choose the server routes audit and select
+Insert demo rule. Run the audit. Expect five API items covering wrong method,
+unmatched route, wrong type, missing field and disallowed caller folder.
+Repeat with API-Correction (zero API items) and API-Dynamique (manual review).
+Format per line
+POST /fees frontend/cash amount:number currency:string
+Use * for all caller folders. Only simple literal top-level request fields
+are checked against manually supplied rules. Static advisory results only.
+No runtime authentication, response validation or OpenAPI import.

@@ -1,0 +1,781 @@
+[
+  {
+    "case": "preview",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0
+  },
+  {
+    "case": "wrong digest",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "create",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0
+  },
+  {
+    "case": "no overwrite",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "no sources",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_COVERAGE_SCOPE_EMPTY",
+        "**/*",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "first file",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "all roles",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "violation",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 10,
+    "status": "blocked",
+    "findings": [
+      [
+        "ARCH_DEPENDENCY_FORBIDDEN",
+        "src/application/part1.py",
+        1
+      ]
+    ]
+  },
+  {
+    "case": "repair",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "return",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 10,
+    "status": "blocked",
+    "findings": [
+      [
+        "ARCH_DEPENDENCY_FORBIDDEN",
+        "src/application/part1.py",
+        1
+      ]
+    ]
+  },
+  {
+    "case": "repaired again",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "SQL",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 10,
+    "status": "blocked",
+    "findings": [
+      [
+        "ARCH_SQL_FORBIDDEN",
+        "src/application/part1.py",
+        1
+      ]
+    ]
+  },
+  {
+    "case": "tamper Control/plan.json",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "tamper Control/architecture.yaml",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "tamper Project/AGENTS.md",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "tamper Project/CLAUDE.md",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "tamper Project/.github/copilot-instructions.md",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "restored after tampering",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "source outside roles",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 10,
+    "status": "blocked",
+    "findings": [
+      [
+        "ARCH_COVERAGE_UNCLASSIFIED",
+        "extra.py",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "unlinked",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 14,
+    "status": "partial",
+    "findings": []
+  },
+  {
+    "case": "linked source",
+    "profile": "clean-python",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "preview",
+    "profile": "mvc-python",
+    "mode": "direct",
+    "language": "en",
+    "code": 0
+  },
+  {
+    "case": "wrong digest",
+    "profile": "mvc-python",
+    "mode": "direct",
+    "language": "en",
+    "code": 2
+  },
+  {
+    "case": "create",
+    "profile": "mvc-python",
+    "mode": "direct",
+    "language": "en",
+    "code": 0
+  },
+  {
+    "case": "no overwrite",
+    "profile": "mvc-python",
+    "mode": "direct",
+    "language": "en",
+    "code": 2
+  },
+  {
+    "case": "no sources",
+    "profile": "mvc-python",
+    "mode": "direct",
+    "language": "en",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_COVERAGE_SCOPE_EMPTY",
+        "**/*",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "first file",
+    "profile": "mvc-python",
+    "mode": "direct",
+    "language": "en",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "all roles",
+    "profile": "mvc-python",
+    "mode": "direct",
+    "language": "en",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "preview",
+    "profile": "clean-web",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0
+  },
+  {
+    "case": "wrong digest",
+    "profile": "clean-web",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "create",
+    "profile": "clean-web",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0
+  },
+  {
+    "case": "no overwrite",
+    "profile": "clean-web",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "no sources",
+    "profile": "clean-web",
+    "mode": "direct",
+    "language": "fr",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_COVERAGE_SCOPE_EMPTY",
+        "**/*",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "first file",
+    "profile": "clean-web",
+    "mode": "direct",
+    "language": "fr",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "all roles",
+    "profile": "clean-web",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "preview",
+    "profile": "components",
+    "mode": "direct",
+    "language": "en",
+    "code": 0
+  },
+  {
+    "case": "wrong digest",
+    "profile": "components",
+    "mode": "direct",
+    "language": "en",
+    "code": 2
+  },
+  {
+    "case": "create",
+    "profile": "components",
+    "mode": "direct",
+    "language": "en",
+    "code": 0
+  },
+  {
+    "case": "no overwrite",
+    "profile": "components",
+    "mode": "direct",
+    "language": "en",
+    "code": 2
+  },
+  {
+    "case": "no sources",
+    "profile": "components",
+    "mode": "direct",
+    "language": "en",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_COVERAGE_SCOPE_EMPTY",
+        "**/*",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "first file",
+    "profile": "components",
+    "mode": "direct",
+    "language": "en",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "all roles",
+    "profile": "components",
+    "mode": "direct",
+    "language": "en",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "preview",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0
+  },
+  {
+    "case": "wrong digest",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "create",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0
+  },
+  {
+    "case": "no overwrite",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 2
+  },
+  {
+    "case": "no sources",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_COVERAGE_SCOPE_EMPTY",
+        "**/*",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "first file",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "all roles",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "T19 via viewmodel",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "direct",
+    "profile": "mvvm",
+    "mode": "direct",
+    "language": "fr",
+    "code": 10,
+    "status": "blocked",
+    "findings": [
+      [
+        "ARCH_DEPENDENCY_FORBIDDEN",
+        "src/views/part0.ts",
+        1
+      ]
+    ]
+  },
+  {
+    "case": "preview",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 0
+  },
+  {
+    "case": "wrong digest",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 2
+  },
+  {
+    "case": "create",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 0
+  },
+  {
+    "case": "no overwrite",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 2
+  },
+  {
+    "case": "no sources",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_COVERAGE_SCOPE_EMPTY",
+        "**/*",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "first file",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 14,
+    "status": "partial",
+    "findings": [
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ],
+      [
+        "ARCH_EMPTY_COVERAGE",
+        "",
+        null
+      ]
+    ]
+  },
+  {
+    "case": "all roles",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 0,
+    "status": "clear",
+    "findings": []
+  },
+  {
+    "case": "T19 via viewmodel",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 10,
+    "status": "blocked",
+    "findings": [
+      [
+        "ARCH_REACHABLE_FORBIDDEN",
+        "src/views/part0.ts",
+        1
+      ]
+    ]
+  },
+  {
+    "case": "direct",
+    "profile": "mvvm",
+    "mode": "paths",
+    "language": "en",
+    "code": 10,
+    "status": "blocked",
+    "findings": [
+      [
+        "ARCH_DEPENDENCY_FORBIDDEN",
+        "src/views/part0.ts",
+        1
+      ],
+      [
+        "ARCH_REACHABLE_FORBIDDEN",
+        "src/views/part0.ts",
+        1
+      ]
+    ]
+  }
+]

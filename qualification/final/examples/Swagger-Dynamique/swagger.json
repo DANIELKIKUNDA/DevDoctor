@@ -1,0 +1,77 @@
+{
+  "info": {
+    "title": "Cashier",
+    "version": "1.0"
+  },
+  "swagger": "2.0",
+  "definitions": {
+    "Payment": {
+      "type": "object",
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "properties": {
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string"
+        }
+      }
+    },
+    "Receipt": {
+      "type": "object",
+      "required": [
+        "receiptId",
+        "accepted"
+      ],
+      "properties": {
+        "receiptId": {
+          "type": "integer"
+        },
+        "accepted": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "paths": {
+    "/fees/{id}": {
+      "post": {
+        "parameters": [
+          {
+            "in": "body",
+            "name": "data",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/Payment"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "schema": {
+              "$ref": "#/definitions/Receipt"
+            }
+          }
+        }
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "type": "integer"
+        }
+      ]
+    }
+  },
+  "consumes": [
+    "application/json"
+  ],
+  "produces": [
+    "application/json"
+  ]
+}

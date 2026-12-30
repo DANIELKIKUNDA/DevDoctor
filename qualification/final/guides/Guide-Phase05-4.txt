@@ -1,0 +1,62 @@
+Volcano Tech | DevDoctor RC15 • Phase 05, édition 4 | 30 décembre 2026
+Version privée Windows x64 non signée. Décompresser dans un nouveau dossier.
+Conserver la version précédente et les approbations. Si Windows bloque
+l’application, garder les protections actives.
+
+ESSAI VUE ET SVELTE
+1. Utiliser une installation de confiance de Node.js accessible depuis le PATH.
+   Les essais ont utilisé Node.js 24. Les analyseurs sont dans providers.
+   Aucun npm install dans le projet examiné. Aucun accès Internet nécessaire
+   pour les exemples une fois Node installé.
+2. Ouvrir 10-VUE-SVELTE-STUDIO.cmd et choisir Vue-Erreur.
+   Cliquer sur Essayer sans approuver. Garder l’analyse JS/TS approfondie.
+3. Dans components/Receipt.vue, ligne 2, le composant importe directement
+   services/fees. Cette dépendance est interdite par le profil Composants.
+4. Relancer 10 et sélectionner Vue-Correction. La page charge le solde puis
+   le transmet au composant. Résultat attendu, zéro violation.
+5. Répéter avec Svelte-Erreur et Svelte-Correction. Le contrôle doit signaler
+   la ligne 2 de components/Receipt.svelte dans le premier cas.
+Ces quatre dossiers sont des exemples d’analyse statique, sans application
+à installer ou à déployer.
+
+AUTRES PARCOURS
+07 active Java avec JAVA_HOME et un JDK 21. 08 active Dart. 09 active PHP,
+C# et Dart. 02 conserve la couverture historique. Voir Guide-Phase05-3.txt.
+Les nouveaux analyseurs sont activés pour les projets existants. Les modèles
+du lanceur 04 n’ont pas été étendus.
+
+PÉRIMÈTRE
+Vue 3 et Svelte 5, blocs script JS, JSX, TS ou TSX selon la syntaxe acceptée
+par les parseurs. Le moteur réutilise ses règles de dépendances, cycles et
+appels HTTP selon la politique. Les imports non résolus, y compris les
+paquets externes, peuvent produire une couverture incomplète. Les chemins
+calculés, scripts externes, dialectes ou syntaxes non reconnus peuvent
+bloquer le verdict. Les blocs multiples sont analysés ensemble pour les
+imports, sans reconstituer les portées exactes de chaque framework.
+Les expressions du gabarit, le CSS, les macros et les dépendances injectées
+par les outils de compilation ne sont pas vérifiés. Un composant sans script
+peut apparaître dans le décompte sans fournir de dépendance. Aucune garantie
+de compilation ni de conformité complète de l’application.
+Le moteur lit les sources sans exécuter les scripts du projet.
+
+PREUVES ET REPRISE
+Tests-Phase05-4 contient les journaux de la version actuelle. Les dossiers
+Historique concernent des éditions antérieures. Les essais Linux couvrent
+28 cas d’imports, quatre cas de blocs multiples et HTTP, huit parcours
+Chromium sur les quatre exemples et huit comparaisons Git temporaires.
+Les rapports blueprint et contract15 correspondent aux références précédentes.
+L’exécutable Windows a été compilé sous Linux. Le lancement sur Windows 11,
+la consommation sur 8 Go et les essais sur projets réels restent ouverts.
+RC15-Phase05-4.patch est cumulatif depuis 785d022. Ne pas cumuler les anciens
+correctifs. Le module généré providers/components.cjs et sa notice se trouvent
+dans cette archive. Le correctif inclut sa recette de construction. Aucun
+changement distant ni publication.
+
+ENGLISH
+Extract into a separate folder and keep the previous version. Use trusted
+Node.js on PATH (tested with Node 24 on Linux). Start 10-VUE-SVELTE-STUDIO.cmd
+and run a trial without approval on Vue-Erreur, Vue-Correction, Svelte-Erreur
+and Svelte-Correction. Expect a forbidden dependency on line 2 of Receipt in
+each error project and zero violations in each corrected project. Keep deep
+analysis enabled. Script blocks only. Templates, CSS and full framework
+semantics are outside scope. Windows executable cross-compiled, not run here.

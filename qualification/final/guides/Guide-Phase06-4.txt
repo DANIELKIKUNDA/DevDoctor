@@ -1,0 +1,63 @@
+Volcano Tech | DevDoctor RC15 · Phase 06.4 | 30 décembre 2026
+
+Préversion Windows x64 privée, non signée, compilée sous Linux. Extraire dans
+un nouveau dossier et conserver les versions et approbations précédentes.
+Garder les protections Windows actives. Utiliser Node.js de confiance sur le PATH.
+
+ESSAI GUIDÉ
+1. Ouvrir 11-MODULES-STUDIO.cmd et sélectionner Detection-Prive.
+2. Dans Modules et alias JS/TS, vérifier que Studio indique une configuration
+   avec héritage local. Cliquer sur Reprendre les modules détectés.
+3. Vérifier les deux modules et le fichier public proposé. Dans Autorisations,
+   saisir uniquement la ligne suivante
+caisse > scolarite
+4. Cocher le contrôle des chemins interdits et cycles, garder l’analyse JS/TS
+   approfondie. Cliquer sur Essayer sans approuver.
+5. Vérifier l’alerte d’accès privé à la ligne 2 de caisse/viewmodels/Fee.ts.
+   Recommencer avec Detection-Public. Le résultat attendu est zéro violation.
+
+NOUVEAUTÉS
+Les deux exemples utilisent tsconfig.json avec commentaires et virgule finale.
+Le fichier hérite de config/tsconfig.base.json. Les alias sont résolus depuis
+la configuration qui les déclare, en tenant compte de baseUrl. Les chemins
+propres à un paquet ne sont pas appliqués à tous les autres modules.
+Les compteurs portent sur les tsconfig.json reconnus et leur héritage local.
+Les fichiers de base doivent commencer par tsconfig et finir par .json.
+Une seule base relative par fichier, chaîne de 12 fichiers au maximum.
+Les références locales sont vérifiées sans lancer le compilateur. Les bases
+npm, les héritages multiples et les résolutions complexes restent à examiner.
+Voir aussi Guide-Phase06-3.txt pour les limites des espaces de travail.
+
+CONTRÔLE LOCAL DE CONTEXTFORGE
+Révision cde6bd99111f4c710c22c08eb87ed64e3b51c5e0. Copie de 265 fichiers.
+Le contrôle statique a porté sur 200 sources reconnues. Parmi elles, 187
+appartiennent aux 12 dossiers de modules et 13 restent en dehors des frontières.
+Les 12 configurations des modules héritent de la base commune.
+Le script de contrôle utilise les dépendances internes déclarées dans
+dependencies comme autorisations de test et les index proposés comme points
+publics. Cette hypothèse ne vaut pas approbation de l’architecture.
+459 imports locaux résolus. Les 142 autres références concernent Node.js
+(49) ou des dépendances externes (93). Leur contenu n’a pas été analysé.
+Aucune violation avec cette politique. En supprimant les autorisations,
+130 imports entre modules sont signalés. Aucun script du projet exécuté.
+Ce test ne valide ni les échanges réseau ni l’exécution du produit.
+
+REPRODUCTION POUR DÉVELOPPEURS
+Tests-Phase06-4 contient les journaux et le programme de contrôle, sans les
+sources de ContextForge. Dans une copie des sources DevDoctor 785d022 avec
+le seul correctif cumulatif RC15-Phase06-4.patch appliqué, copier le fichier
+replay64.go.txt à la racine sous le nom replay64.go. Définir la variable
+DEVDOCTOR_TYPESCRIPT_MODULE avec le chemin absolu de providers/typescript.js.
+Utiliser Go 1.24 et Node 24. Exécuter go run replay64.go CHEMIN_CONTEXTFORGE
+avec le chemin absolu, puis répéter avec la variable NOALLOW égale à 1.
+Les parcours Chromium ont été réalisés sous Linux. Windows 11 reste à tester.
+
+ENGLISH
+Unsigned Windows preview cross-built on Linux. Extract separately, keep the
+previous version. With trusted Node.js on PATH, run 11-MODULES-STUDIO.cmd.
+Select Detection-Prive. Use detected modules, review the proposed public
+entry and enter caisse > scolarite in Permissions. Enable forbidden paths,
+cycles and deep analysis. Run a trial without approval. Expect private access
+on line 2. Repeat with Detection-Public for zero violations. Local tsconfig
+inheritance, comments and trailing commas are supported. Review package-specific
+aliases manually. No automatic approval. Windows testing is pending.

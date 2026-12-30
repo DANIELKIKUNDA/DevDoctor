@@ -1,0 +1,48 @@
+Volcano Tech | DevDoctor RC15 · Phase 06.1 | 30 décembre 2026
+Préversion privée Windows x64, non signée. Décompresser dans un dossier distinct.
+Conserver les approbations et la version précédente. Garder les protections Windows actives.
+
+ESSAI SANS APPROBATION
+Utiliser Node.js de confiance dans le PATH. Les essais Linux ont utilisé Node 24.
+Ouvrir 10-VUE-SVELTE-STUDIO.cmd. Ce lanceur active aussi TypeScript.
+Sélectionner Frontieres-Erreur. Cliquer sur Essayer sans approuver.
+Avec les réglages initiaux, les imports directs sont permis et aucune violation
+ne remonte. Relancer sur le même dossier, cocher Contrôler les chemins interdits
+et les cycles, conserver l’analyse approfondie et refaire l’essai.
+
+La ligne 2 de caisse/views/Screen.ts mène à caisse/viewmodels/Fee.ts puis à
+scolarite/services/Balance.ts. La règle MVVM interdit à une vue d’atteindre
+un service. La nouvelle option étend cette interdiction aux chemins indirects.
+Répéter avec Frontieres-Correction. La vue passe désormais par un modèle local.
+Résultat attendu, zéro violation. Frontieres-Cycle contient un cycle signalé
+par deux imports entre Amount.ts et Currency.ts.
+
+LIMITES
+Le moteur suit les imports résolus du périmètre analysé. Il ne déduit pas les
+appels réseau ou dynamiques ni une interdiction systématique entre modules.
+Ce test utilise deux modules TypeScript synthétiques. La validation de projets
+réels, des alias et des espaces de travail complexes reste ouverte. Les règles
+de chemins sont indépendantes des dérogations directes. Un import direct peut
+donner deux alertes. Les cycles déjà contrôlés en mode JS/TS approfondi le
+restent. La chaîne est abrégée au-delà de 20 fichiers. Tout changement de la
+proposition demande une nouvelle approbation pour devenir la référence.
+Les anciens lanceurs et leurs limites sont décrits dans Guide-Phase05-4.txt.
+L’essai n’exécute pas le projet scolaire réel.
+
+VÉRIFICATION
+Tests-Phase06-1 contient les résultats Linux ciblés. L’exécutable Windows a été
+reconstruit à l’identique depuis les sources locales de référence et le correctif
+cumulatif RC15-Phase06-1.patch basé sur 785d022. Appliquer une seule fois.
+Le module providers/components.cjs est livré séparément dans le dossier providers.
+Pas encore testé sur Windows 11 ou avec 8 Go. Aucune publication.
+
+ENGLISH
+Extract separately. Keep your previous installation and approvals. This is an
+unsigned Windows x64 preview cross-built on Linux. Windows testing is pending.
+With trusted Node.js on PATH, launch 10-VUE-SVELTE-STUDIO.cmd. Select
+Frontieres-Erreur. Run a trial without approval, first with defaults (zero),
+then enable Check forbidden paths and cycles with deep analysis (one path
+starting on line 2 of Screen.ts). Try Frontieres-Correction (zero) and
+Frontieres-Cycle (two edges of one cycle). Only resolved imports are followed.
+A direct rule and a path rule may both fire. Direct waivers do not waive paths.
+These are simulated TypeScript modules. No live school application was used.

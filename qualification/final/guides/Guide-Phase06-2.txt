@@ -1,0 +1,66 @@
+Volcano Tech | DevDoctor RC15 · Phase 06.2 | 30 décembre 2026
+
+Préversion Windows x64 privée non signée. Extraire intégralement dans un nouveau
+dossier. Garder la version précédente et les approbations. Ne pas désactiver les
+protections Windows. Cette version requiert Node.js de confiance sur le PATH
+pour les essais JS/TS. Essais Linux réalisés avec Node 24.
+
+PREMIER ESSAI
+1. Lancer 11-MODULES-STUDIO.cmd. Il reprend le lanceur 10 avec le même moteur.
+2. Choisir Modules-Prive et cocher Contrôler les chemins interdits et les cycles.
+3. Ouvrir Modules et alias JS/TS. Cliquer sur Remplir avec l’exemple Caisse et
+   Scolarité. Garder l’analyse JS/TS approfondie activée.
+4. Cliquer sur Essayer sans approuver. La ligne 2 de caisse/viewmodels/Fee.ts
+   importe @scolarite/models/Amount, fichier privé. Le constat attendu est
+   ARCH_CONTEXT_PRIVATE_IMPORT.
+5. Refaire les étapes avec Modules-Public. La Caisse importe maintenant
+   @scolarite/models/public. Le résultat attendu est zéro violation.
+
+AUTRES EXEMPLES avec le même réglage
+Modules-Relatif    Accès privé par chemin relatif, également interdit.
+Modules-Inverse    Scolarité vers Caisse, direction non autorisée.
+Modules-Absent     Alias connu mais fichier introuvable.
+Modules-Ambigu     public.ts et public.js coexistent. Préciser public.ts.
+
+ADAPTER À UN PROJET
+Déclarer au moins deux modules. Une ligne par module, champs séparés par des
+espaces. Le nom crée un alias @nom/. Le dossier part de la racine du projet.
+Le fichier public optionnel est relatif au dossier du module. Par exemple
+
+caisse caisse
+scolarite scolarite models/public.ts
+
+Dans les autorisations, saisir une direction par ligne. Par exemple
+
+caisse > scolarite
+
+Seul le fichier public du module cible devient accessible. Sans autorisation,
+les imports directs entre les modules déclarés sont interdits. Les règles des
+couches restent actives. Vider les deux champs pour désactiver cette option.
+Vérifier le YAML proposé avant toute approbation. Conserver la version 06.2
+pour lire les nouvelles politiques contenant strict_local_imports.
+
+LIMITES
+Déclarations manuelles, 64 modules maximum, dossiers disjoints sans espaces,
+un fichier public maximum par module. Les alias non déclarés et les paquets
+externes ne sont pas assimilés aux chemins locaux. Examiner les références non
+reliées. Les tsconfig, espaces de travail npm et exports de paquets ne sont pas
+importés automatiquement. Les dossiers hors modules ne sont pas isolés par
+ces frontières. Les permissions visent les imports directs. Le contrôle des
+chemins indirects concerne les couches. Aucun échange réseau réel n’est vérifié.
+Les exemples sont synthétiques. Les 28 parcours Chromium ont été exécutés
+sous Linux. Windows 11 et 8 Go restent à tester. Voir Tests-Phase06-2.
+Le correctif cumulatif RC15-Phase06-2.patch part de 785d022. Ne pas empiler
+les anciens correctifs. Le fournisseur components.cjs est fourni dans providers.
+Les anciens guides décrivent les versions antérieures.
+
+ENGLISH
+Extract separately. Unsigned Windows x64 preview cross-built on Linux.
+With trusted Node.js on PATH, run 11-MODULES-STUDIO.cmd. Select Modules-Prive.
+Enable forbidden paths and cycles and keep deep JS/TS analysis on. Expand
+JS/TS modules and aliases, fill in the Cashier and School example and run a
+trial without approval. Expect a private import on line 2. Repeat with
+Modules-Public for zero violations. Only the declared direction and public
+file are allowed. Relative imports and declared aliases need a unique target.
+Declare separate folders manually. No automatic workspace or tsconfig import.
+Review unlinked references. Actual Windows testing is pending.

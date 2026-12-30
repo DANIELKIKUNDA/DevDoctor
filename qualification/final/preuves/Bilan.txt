@@ -1,0 +1,36 @@
+DevDoctor RC15 · Revue locale du 30 décembre 2026
+https://github.com/DANIELKIKUNDA/DevDoctor/blob/785d022dea7ba25f1aed1d9ab044ab3e1fa44087/docs/REPRISE-RC15.md
+11 commits après 13b010e4, aucun retard. Le dernier commit est documentaire.
+Base Windows et Ubuntu réussies https://github.com/DANIELKIKUNDA/DevDoctor/actions/runs/52589170666
+Pilote Windows 2ee31883, 21 tests et bureau réussis https://github.com/DANIELKIKUNDA/DevDoctor/actions/runs/52605058815
+Ces exécutions ne qualifient pas le kit local 08.
+
+Pilote Python des imports explicites indépendant. Sur la copie Linux, retrait
+de l'import et de l'entrée Java du registre faute de tree_sitter_java local.
+14 tests sélectionnés réussis. Sept autres et le bureau Tk non rejoués.
+La distribution garde le pilote intact. Les lanceurs 07 à 10 de la version
+locale activent séparément des analyses Studio. Leur présence ne garantit
+pas une couverture complète des langages. L'audit API reste consultatif.
+
+Moteur 07.4 reconstruit depuis la copie source et le patch cumulatif.
+Comparaisons binaires Linux et Windows conformes. Go sur la copie disponible,
+22 tests de premier niveau et 154 sous-tests, trois paquets avec tests.
+Voir full.log. La suite complète du dépôt distant reste hors de ce contrôle.
+9/9 contrôles ciblés. Rapports blueprint et contract15 identiques aux témoins.
+62 parcours Chromium, 18 scénarios Git et 4 cas de portée, école simulée FR/EN.
+Extrait EduSync de trois fichiers, 58 cas non résolus et trois avis à examiner.
+Le témoin modifié ajoute RESPONSE_STATUS. Aucun verdict global sur EduSync.
+
+Sous Linux avec connect bloqué par seccomp pour le processus et ses enfants,
+19/19 pièges détectés, quatre constats HTTP puis zéro après correction.
+Trois audits de 1 000 fichiers TypeScript appelant une route locale unique.
+Médiane 2,194 s. Maximum observé 397,3 Mio, somme des mémoires résidentes
+de la commande et de ses enfants échantillonnée toutes les 20 ms. Pages
+partagées potentiellement comptées plusieurs fois. Fichiers restés identiques.
+Ces mesures synthétiques excluent le navigateur et ne prédisent pas Windows.
+
+Gestion des versions testée dans un dossier temporaire Linux, installation
+07.4 puis 08, réinstallation, retour, réactivation et refus d'une copie altérée.
+Aucune régression observée sur ces parcours. Aucune certification Windows.
+Prochaine décision après validation matérielle, annulation, revue indépendante
+et accord de Daniel. Aucun envoi externe ni changement GitHub.
