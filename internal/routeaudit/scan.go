@@ -229,17 +229,6 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 		for _, c := range p.Calls {
 			c.File = f
 			c.Path = clientPath(c.Path)
-			variable := false
-			for _, s := range strings.Split(c.Path, "/") {
-				if param(s) {
-					variable = true
-					break
-				}
-			}
-			if variable {
-				r.Unresolved = append(r.Unresolved, Observation{File: f, Line: c.Line, Code: "CLIENT_DYNAMIC", Message: "Segment variable du chemin client non résolu."})
-				continue
-			}
 			if c.Path == "" || !httpMethod(c.Method) {
 				r.Unresolved = append(r.Unresolved, Observation{File: f, Line: c.Line, Code: "CLIENT_DYNAMIC", Message: "Chemin ou méthode du client non vérifiable."})
 				continue
@@ -286,7 +275,6 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 		return r, err
 	}
 
-	r.Coverage.ResolvedCalls = len(r.Calls)
 	r.Coverage.ScopeStatus = "partial"
 	if r.Coverage.BackendFiles == r.Coverage.BackendAnalyzed && r.Coverage.FrontendFiles == r.Coverage.FrontendAnalyzed && r.Coverage.UnscopedFiles == 0 && len(r.Unsupported) == 0 && len(r.Unresolved) == 0 {
 		r.Coverage.ScopeStatus = "selected_sources_analyzed"
@@ -302,7 +290,26 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 	if err = classifyAddressTraces(ctx, &r, parsed, js, files); err != nil {
 		return r, err
 	}
+	// Keep computed paths until traces have been attributed. A compatible
+	// server template is shape evidence only, not a concrete URL.
+	concrete := r.Calls[:0]
+	for _, c := range r.Calls {
+		if !variablePath(c.Path) {
+			concrete = append(concrete, c)
+		}
+	}
+	r.Calls = concrete
+	r.Coverage.ResolvedCalls = len(concrete)
 	return r, nil
+}
+
+func variablePath(path string) bool {
+	for _, segment := range strings.Split(path, "/") {
+		if param(segment) {
+			return true
+		}
+	}
+	return false
 }
 
 // Read only a still-regular file whose identity agrees with the inventory;

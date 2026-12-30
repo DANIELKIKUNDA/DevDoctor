@@ -21,7 +21,11 @@ func TestSpecBoundaries(t *testing.T) {
 		{"prefix", `{"swagger":"2.0","basePath":"/v1","paths":{"/x":{"get":{"responses":{"204":{}}}}}}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			root := t.TempDir()
+			// Match Scan's canonical root, including Windows short TEMP paths.
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
 			if tc.doc != "" {
 				if e := os.WriteFile(filepath.Join(root, "openapi.json"), []byte(tc.doc), 0600); e != nil {
 					t.Fatal(e)

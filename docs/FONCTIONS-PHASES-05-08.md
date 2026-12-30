@@ -19,7 +19,7 @@ export DEVDOCTOR_NS_PYTHON="$(command -v python)"
 export DEVDOCTOR_DART_PYTHON="$DEVDOCTOR_NS_PYTHON"
 go build -buildvcs=false -o "$RUN/devdoctor" ./cmd/devdoctor
 # CHROMIUM peut indiquer un exécutable Chromium de confiance.
-~~~ 
+~~~
 
 Utiliser un chemin absolu pour KIT08. Les commandes Go doivent afficher PASS pour le test nommé. SKIP ou « no tests to run » ne constituent pas une preuve. Le [journal Go](../qualification/final/preuves/full.log) couvre 22 tests et 154 sous-tests de la copie de qualification, sans intégrer les autres suites du dépôt.
 
@@ -104,3 +104,16 @@ Sur Windows 11 avec Python 3.13 x64, Node et JDK 21, suivre [le protocole](../qu
 | Annulation et réouverture sur PC 8 Go | Arrêt effectif, fichiers inchangés, reprise possible | `02-STUDIO.cmd` |
 
 Le pilote Python et les contrôles du moteur ont des périmètres différents. L’analyse statique ne garantit ni les imports calculés, ni les réponses réelles du serveur, ni les droits d’accès. Aucune certification de production n’est déduite de ces tests.
+
+## Correctifs après inspection de RC15
+
+Les commandes Go reprennent l’environnement de préparation ci-dessus. Les anciens résultats de 07.4 et les archives Windows 08 précèdent ces correctifs. Le [workflow Windows et Linux](../.github/workflows/qualification-final.yml) teste la branche à chaque envoi.
+
+| Correction | Preuve attendue | Relance |
+|---|---|---|
+| Références sans import dans le pilote | Sortie 14 pour les trois langages | `python phase05/test_imports.py -v -k qualified_names` |
+| Noms Java complets et accès statiques | Dépendance locale ou couverture incomplète | `go test -count=1 -v ./internal/architecture -run TestJavaStudioAdapter` |
+| Noms PHP et C# complets | Dépendance interdite ou référence non résolue | `go test -count=1 -v ./internal/architecture -run TestNamespaces` |
+| Segments variables et ressources statiques | Appel variable non résolu, trace de forme conservée, fichier statique ignoré, vraie route absente signalée | `go test -count=1 -v ./internal/routeaudit -run TestVariablePathAndStaticAssets` |
+| enum scalaire et additionalProperties false | Requêtes et réponses, objets imbriqués et absence de valeur privée dans le rapport | `go test -count=1 -v ./internal/routeaudit -run TestClosedEnumContracts` |
+| Précontrôle IPv6 | Adresse avec crochets et essai local si IPv6 disponible | `go test -count=1 -v ./internal/preflight -run TestIPv6ServiceAddress` |

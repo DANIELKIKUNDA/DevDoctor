@@ -314,6 +314,14 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 				candidates = append(candidates, i)
 			}
 		}
+		if variablePath(call.Path) {
+			r.Unresolved = append(r.Unresolved, Observation{File: call.File, Line: call.Line, Code: "CLIENT_DYNAMIC", Message: "Segment variable du chemin client non résolu."})
+			if len(candidates) == 1 {
+				call.Shape = ""
+				matched[candidates[0]] = append(matched[candidates[0]], call)
+			}
+			continue
+		}
 		if len(candidates) == 1 {
 			d := r.Declared[candidates[0]]
 			rule := rules[d.Method+" "+d.Path]

@@ -34,13 +34,14 @@ func TestVariablePathAndStaticAssets(t *testing.T) {
 		unresolved, calls, missing int
 	}{
 		{"segment", "fetch(`/fees/${id}`)", 1, 0, 0},
+		{"knownTemplate", "fetch(`/known/${id}`)", 1, 0, 0},
 		{"concat", "fetch('/fees/' + id)", 1, 0, 0},
 		{"static", "fetch('/version.json?v=3'); fetch('/static/icon.svg')", 0, 0, 0},
 		{"missing", "fetch('/unknown')", 0, 1, 1},
 		{"realJSON", "fetch('/data.json')", 0, 1, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			r := scanReview(t, map[string]string{"backend/server.ts": `import Fastify from 'fastify'; const app=Fastify(); app.get('/data.json',async()=>({ok:true}));`, "frontend/request.ts": tc.src}, false)
+			r := scanReview(t, map[string]string{"backend/server.ts": `import Fastify from 'fastify'; const app=Fastify(); app.get('/known/:id',async()=>({ok:true}));app.get('/data.json',async()=>({ok:true}));`, "frontend/request.ts": tc.src}, false)
 			if len(r.Unresolved) != tc.unresolved || len(r.Calls) != tc.calls || len(r.APIIssues) != tc.missing || tc.missing == 1 && r.APIIssues[0].Code != "API_ROUTE_NOT_FOUND" {
 				t.Fatal(r)
 			}
