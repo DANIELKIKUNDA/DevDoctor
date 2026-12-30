@@ -91,14 +91,20 @@ func loadJavaFacts(ctx context.Context, req analyzerRequest) (readFacts, error) 
 	if err != nil {
 		return nil, fmt.Errorf("Java 21 parsing failed (JDK, syntax, size or timeout): %w", err)
 	}
-	return resolveJava(req.paths, unauditedJava(req), string(output))
+	own, libraries, err := javaCoordinates(ctx, req.tree)
+	if err != nil {
+		return nil, err
+	}
+	return resolveJava(req.paths, unauditedJava(req), string(output), newLayerMap(req.policy, ".java"), own, libraries)
 }
 
-func resolveJava(paths []string, outside map[string]string, output string) (readFacts, error) {
+func resolveJava(paths []string, outside map[string]string, output string, layers *layerMap, own, libraries []string) (readFacts, error) {
 	facts := map[string]*fileFacts{}
 	types := map[string][]string{}
 	packages := map[string]bool{}
 	members := map[string][]string{}
+	classes := map[string]bool{} // simple names, nested classes included
+	home := map[string]string{}  // package of each file, with its final dot
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	for scanner.Scan() {
 		a := strings.Split(scanner.Text(), "\t")
@@ -134,8 +140,15 @@ func resolveJava(paths []string, outside map[string]string, output string) (read
 				}
 			}
 			types[a[3]] = append(types[a[3]], p)
-		case "qualified":
-			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, TargetRel: ":qualified"})
+		case "class":
+			classes[a[3]] = true
+		case "package":
+			if a[3] != "-" {
+				home[p] = a[3]
+				layers.learn(strings.TrimSuffix(a[3], "."), p, ".")
+			}
+		case "qualified", "simple", "typed":
+			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, TargetRel: ":" + a[1]})
 		case "import", "static", "platform":
 			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, TargetRel: ":" + a[1], Platform: a[1] == "platform"})
 		default:
@@ -152,16 +165,48 @@ func resolveJava(paths []string, outside map[string]string, output string) (read
 			}
 		}
 	}
-	roots := projectRoots(packages, ".", "java")
+	names := newProjectNames(packages, ".", "java", layers)
+	names.own, names.libraries = own, libraries
 	remaining := 50000
 	for _, p := range paths {
 		f := facts[p]
 		var kept []sourceDependency
+		// A wildcard import of a library may declare any unknown type.
+		open := false
+		for _, d := range f.imports {
+			if name, ok := strings.CutSuffix(d.Import, ".*"); ok && !d.Platform && !packages[name] {
+				open = true
+			}
+		}
 		for _, d := range f.imports {
 			kind := d.TargetRel
 			d.TargetRel = ""
+			if kind == ":simple" || kind == ":typed" {
+				d.Implicit = true
+				// A nested type may be inherited from an interface of the project.
+				nested := classes[d.Import]
+				d.Import = home[p] + d.Import
+				owners := types[d.Import]
+				switch {
+				case len(owners) == 1:
+					d.TargetRel = owners[0]
+				case outside[d.Import] != "":
+					d.TargetRel = outside[d.Import]
+				case len(owners) > 1 || kind == ":typed" && !open && !nested && !importedByWildcard(f.imports, d.Import, types):
+					f.javaLimited = true
+				default:
+					continue
+				}
+				if d.TargetRel != p {
+					kept = append(kept, d)
+				}
+				continue
+			}
 			if d.Platform || kind == ":qualified" && !hasProjectPrefix(d.Import, packages) {
 				if d.Platform {
+					kept = append(kept, d)
+				} else if missingJavaName(d.Import, names) {
+					f.javaLimited = true
 					kept = append(kept, d)
 				}
 				continue
@@ -189,7 +234,7 @@ func resolveJava(paths []string, outside map[string]string, output string) (read
 					continue
 				}
 				// Nothing named java.* can come from a library.
-				d.External = !strings.HasPrefix(d.Import, "java.") && !ownedName(name0(d.Import), roots, ".")
+				d.External = !strings.HasPrefix(d.Import, "java.") && !names.local(name0(d.Import))
 				f.javaLimited = f.javaLimited || !d.External
 				kept = append(kept, d)
 				continue
@@ -214,6 +259,36 @@ func resolveJava(paths []string, outside map[string]string, output string) (read
 		}
 		return fileFacts{}, fmt.Errorf("unknown Java file")
 	}, nil
+}
+
+// importedByWildcard also covers "import static app.infra.Db.*;".
+func importedByWildcard(imports []sourceDependency, full string, types map[string][]string) bool {
+	simple := full[strings.LastIndexByte(full, '.')+1:]
+	for _, d := range imports {
+		if scope, ok := strings.CutSuffix(d.Import, ".*"); ok && (len(types[scope+"."+simple]) > 0 || len(types[scope]) > 0) {
+			return true
+		}
+	}
+	return false
+}
+
+// missingJavaName accepts com.acme.infra.Db but not a chain of members such as
+// invoice.total.amount: a package in lower case, then a type name.
+func missingJavaName(name string, names projectNames) bool {
+	parts := strings.Split(name, ".")
+	for i, part := range parts {
+		if part == "" {
+			return false
+		}
+		if part[0] >= 'a' && part[0] <= 'z' {
+			if part != strings.ToLower(part) {
+				return false
+			}
+			continue
+		}
+		return i > 0 && part[0] >= 'A' && part[0] <= 'Z' && part != strings.ToUpper(part) && names.local(strings.Join(parts[:i+1], "."))
+	}
+	return false
 }
 
 var javaPackage = regexp.MustCompile(`(?m)^[ \t]*package[ \t]+([\w.]+)[ \t]*;`)

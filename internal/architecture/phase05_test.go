@@ -31,7 +31,11 @@ func TestNamespaces(t *testing.T) {
 		{"php-qualified", "php", `new \App\Infra\Store();`, "ARCH_DEPENDENCY_FORBIDDEN"},
 		{"php-unknown", "php", `new \App\Unknown\Store();`, "ARCH_PHP_INCOMPLETE"},
 		{"cs-members", "cs", "class Use { int x, amount; void Show(Use f){ this.x=f.amount; System.Console.WriteLine(this.x); } }", ""},
-		{"cs-other", "cs", "class Use { Other.Infra.Store s; App.Infrared.Store x; }", ""},
+		{"cs-other", "cs", "class Use { Other.Infra.Store s; System.Environment.SpecialFolder x; Environment.SpecialFolder y; }", ""},
+		// Not the Infra layer, but a name of this project that nothing declares.
+		{"cs-other-missing", "cs", "class Use { App.Infrared.Store x; }", "ARCH_CSHARP_INCOMPLETE"},
+		{"cs-missing-static", "cs", "class Use { void F(){ App.Missing.Db.Open(); } }", "ARCH_CSHARP_INCOMPLETE"},
+		{"cs-property-chain", "cs", "class App { public static App Current; public Use Main; } class Use { Use App; int Size; int F(){ return App.Main.Size.Value + this.App.Main.Size; } }", ""},
 		{"cs-local-unknown", "cs", "class Use { App.Infra.Unknown s; }", "ARCH_CSHARP_INCOMPLETE"},
 		{"cs-qualified", "cs", "class Use { global::App.Infra.Store s; }", "ARCH_DEPENDENCY_FORBIDDEN"},
 		{"cs-static-qualified", "cs", "class Use { void F(){ App.Infra.Store.Open(); } }", "ARCH_DEPENDENCY_FORBIDDEN"},

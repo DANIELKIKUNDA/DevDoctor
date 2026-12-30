@@ -47,6 +47,14 @@ The name is wrong, the file is missing, or a library is not declared in `compose
 
 `RULES_CHANGED` means that `.devdoctor/guard.json` differs from the version the owner approved. Restore it with Git. Do not edit it to match your code.
 
+## Example 5: rules nobody approved here (orange)
+
+`RULES_UNVERIFIED` appears in a fresh clone. The shared rules apply, but the owner has not accepted them on this computer. Ask the user to open DevDoctor and choose the folder. Do not run `guard setup`: it refuses to replace existing rules.
+
+## The commit and the files may differ
+
+The Git hook checks what is staged. A fix that is only on the disk does not count: stage it, then commit again.
+
 ## Structured output
 
 `devdoctor guard --format agent-json` prints one object:
@@ -60,4 +68,5 @@ The name is wrong, the file is missing, or a library is not declared in `compose
 
 - `known`: problems that existed before DevDoctor was enabled. They do not block.
 - `outside`: files that belong to no layer. They are not checked.
+- `generated`: absent files that a declared code generator writes. Their content is not checked.
 - `unchecked`: languages present in the project but not checked on this computer.

@@ -145,6 +145,11 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		if _, err := h.store.Load(root); err == nil {
 			return map[string]any{"configured": true, "id": h.id(root)}, nil
 		}
+		now, before := guard.Existing(ctx, root)
+		if now {
+			// The rules of a colleague: approve them as they are, or leave.
+			return map[string]any{"shared": true, "id": h.id(root), "name": filepath.Base(root)}, nil
+		}
 		d, err := Detect(ctx, root, en)
 		if err != nil {
 			return nil, err
@@ -153,13 +158,41 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		h.state.Lock()
 		h.found[id] = d
 		h.state.Unlock()
-		return map[string]any{"id": id, "project": d}, nil
+		return map[string]any{"id": id, "project": d, "previous": before}, nil
 	}
 	root, err := h.path(in.ID)
 	if err != nil {
 		return nil, err
 	}
+	// decide asks in a system window, where the page and an assistant cannot
+	// answer. Systems without one rely on the page.
+	decide := func(question string) (bool, error) {
+		if !in.Confirm {
+			return false, errors.New("confirmation required / confirmation requise")
+		}
+		if h.confirm == nil {
+			return true, nil
+		}
+		return h.confirm(ctx, question+"\n\n"+displayPlain(root, 1024))
+	}
 	switch name {
+	case "adopt":
+		ok, err := decide(localized(en, "Approuver les règles DevDoctor déjà présentes dans ce projet ?", "Approve the DevDoctor rules already present in this project?"))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return map[string]any{"cancelled": true}, nil
+		}
+		steps, err := h.store.Adopt(ctx, root, in.Options)
+		if err != nil {
+			return nil, err
+		}
+		out, err := h.check(ctx, root, en)
+		if err == nil {
+			out["steps"] = steps
+		}
+		return out, err
 	case "setup":
 		h.state.Lock()
 		d, ok := h.found[in.ID]
@@ -171,6 +204,20 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		if err != nil {
 			return nil, err
 		}
+		now, before := guard.Existing(ctx, root)
+		if now {
+			return nil, guard.ErrRulesExist
+		}
+		if before {
+			ok, err := decide(localized(en, "Ce projet avait déjà des règles DevDoctor dans Git. Les remplacer par de nouvelles règles ?", "This project already had DevDoctor rules in Git. Replace them with new rules?"))
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				return map[string]any{"cancelled": true}, nil
+			}
+		}
+		in.Options.Owner = true
 		if d.New {
 			if err := prepareFolders(ctx, root, folders, in.Git && !d.Git); err != nil {
 				return nil, err
@@ -189,24 +236,20 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 	case "check":
 		return h.check(ctx, root, en)
 	case "accept", "remove":
-		question := localized(en, "Accepter tous les problèmes actuels de ce projet ?\n\nIls ne seront plus signalés. Seuls les nouveaux problèmes bloqueront.\n\n", "Accept every current problem of this project?\n\nThey will no longer be reported. Only new problems will block.\n\n")
+		question := localized(en, "Accepter tous les problèmes actuels de ce projet ?\n\nIls ne seront plus signalés. Seuls les nouveaux problèmes bloqueront.", "Accept every current problem of this project?\n\nThey will no longer be reported. Only new problems will block.")
 		if name == "remove" {
-			question = localized(en, "Retirer DevDoctor de ce projet ?\n\nVotre code ne change pas. Les règles, les consignes et les contrôles automatiques seront supprimés.\n\n", "Remove DevDoctor from this project?\n\nYour code does not change. The rules, instructions and automatic checks will be deleted.\n\n")
+			question = localized(en, "Retirer DevDoctor de ce projet ?\n\nVotre code ne change pas. Les règles, les consignes et les contrôles automatiques seront supprimés. Vos propres fichiers sont rétablis.", "Remove DevDoctor from this project?\n\nYour code does not change. The rules, instructions and automatic checks will be deleted. Your own files are restored.")
 		}
-		if !in.Confirm {
-			return nil, errors.New("confirmation required / confirmation requise")
+		ok, err := decide(question)
+		if err != nil {
+			return nil, err
 		}
-		if h.confirm != nil {
-			ok, err := h.confirm(ctx, question+displayPlain(root, 1024))
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return map[string]any{"cancelled": true}, nil
-			}
+		if !ok {
+			return map[string]any{"cancelled": true}, nil
 		}
 		if name == "remove" {
-			return map[string]any{"removed": true}, h.store.Uninstall(ctx, root)
+			kept, err := h.store.Uninstall(ctx, root)
+			return map[string]any{"removed": true, "kept": kept}, err
 		}
 		guard.Providers(ctx, root, guard.Languages(ctx, root))
 		if err := h.store.Rebaseline(ctx, root); err != nil {

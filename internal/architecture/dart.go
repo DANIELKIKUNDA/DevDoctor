@@ -29,6 +29,7 @@ type dartImport struct {
 	URI   string
 	Line  int
 	Owner bool
+	Part  bool
 }
 type dartOutput struct {
 	Items []dartImport
@@ -224,14 +225,18 @@ func loadDartFacts(ctx context.Context, req analyzerRequest) (readFacts, error) 
 			if !platform && target == "" {
 				target, external = externalDart(p, item.URI, pkg, selected, localPackages)
 			}
+			generated := false
 			if !platform && !external && target == "" {
+				generated = generatedDart(p, item, findDartPackage(req.tree, path.Dir(p), cache))
+			}
+			if !platform && !external && !generated && target == "" {
 				f.directiveIssue = "unresolved directive"
 			}
 			// The library already points to its part. Avoid a synthetic reverse cycle.
 			if item.Owner && target != "" {
 				continue
 			}
-			f.imports = append(f.imports, sourceDependency{Import: item.URI, TargetRel: target, Line: item.Line, Platform: platform, External: external})
+			f.imports = append(f.imports, sourceDependency{Import: item.URI, TargetRel: target, Line: item.Line, Platform: platform, External: external, Generated: generated})
 		}
 		facts[p] = f
 	}

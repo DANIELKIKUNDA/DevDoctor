@@ -56,4 +56,4 @@ If DevDoctor answers that the project is not configured, ask the user before cha
 
 > DevDoctor is not set up here. Shall I enable it with the recommended settings?
 
-If the user agrees, run `devdoctor guard setup`. It detects the architecture, records existing problems so that only new ones block, and adds the automatic checks.
+If the user agrees, run `devdoctor guard setup`. It refuses a project that already has rules. Otherwise it detects the architecture, records existing problems so that only new ones block, and adds the automatic checks.

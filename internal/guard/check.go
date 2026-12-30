@@ -1,7 +1,6 @@
 package guard
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -39,6 +38,7 @@ type Result struct {
 	Files      int      `json:"files"`
 	Outside    int      `json:"outside"`
 	Libraries  int      `json:"libraries"`
+	Generated  int      `json:"generated,omitempty"` // absent outputs of a declared generator
 	Known      int      `json:"known"`
 	Unchecked  []string `json:"unchecked,omitempty"`
 	Level      string   `json:"level"`
@@ -148,6 +148,7 @@ func Check(ctx context.Context, root string, c Config) Result {
 		out.Omitted = len(out.Issues) - maxIssues
 		out.Issues = out.Issues[:maxIssues]
 	}
+	out.Generated = ev.Generated
 	out.Files, out.Outside, out.Libraries = r.CheckedFiles, r.Inventory.UnclassifiedFiles, ev.External
 	for name, l := range r.Inventory.Languages {
 		if l.Unsupported > 0 && programming[name] {
@@ -173,17 +174,24 @@ var programming = map[string]bool{"Java": true, "Kotlin": true, "Scala": true, "
 	"Rust": true, "PHP": true, "Ruby": true, "C": true, "C++": true, "Objective-C": true, "Swift": true, "Dart": true,
 	"Vue": true, "Svelte": true, "Elixir": true, "Erlang": true}
 
-// Run is the single entry point for the page, the assistants and Git.
+// Run is the single entry point for the page and the assistants.
 func (s Store) Run(ctx context.Context, start string) (string, Result, error) {
 	root, entry, err := s.Find(start)
 	if errors.Is(err, ErrNotConfigured) && root != "" {
-		// A teammate's clone: the shared rules apply, but nobody approved them here.
-		c, e := readShared(root)
-		if e != nil {
-			return root, Result{}, e
+		// A teammate's clone: the shared rules apply, but nobody approved them
+		// here. The last commit is the reference, never an edited file.
+		shared, sharedErr := readShared(root)
+		rules, inHead, headErr := committed(ctx, root, "HEAD")
+		if !inHead || headErr != nil {
+			if rules, inHead = shared, false; sharedErr != nil {
+				return root, Result{}, sharedErr
+			}
 		}
-		r := Check(ctx, root, c)
-		r.Unverified = true
+		r := Check(ctx, root, rules)
+		if inHead && (sharedErr != nil || shared.digest() != rules.digest()) {
+			r.changedRules(rules.Lang == "en")
+		}
+		r.unapproved(rules.Lang == "en")
 		return root, r, nil
 	}
 	if err != nil {
@@ -194,6 +202,22 @@ func (s Store) Run(ctx context.Context, start string) (string, Result, error) {
 		r.changedRules(entry.Config.Lang == "en")
 	}
 	return root, r, nil
+}
+
+// review adds a point that needs a person, without hiding a red result.
+func (r *Result) review(i Issue, en bool) {
+	r.Issues = append(r.Issues, i)
+	if r.State == Green {
+		r.State = Orange
+	}
+	r.Summary = summarize(*r, en)
+}
+
+func (r *Result) unapproved(en bool) {
+	r.Unverified = true
+	r.review(Issue{Level: Orange, Code: "RULES_UNVERIFIED", File: ConfigFile,
+		Title: text(en, "Ces règles viennent du projet. Personne ne les a approuvées sur cet ordinateur.", "These rules come from the project. Nobody approved them on this computer."),
+		Fix:   text(en, "Le responsable ouvre DevDoctor, choisit ce dossier et accepte les règles.", "The owner opens DevDoctor, chooses this folder and accepts the rules.")}, en)
 }
 
 func (r *Result) changedRules(en bool) {
@@ -225,15 +249,15 @@ func RunCI(ctx context.Context, start, ref string) (Result, error) {
 	if verify.Run() != nil {
 		return Result{}, errors.New("target branch not found / branche cible introuvable")
 	}
-	cmd := exec.CommandContext(ctx, "git", "-C", root, "show", ref+":"+ConfigFile)
-	var data bytes.Buffer
-	cmd.Stdout = &data
-	if cmd.Run() != nil {
-		return Check(ctx, root, current), nil // first pull request that adds the guard
-	}
-	trusted, err := Decode(data.Bytes())
+	trusted, found, err := committed(ctx, root, ref)
 	if err != nil {
 		return Result{}, err
+	}
+	if !found {
+		// First pull request that adds the guard: nothing approved it yet.
+		r := Check(ctx, root, current)
+		r.unapproved(current.Lang == "en")
+		return r, nil
 	}
 	r := Check(ctx, root, trusted)
 	if trusted.digest() != current.digest() {

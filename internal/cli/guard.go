@@ -54,8 +54,18 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 	prepare := func() { guard.Providers(ctx, opts.Project, guard.Languages(ctx, opts.Project)) }
 	switch mode {
 	case "setup":
-		// First use only. An assistant cannot replace rules that already exist.
-		d, err := studio.Detect(ctx, opts.Project, en)
+		// First use only. An assistant cannot replace rules that already exist,
+		// even from another settings folder. Setup checks it again.
+		root, err := guard.Canonical(opts.Project)
+		if err == nil {
+			if now, before := guard.Existing(ctx, root); now || before {
+				err = guard.ErrRulesExist
+			}
+		}
+		var d studio.Detection
+		if err == nil {
+			d, err = studio.Detect(ctx, opts.Project, en)
+		}
 		if err == nil && d.New {
 			err = errors.New("empty project: open DevDoctor to choose the rules / projet vide : ouvrez DevDoctor pour choisir les règles")
 		}
@@ -90,11 +100,22 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 		}
 		prepare()
 		_, result, err := store.Run(ctx, opts.Project)
-		if err != nil || result.State != guard.Red {
+		_, e, _ := store.Find(opts.Project)
+		english := e.Config.Lang == "en"
+		reply := map[string]string{}
+		switch {
+		case errors.Is(err, guard.ErrNotConfigured):
+			return ExitOK
+		case err != nil:
+			reply["systemMessage"] = "DevDoctor: " + err.Error()
+		case result.State == guard.Red:
+			reply["decision"], reply["reason"] = "block", result.Prompt(english)
+		case result.State == guard.Orange:
+			reply["systemMessage"] = "DevDoctor (orange): " + result.Summary
+		default:
 			return ExitOK
 		}
-		_, e, _ := store.Find(opts.Project)
-		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]string{"decision": "block", "reason": result.Prompt(e.Config.Lang == "en")})
+		_ = json.NewEncoder(r.deps.Stdout).Encode(reply)
 		return ExitOK
 	case "ci":
 		ref := ""
@@ -111,7 +132,12 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 		return r.guardError(opts, errors.New(guardUsage), ExitUsage)
 	}
 	prepare()
-	_, result, err := store.Run(ctx, opts.Project)
+	var result guard.Result
+	if mode == "git-hook" {
+		result, err = store.RunStaged(ctx, opts.Project) // the commit, not the disk
+	} else {
+		_, result, err = store.Run(ctx, opts.Project)
+	}
 	if err != nil {
 		if mode == "git-hook" {
 			_ = r.guardError(opts, err, 0)

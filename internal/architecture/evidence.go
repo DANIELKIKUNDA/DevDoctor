@@ -16,7 +16,9 @@ type AnalyzerEvidence struct {
 	// Libraries are counted and named, never silently dropped.
 	External      int      `json:"external,omitempty"`
 	ExternalNames []string `json:"external_names,omitempty"`
-	selected      map[string]bool
+	// Absent files that a declared generator writes next to their source.
+	Generated int `json:"generated,omitempty"`
+	selected  map[string]bool
 
 	Contract int            `json:"contract"`
 	Files    map[string]int `json:"files"`
@@ -45,6 +47,10 @@ func (e *AnalyzerEvidence) record(engine, rel string, facts fileFacts, aliases m
 	for _, dep := range facts.imports {
 		if dep.Platform {
 			e.Platform++
+			continue
+		}
+		if dep.Generated {
+			e.Generated++
 			continue
 		}
 		if dep.External {

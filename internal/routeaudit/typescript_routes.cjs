@@ -201,6 +201,15 @@ function scan(file,item){
     // Candidate functions with unique names; derive simple forwarding wrappers
     // from calls to fetch, never from their names alone.
     const markers=n=>"\x01"+n+"\x02";
+    // The name behind a variable segment helps to tell an identifier from an action.
+    function segmentName(n){
+      n=unwrap(n);if(!n)return "";
+      if(ts.isIdentifier(n))return n.text;
+      if(ts.isPropertyAccessExpression(n))return n.name.text;
+      if(ts.isCallExpression(n)&&n.arguments.length===1&&["encodeURIComponent","String"].includes(id(n.expression)))return segmentName(n.arguments[0]);
+      return "";
+    }
+    const names=(...values)=>values.flatMap(v=>v.names??[]);
     function expr(n,params=[],depth=0){
       n=unwrap(n);if(!n||depth>8)return null;
       const l=literal(n);if(l!==null)return {v:l,fallback:false,template:false};
@@ -219,23 +228,23 @@ function scan(file,item){
         }
         if(op===ts.SyntaxKind.PlusToken){
           const a=expr(n.left,params,depth+1),b=expr(n.right,params,depth+1);
-          if(a&&b)return {v:a.v+b.v,fallback:a.fallback||b.fallback,template:a.template||b.template};
+          if(a&&b)return {v:a.v+b.v,fallback:a.fallback||b.fallback,template:a.template||b.template,names:names(a,b)};
         }
       }
       if(ts.isTemplateExpression(n)){
-        let v=n.head.text,fallback=false,template=false;
+        let v=n.head.text,fallback=false,template=false,found=[];
         for(const sp of n.templateSpans){
           let a=expr(sp.expression,params,depth+1);
           if(!a){
             // Whole segment only. An arbitrary appended suffix could be query
             // or another path: do not guess its value.
             if(v.includes("?")||v.includes("#")){a={v:"",fallback:false,template:true}}
-            else if(v.endsWith("/")&&(sp.literal.text===""||/^[/?#]/.test(sp.literal.text)))a={v:"{*}",fallback:false,template:true};
+            else if(v.endsWith("/")&&(sp.literal.text===""||/^[/?#]/.test(sp.literal.text)))a={v:"{*}",fallback:false,template:true,names:[segmentName(sp.expression)]};
             else return null;
           }
-          v+=a.v+sp.literal.text;fallback ||= a.fallback;template ||= a.template;
+          v+=a.v+sp.literal.text;found.push(...names(a));fallback ||= a.fallback;template ||= a.template;
         }
-        return {v,fallback,template};
+        return {v,fallback,template,names:found};
       }
       if(ts.isCallExpression(n)&&ts.isPropertyAccessExpression(n.expression)&&n.expression.name.text==="replace"){
         // Common configured base path normalizing a trailing slash.
@@ -434,7 +443,7 @@ function scan(file,item){
       if(!s.value.v.startsWith("/")||s.value.v.startsWith("//")){
         note(n,"CLIENT_EXTERNAL_OR_DYNAMIC","Origine du client externe ou non vérifiable ; aucune correspondance locale attribuée.");continue;
       }
-      out.calls.push({facts:inputFacts(n,s.value),body_shape:bodyShape(n),method:s.method.fixed,path:s.value.v,line:ln(n),
+      out.calls.push({facts:inputFacts(n,s.value),body_shape:bodyShape(n),method:s.method.fixed,path:s.value.v,variables:s.value.names??[],line:ln(n),
         evidence:s.value.fallback?"configured_default":s.value.template?"path_template":summaries.has(id(n.expression))?"forwarding_wrapper":"literal"});
     }
   }

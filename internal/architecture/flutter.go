@@ -176,12 +176,6 @@ func linkedDartPackage(tree scanTree, src dartPackage, uri string, selected map[
 // also exists in the audited tree stays local, as in a pub workspace.
 func externalDart(from, uri string, pkg dartPackage, selected map[string]bool, local map[string][]string) (string, bool) {
 	if !strings.Contains(uri, ":") {
-		// Generated parts belong to the same library and are often not committed.
-		for _, suffix := range []string{".g.dart", ".freezed.dart", ".gr.dart", ".mocks.dart", ".config.dart"} {
-			if strings.HasSuffix(uri, suffix) {
-				return "", filepath.IsLocal(path.Join(path.Dir(from), uri))
-			}
-		}
 		return "", false
 	}
 	if !strings.HasPrefix(uri, "package:") {
@@ -200,4 +194,39 @@ func externalDart(from, uri string, pkg dartPackage, selected map[string]bool, l
 	}
 	// With a configured SDK, a missing Flutter file remains an error.
 	return "", dep == ":hosted" || dep == ":flutter" && os.Getenv("DEVDOCTOR_FLUTTER_ROOT") == ""
+}
+
+// Tools that write "name.suffix.dart" next to name.dart, by package name.
+var dartGenerators = map[string][]string{
+	".g.dart": {"json_serializable", "built_value_generator", "hive_generator", "hive_ce_generator", "riverpod_generator", "retrofit_generator",
+		"drift_dev", "moor_generator", "isar_generator", "mobx_codegen", "chopper_generator", "floor_generator", "envied_generator", "go_router_builder",
+		"copy_with_extension_gen", "functional_widget", "source_gen"},
+	".freezed.dart": {"freezed"},
+	".gr.dart":      {"auto_route_generator"},
+	".mocks.dart":   {"mockito"},
+	".config.dart":  {"injectable_generator"},
+}
+
+// generatedDart recognizes an absent output that is not committed. The suffix is
+// not a proof: the generator and build_runner must be declared by the package,
+// and the file must be the output of the importing source, in the same folder.
+func generatedDart(from string, item dartImport, pkg dartPackage) bool {
+	if pkg.name == "" || pkg.deps["build_runner"] == "" || strings.Contains(item.URI, "/") {
+		return false
+	}
+	for suffix, tools := range dartGenerators {
+		if item.URI != strings.TrimSuffix(path.Base(from), ".dart")+suffix {
+			continue
+		}
+		// These two always extend the library that names them.
+		if (suffix == ".g.dart" || suffix == ".freezed.dart") && !item.Part {
+			return false
+		}
+		for _, tool := range tools {
+			if pkg.deps[tool] != "" {
+				return true
+			}
+		}
+	}
+	return false
 }

@@ -151,6 +151,8 @@ func dependencyManifest(rel string) bool {
 		return dartEnabled()
 	case name == "composer.json" || name == "Directory.Packages.props" || strings.HasSuffix(name, ".csproj"):
 		return nsEnabled()
+	case javaManifest(name):
+		return javaEnabled()
 	}
 	return false
 }

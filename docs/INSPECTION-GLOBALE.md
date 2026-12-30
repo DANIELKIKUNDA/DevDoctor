@@ -1,5 +1,7 @@
 # Inspection globale demandée à Codex
 
+> Première inspection terminée sur 3841960 : neuf constats, tous confirmés. Les corrections et leurs preuves sont dans [CONTRE-INSPECTION-CODEX.md](CONTRE-INSPECTION-CODEX.md), qui prime sur ce document.
+
 Branche `claude/langages-externes`, base 7a4035c. Travail de Claude demandé par Daniel le 30 décembre 2026. Rien n'est fusionné. La partie langages est décrite dans [REVUE-LANGAGES-EXTERNES.md](REVUE-LANGAGES-EXTERNES.md).
 
 ## Ce qui change pour l'utilisateur

@@ -107,6 +107,54 @@ func TestAutomaticChecks(t *testing.T) {
 	if out, code := run("", "git", "commit", "-qm", "fixed"); code != 0 {
 		t.Fatal(out)
 	}
+	// Git records the prepared content: the disk alone must not decide.
+	clean, broken := "package domain\n\nvar Fee = 80\n", "package domain\n\nimport \"example.org/ecole/infrastructure\"\n\nvar Fee = infrastructure.DB\n"
+	disk := func() string {
+		data, err := os.ReadFile(filepath.Join(root, "domain", "fee.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	write("domain/fee.go", broken)
+	run("", "git", "add", ".")
+	write("domain/fee.go", clean)
+	if out, code := run("", "git", "commit", "-qm", "hidden"); code == 0 || !strings.Contains(out, "domain/fee.go:3") {
+		t.Fatal("a staged mistake was accepted:", code, out)
+	}
+	if disk() != clean {
+		t.Fatal("the working file changed")
+	}
+	// "git commit FILE" and "git commit -a" prepare their own content.
+	if out, code := run("", "git", "commit", "-qm", "only", "domain/fee.go"); code != 0 {
+		t.Fatal(out)
+	}
+	write("domain/fee.go", broken)
+	if out, code := run("", "git", "commit", "-qam", "all"); code == 0 {
+		t.Fatal("commit -a accepted:", out)
+	}
+	write("application/pay.go", "package application\n\nvar Pay = 2\n")
+	if out, code := run("", "git", "commit", "-qm", "other file", "application/pay.go"); code != 0 {
+		t.Fatal("an unprepared mistake blocked the commit:", out)
+	}
+	if disk() != broken {
+		t.Fatal("the working file changed")
+	}
+	write("domain/fee.go", clean)
+	// Another settings folder does not give the right to replace the rules.
+	second := filepath.Join(base, "second")
+	if err := os.Mkdir(second, 0700); err != nil {
+		t.Fatal(err)
+	}
+	saved := env
+	env = append(append([]string(nil), env...), "XDG_CONFIG_HOME="+second, "APPDATA="+second)
+	if out, code := run("", tool, "guard", "setup"); code == 0 || !strings.Contains(out, "already has DevDoctor rules") {
+		t.Fatal(code, out)
+	}
+	if out, code := run("", tool, "guard"); code != 14 {
+		t.Fatal("rules nobody approved here must be reviewed:", code, out)
+	}
+	env = saved
 	// A moved program must not lock the owner out of the project.
 	if err := os.Rename(tool, tool+".moved"); err != nil {
 		t.Fatal(err)

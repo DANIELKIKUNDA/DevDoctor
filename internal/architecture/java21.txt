@@ -29,6 +29,63 @@ class ImportFacts {
     static void emit(String file, String kind, long line, String value) {
         System.out.println(file+"\t"+kind+"\t"+line+"\t"+value);
     }
+    // One-word names reach the other files of the same package without an import.
+    // "typed" marks a position where only a type is allowed.
+    static void neighbours(String id, CompilationUnitTree unit, SourcePositions positions) {
+        var types=new HashSet<String>();
+        var values=new HashSet<String>();
+        var wildcards=new ArrayList<String>();
+        for(var imp:unit.getImports()) {
+            String name=imp.getQualifiedIdentifier().toString();
+            if(name.endsWith(".*")) wildcards.add(name.substring(0,name.length()-1));
+            else types.add(name.substring(name.lastIndexOf('.')+1));
+        }
+        var used=new LinkedHashMap<String,Long>();
+        var typed=new HashSet<String>();
+        new TreeScanner<Void,Void>() {
+            void type(Tree t) {
+                if(t instanceof IdentifierTree i) typed.add(i.getName().toString());
+                else if(t instanceof ParameterizedTypeTree p) { type(p.getType()); p.getTypeArguments().forEach(this::type); }
+                else if(t instanceof ArrayTypeTree a) type(a.getType());
+                else if(t instanceof AnnotatedTypeTree a) type(a.getUnderlyingType());
+                else if(t instanceof WildcardTree w) type(w.getBound());
+                else if(t instanceof UnionTypeTree u) u.getTypeAlternatives().forEach(this::type);
+                else if(t instanceof IntersectionTypeTree u) u.getBounds().forEach(this::type);
+            }
+            public Void visitClass(ClassTree t, Void v) {
+                String own=t.getSimpleName().toString();
+                types.add(own);
+                if(!own.isEmpty()) emit(id,"class",1,own);
+                type(t.getExtendsClause());
+                t.getImplementsClause().forEach(this::type);
+                t.getPermitsClause().forEach(this::type);
+                return super.visitClass(t,v);
+            }
+            public Void visitTypeParameter(TypeParameterTree t, Void v) { types.add(t.getName().toString()); t.getBounds().forEach(this::type); return super.visitTypeParameter(t,v); }
+            public Void visitVariable(VariableTree t, Void v) { values.add(t.getName().toString()); type(t.getType()); return super.visitVariable(t,v); }
+            public Void visitMethod(MethodTree t, Void v) { type(t.getReturnType()); t.getThrows().forEach(this::type); return super.visitMethod(t,v); }
+            public Void visitNewClass(NewClassTree t, Void v) { if(t.getEnclosingExpression()==null) type(t.getIdentifier()); return super.visitNewClass(t,v); }
+            public Void visitNewArray(NewArrayTree t, Void v) { type(t.getType()); return super.visitNewArray(t,v); }
+            public Void visitTypeCast(TypeCastTree t, Void v) { type(t.getType()); return super.visitTypeCast(t,v); }
+            public Void visitInstanceOf(InstanceOfTree t, Void v) { type(t.getType()); return super.visitInstanceOf(t,v); }
+            public Void visitAnnotation(AnnotationTree t, Void v) { type(t.getAnnotationType()); return super.visitAnnotation(t,v); }
+            public Void visitMethodInvocation(MethodInvocationTree t, Void v) {
+                scan(t.getTypeArguments(),v);
+                if(!(t.getMethodSelect() instanceof IdentifierTree)) scan(t.getMethodSelect(),v);
+                return scan(t.getArguments(),v);
+            }
+            public Void visitIdentifier(IdentifierTree t, Void v) {
+                used.putIfAbsent(t.getName().toString(),unit.getLineMap().getLineNumber(positions.getStartPosition(unit,t)));
+                return null;
+            }
+        }.scan(unit.getTypeDecls(),null);
+        used.forEach((name,line)->{
+            if(types.contains(name)) return;
+            if(!typed.contains(name)) { if(!values.contains(name)) emit(id,"simple",line,name); return; }
+            boolean known=name.equals("var") || platform("java.lang."+name) || wildcards.stream().anyMatch(w->platform(w+name));
+            emit(id,known?"simple":"typed",line,name);
+        });
+    }
     public static void main(String[] args) throws Exception {
         if (Runtime.version().feature()!=21) throw new IllegalStateException("JDK 21 required");
         var compiler=ToolProvider.getSystemJavaCompiler();
@@ -42,6 +99,8 @@ class ImportFacts {
                 String id=Path.of(unit.getSourceFile().toUri()).getFileName().toString().split("\\.")[0];
                 String prefix=unit.getPackageName()==null ? "" : unit.getPackageName()+".";
                 emit(id,"unit",1,"-");
+                emit(id,"package",1,prefix.isEmpty() ? "-" : prefix);
+                neighbours(id,unit,positions);
                 boolean declared=false;
                 for(var decl:unit.getTypeDecls()) {
                     if(decl instanceof ClassTree t) {

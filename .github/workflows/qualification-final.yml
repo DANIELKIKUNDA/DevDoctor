@@ -72,7 +72,7 @@ jobs:
         env:
           DEVDOCTOR_GRAPHICAL_BROWSER: '1'
         run: |
-          checks="TestGraphicalBrowser TestLegacyGraphicalBrowser TestPolicyUpgradeBrowser TestPolicyUpgradeBrowserScale TestWorkflowQuickBrowser TestHomeBrowser TestHomeStarts TestAutomaticChecks"
+          checks="TestGraphicalBrowser TestLegacyGraphicalBrowser TestPolicyUpgradeBrowser TestPolicyUpgradeBrowserScale TestWorkflowQuickBrowser TestHomeBrowser TestHomeStarts TestAutomaticChecks TestStagedContentDecides TestStagedRulesDecide TestRulesAreNeverReplacedAutomatically TestAdoptKeepsTheSharedRules TestUninstallRestoresEveryOriginalByte TestLaterPersonalChangesSurvive TestOtherProgramsKeepTheirHooks TestOlderInstallationIsRecognized TestJavaDeletedSourceIsNotALibrary TestSharedNamespaceUsesTheOwnerFile TestCSharpMissingProjectName TestPHPDeletedSourceIsNotALibrary TestDartGeneratedNeedsAProof TestLiteralRouteCompetesWithVariable"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             export DEVDOCTOR_TEST_DIALOGS=1
             checks="$checks TestWindowsNativeCancel TestWindowsResumeAndLanguage TestWindowsFolderWindowIsOnTop"
@@ -89,6 +89,9 @@ jobs:
       - name: Check the folder in every language
         if: success() || failure()
         run: python scripts/test-kit.py "$RUNNER_TEMP/DevDoctor"
+      - name: Replay the nine findings of Codex
+        if: success() || failure()
+        run: python scripts/test-codex-findings.py "$RUNNER_TEMP/DevDoctor"
       - uses: actions/upload-artifact@v4
         with:
           name: DevDoctor-${{ runner.os }}

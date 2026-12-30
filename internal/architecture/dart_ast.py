@@ -34,7 +34,8 @@ def scan(source):
                     or any(c in raw[1:-1] for c in ("'", '"', "$", "\\", "\n", "\r", "\0"))):
                 return {"error": "unsupported URI"}
             items.append({"uri": raw[1:-1], "line": node.start_point.row + 1,
-                          "owner": directive.type == "part_of_directive"})
+                          "owner": directive.type == "part_of_directive",
+                          "part": directive.type == "part_directive"})
         if not count:
             return {"error": "no literal URI"}
     return {"items": items}

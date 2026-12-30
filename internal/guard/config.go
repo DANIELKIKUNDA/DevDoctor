@@ -20,6 +20,7 @@ import (
 const (
 	ConfigFile = ".devdoctor/guard.json"
 	maxConfig  = 4 << 20
+	maxEntry   = 64 << 20 // also holds the original files
 )
 
 var (
@@ -73,6 +74,10 @@ type Entry struct {
 	Path    string    `json:"path"`
 	Updated time.Time `json:"updated"`
 	Config  Config    `json:"config"`
+	Program string    `json:"program,omitempty"` // path written in the hooks
+	Listed  bool      `json:"listed,omitempty"`  // Files is complete
+	Files   []Written `json:"files,omitempty"`
+	Dirs    []string  `json:"dirs,omitempty"` // folders created by DevDoctor
 }
 
 type Store struct{ Dir string }
@@ -114,7 +119,7 @@ func (s Store) Load(path string) (Entry, error) {
 	if err != nil {
 		return Entry{}, ErrNotConfigured
 	}
-	if !info.Mode().IsRegular() || info.Size() > maxConfig {
+	if !info.Mode().IsRegular() || info.Size() > maxEntry {
 		return Entry{}, ErrInvalid
 	}
 	data, err := os.ReadFile(s.file(path))
@@ -138,7 +143,7 @@ func (s Store) List() []Entry {
 	for _, name := range files {
 		data, err := os.ReadFile(name)
 		var e Entry
-		if err != nil || len(data) > maxConfig || json.Unmarshal(data, &e) != nil || e.Path == "" {
+		if err != nil || len(data) > maxEntry || json.Unmarshal(data, &e) != nil || e.Path == "" {
 			continue
 		}
 		if e, err = s.Load(e.Path); err == nil {
@@ -149,14 +154,15 @@ func (s Store) List() []Entry {
 	return out
 }
 
-func (s Store) save(path string, c Config) error {
+func (s Store) save(path string, e Entry) error {
 	if rel, err := filepath.Rel(path, s.Dir); err == nil && filepath.IsLocal(rel) {
 		return errors.New("settings folder inside the project / dossier de réglages dans le projet")
 	}
 	if err := os.MkdirAll(s.Dir, 0700); err != nil {
 		return err
 	}
-	data, _ := json.MarshalIndent(Entry{path, time.Now().UTC().Truncate(time.Second), c}, "", "  ")
+	e.Path, e.Updated = path, time.Now().UTC().Truncate(time.Second)
+	data, _ := json.MarshalIndent(e, "", "  ")
 	return replaceFile(s.file(path), append(data, '\n'), 0600)
 }
 

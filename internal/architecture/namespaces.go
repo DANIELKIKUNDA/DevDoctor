@@ -7,10 +7,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -50,6 +48,7 @@ type namespaceDefinition struct {
 type namespaceItem struct {
 	URI, Kind, Scope string
 	Line             int
+	Value            bool // the first segment also names a value of this file
 }
 type namespaceOutput struct {
 	Defs  []namespaceDefinition
@@ -64,8 +63,9 @@ type namespaceIndex struct {
 	types     map[string][]string
 	functions map[string][]string
 	spaces    map[string][]string
-	roots     []string
+	names     projectNames
 	packages  []string // NuGet identifiers declared by the project files
+	duplicate map[string]bool
 }
 
 func (x *namespaceIndex) key(name string) string {
@@ -134,7 +134,22 @@ func (x *namespaceIndex) resolve(imp namespaceItem) (owners []string, ignore, ex
 			return owners, ignore, false
 		}
 		// A global name is a PHP or extension class unless a source declares it.
-		return nil, false, !strings.Contains(imp.URI, x.sep) || !ownedName(imp.URI, x.roots, x.sep)
+		global := !strings.Contains(imp.URI, x.sep)
+		return nil, global && imp.Kind == "simple", global || !x.owned(imp.URI)
+	}
+	if imp.Kind == "simple" {
+		// The nearest enclosing namespace wins, as for the compiler. An unknown
+		// name may come from any library named by a using directive.
+		for _, scope := range x.enclosing(imp.Scope) {
+			full := x.join(scope, imp.URI)
+			if x.duplicate[full] {
+				return nil, false, false
+			}
+			if owners = x.types[full]; len(owners) > 0 {
+				return owners, false, false
+			}
+		}
+		return nil, true, false
 	}
 	reference := imp.Kind == "qualified" || imp.Kind == "member"
 	if imp.Kind == "namespace" && x.spaces[imp.URI] != nil && !x.owned(imp.URI) {
@@ -174,7 +189,20 @@ func (x *namespaceIndex) resolve(imp namespaceItem) (owners []string, ignore, ex
 		}
 	}
 	if reference {
-		return nil, true, false
+		// App.Missing.Db is a missing source. A member access starts with a value
+		// most of the time: only an undeclared complete project name counts, and
+		// the extractor has already removed the names declared by the file.
+		if imp.Kind == "member" {
+			return nil, !x.missingMember(imp), false
+		}
+		for _, scope := range x.enclosing(imp.Scope) {
+			// The written part must reach a layer: the scope alone always does.
+			if full := x.join(scope, imp.URI); x.names.layers.contains(full, x.sep, "cs") &&
+				!x.names.layers.contains(x.join(scope, "x"), x.sep, "cs") && !ownedName(full, x.packages, x.sep) {
+				return nil, false, false
+			}
+		}
+		return nil, !x.owned(imp.URI), false
 	}
 	return nil, false, !x.owned(imp.URI)
 }
@@ -182,7 +210,27 @@ func (x *namespaceIndex) resolve(imp namespaceItem) (owners []string, ignore, ex
 // owned separates project names from libraries. A declared package wins over a
 // shared company prefix, unless the project itself declares the namespace.
 func (x *namespaceIndex) owned(name string) bool {
-	return ownedName(name, x.roots, x.sep) && !ownedName(name, x.packages, x.sep)
+	return x.names.local(name) && !ownedName(name, x.packages, x.sep)
+}
+
+// missingMember keeps App.Missing.Db.Open() and drops App.Current.Name when a
+// class named App is in reach.
+func (x *namespaceIndex) missingMember(imp namespaceItem) bool {
+	if imp.Value {
+		return false
+	}
+	first, _, _ := strings.Cut(imp.URI, x.sep)
+	for _, scope := range x.enclosing(imp.Scope) {
+		if len(x.types[x.join(scope, first)]) > 0 {
+			return false
+		}
+	}
+	for _, root := range x.names.roots {
+		if strings.HasPrefix(imp.URI, root+x.sep) && strings.Count(imp.URI[len(root):], x.sep) > 1 {
+			return !ownedName(imp.URI, x.packages, x.sep)
+		}
+	}
+	return false
 }
 
 // longerSpace requires the declared namespace to consume a written segment.
@@ -216,10 +264,11 @@ func namespaceFacts(ctx context.Context, req analyzerRequest, lang string) (read
 	if err != nil {
 		return nil, err
 	}
-	index := &namespaceIndex{php: lang == "php", sep: ".", types: map[string][]string{}, functions: map[string][]string{}, spaces: map[string][]string{}}
+	index := &namespaceIndex{php: lang == "php", sep: ".", types: map[string][]string{}, functions: map[string][]string{}, spaces: map[string][]string{}, duplicate: map[string]bool{}}
 	if index.php {
 		index.sep = "\\"
 	}
+	layers := newLayerMap(req.policy, "."+lang)
 	outputs := map[string]namespaceOutput{}
 	facts := map[string]*fileFacts{}
 	selected := map[string]bool{}
@@ -243,6 +292,7 @@ func namespaceFacts(ctx context.Context, req analyzerRequest, lang string) (read
 		for _, def := range data.Defs {
 			name := index.join(def.Scope, def.Name)
 			if space := index.key(def.Scope); def.Scope != "" && !seen["s:"+space] {
+				layers.learn(def.Scope, p, index.sep)
 				index.spaces[space] = append(index.spaces[space], p)
 				seen["s:"+space] = true
 			}
@@ -279,13 +329,15 @@ func namespaceFacts(ctx context.Context, req analyzerRequest, lang string) (read
 	if dec.Decode(new(any)) != io.EOF {
 		return nil, fmt.Errorf("invalid namespace output")
 	}
-	index.roots = projectRoots(index.spaces, index.sep, lang)
+	index.names = newProjectNames(index.spaces, index.sep, lang, layers)
 	if index.php {
-		index.roots = append(index.roots, composerRoots(req.tree, req.paths[:audited])...)
+		roots, libraries := composerNames(req.tree, req.paths[:audited])
+		index.names.roots = append(index.names.roots, roots...)
+		index.names.libraries = libraries
 	} else if index.packages, err = nugetPackages(ctx, req.tree); err != nil {
 		return nil, err
 	}
-	duplicate := map[string]bool{}
+	duplicate := index.duplicate
 	for id, d := range declared {
 		name, _, _ := strings.Cut(id, "`")
 		// Several projects may each extend the same library namespace.
@@ -331,7 +383,10 @@ func namespaceFacts(ctx context.Context, req analyzerRequest, lang string) (read
 				return nil, fmt.Errorf("namespace graph exceeds 50000 edges")
 			}
 			for _, owner := range owners {
-				f.imports = append(f.imports, sourceDependency{Import: imp.URI, TargetRel: owner, Line: imp.Line})
+				if imp.Kind == "simple" && owner == p {
+					continue
+				}
+				f.imports = append(f.imports, sourceDependency{Import: imp.URI, TargetRel: owner, Line: imp.Line, Implicit: imp.Kind == "simple"})
 			}
 		}
 	}
@@ -390,10 +445,10 @@ func phpInclude(from, target string, selected map[string]bool) ([]string, bool) 
 	return nil, resolved == "vendor" || strings.HasPrefix(resolved, "vendor/") || strings.Contains(resolved, "/vendor/")
 }
 
-// composerRoots reads only the declared PSR-4 and PSR-0 prefixes. Nothing in the
-// project is executed and an unreadable manifest simply adds no root.
-func composerRoots(tree scanTree, paths []string) []string {
-	var roots []string
+// composerNames reads only the declared PSR-4 and PSR-0 prefixes and the required
+// packages. Nothing in the project is executed and an unreadable manifest simply
+// adds no name.
+func composerNames(tree scanTree, paths []string) (roots, libraries []string) {
 	visited := map[string]bool{}
 	for _, p := range paths {
 		for dir := path.Dir(p); !visited[dir]; dir = path.Dir(dir) {
@@ -414,9 +469,17 @@ func composerRoots(tree scanTree, paths []string) []string {
 			var manifest struct {
 				Autoload    autoload `json:"autoload"`
 				AutoloadDev autoload `json:"autoload-dev"`
+
+				Require    map[string]json.RawMessage `json:"require"`
+				RequireDev map[string]json.RawMessage `json:"require-dev"`
 			}
 			if json.Unmarshal(data, &manifest) != nil {
 				continue
+			}
+			for _, packages := range []map[string]json.RawMessage{manifest.Require, manifest.RequireDev} {
+				for id := range packages {
+					libraries = append(libraries, id)
+				}
 			}
 			for _, prefixes := range []map[string]json.RawMessage{manifest.Autoload.PSR4, manifest.Autoload.PSR0, manifest.AutoloadDev.PSR4, manifest.AutoloadDev.PSR0} {
 				for prefix := range prefixes {
@@ -427,7 +490,7 @@ func composerRoots(tree scanTree, paths []string) []string {
 			}
 		}
 	}
-	return roots
+	return roots, libraries
 }
 
 var nugetReference = regexp.MustCompile(`<Package(?:Reference|Version)\s[^>]*(?:Include|Update)\s*=\s*"([A-Za-z0-9_.-]+)"`)
@@ -436,42 +499,15 @@ var nugetReference = regexp.MustCompile(`<Package(?:Reference|Version)\s[^>]*(?:
 func nugetPackages(ctx context.Context, tree scanTree) ([]string, error) {
 	seen := map[string]bool{}
 	var out []string
-	err := tree.walk(func(name string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if entry.IsDir() {
-			switch entry.Name() {
-			case ".git", "node_modules", ".devdoctor-state", "__pycache__", ".venv", "bin", "obj":
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if entry.Name() != "Directory.Packages.props" && !strings.HasSuffix(entry.Name(), ".csproj") || !entry.Type().IsRegular() {
-			return nil
-		}
-		rel, err := filepath.Rel(tree.root, name)
-		if err != nil {
-			return err
-		}
-		rel = filepath.ToSlash(rel)
-		if st, e := tree.stat(rel, true); e != nil || st.Size() > 1<<20 {
-			return nil
-		}
-		data, e := tree.readFile(rel)
-		if e != nil {
-			return nil
-		}
+	err := readManifests(ctx, tree, func(name string) bool {
+		return name == "Directory.Packages.props" || strings.HasSuffix(name, ".csproj")
+	}, func(_ string, data []byte) {
 		for _, m := range nugetReference.FindAllSubmatch(data, -1) {
 			if id := string(m[1]); !seen[id] {
 				seen[id] = true
 				out = append(out, id)
 			}
 		}
-		return nil
 	})
 	return out, err
 }

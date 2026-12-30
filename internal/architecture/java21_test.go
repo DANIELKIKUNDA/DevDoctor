@@ -37,7 +37,9 @@ func TestJavaStudioAdapter(t *testing.T) {
 	}{
 		{"clean", "// import app.infra.Db;\nclass Fee {}", 0, 0, 0},
 		{"cleanMembers", "class Fee { int x, amount; void show(Fee f){ this.x=f.amount; System.out.println(this.x); } }", 0, 0, 0},
-		{"outsidePackage", "class Fee { org.external.Db db; app.infrared.Db other; }", 0, 0, 0},
+		{"outsidePackage", "class Fee { org.external.Db db; }", 0, 0, 0},
+		// Not app.infra, but a name of this project that nothing declares.
+		{"outsidePackageMissing", "class Fee { app.infrared.Db other; }", 1, 0, 1},
 		{"qualified", "class Fee { app.infra.Db db; }", 1, 1, 0},
 		{"qualifiedStatic", "class Fee { int x=app.infra.Db.value; }", 1, 1, 0},
 		{"qualifiedUnknown", "class Fee { app.infra.Unknown db; }", 1, 0, 1},

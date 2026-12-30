@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -240,19 +241,19 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 	if err != nil {
 		return r, err
 	}
-	java, err := javaAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: javaFiles, outside: outside[".java"]})
+	java, err := javaAdapter.prepare(ctx, analyzerRequest{tree: tree, policy: p, paths: javaFiles, outside: outside[".java"]})
 	if err != nil {
 		return r, err
 	}
-	dart, err := dartAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: dartFiles, outside: outside[".dart"]})
+	dart, err := dartAdapter.prepare(ctx, analyzerRequest{tree: tree, policy: p, paths: dartFiles, outside: outside[".dart"]})
 	if err != nil {
 		return r, err
 	}
-	php, err := phpAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: phpFiles, outside: outside[".php"]})
+	php, err := phpAdapter.prepare(ctx, analyzerRequest{tree: tree, policy: p, paths: phpFiles, outside: outside[".php"]})
 	if err != nil {
 		return r, err
 	}
-	cs, err := csAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: csFiles, outside: outside[".cs"]})
+	cs, err := csAdapter.prepare(ctx, analyzerRequest{tree: tree, policy: p, paths: csFiles, outside: outside[".cs"]})
 	if err != nil {
 		return r, err
 	}
@@ -331,7 +332,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			kind := map[string]string{".dart": "DART", ".cs": "CSHARP", ".php": "PHP", ".vue": "VUE", ".svelte": "SVELTE"}[ext]
 			finding := Finding{Code: "ARCH_" + kind + "_INCOMPLETE", Severity: "error", File: rel, Message: kind + ": " + facts.directiveIssue}
 			for _, dep := range facts.imports {
-				if !dep.Platform && !dep.External && dep.TargetRel == "" {
+				if !dep.Platform && !dep.External && !dep.Generated && dep.TargetRel == "" {
 					finding.Line = dep.Line
 					finding.Import = dep.Import
 					break
@@ -344,7 +345,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			r.Violations++
 			finding := Finding{Code: "ARCH_JAVA_INCOMPLETE", Severity: "error", File: rel, Message: "Java: ambiguous or unresolved import, duplicate type, module or missing declaration"}
 			for _, dep := range facts.imports {
-				if !dep.Platform && !dep.External && dep.TargetRel == "" {
+				if !dep.Platform && !dep.External && !dep.Generated && dep.TargetRel == "" {
 					finding.Line, finding.Import = dep.Line, dep.Import
 					break
 				}
@@ -382,7 +383,14 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			if !isComponent(ext) && ext != ".py" && ext != ".java" && ext != ".dart" && ext != ".php" && ext != ".cs" && !p.TypeScriptAST {
 				return r, fmt.Errorf("file graph checks require typescript_ast for JS/TS")
 			}
+			// Neighbours of one namespace may refer to each other freely inside a
+			// layer. The same reference to another layer stays in the graph.
 			edges[rel] = deps
+			if slices.ContainsFunc(deps, func(d sourceDependency) bool { return d.Implicit }) {
+				edges[rel] = slices.DeleteFunc(slices.Clone(deps), func(d sourceDependency) bool {
+					return d.Implicit && classify.groupFor(d.TargetRel) == from
+				})
+			}
 		}
 		for i, dep := range deps {
 			if p.StrictLocalImports && (engine == scriptAdapter.id || isComponent(ext)) {
@@ -537,6 +545,8 @@ func matchInventoryAny(inventory SourceInventory, pattern string) bool {
 type sourceDependency struct {
 	Platform      bool
 	External      bool // declared by a library, not by this project
+	Generated     bool // absent output of a declared code generator
+	Implicit      bool // same namespace, no import statement
 	Import        string
 	TargetRel     string
 	ContextTarget string

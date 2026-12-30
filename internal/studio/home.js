@@ -68,7 +68,24 @@ async function pick(path) {
   const data = await call("pick", {path}, picker ? t("Choisissez le dossier dans la fenêtre qui vient de s’ouvrir.", "Choose the folder in the window that just opened.") : t("Lecture du projet…", "Reading the project…"));
   if (!data || data.cancelled) return;
   if (data.configured) return check({id: data.id});
-  setup(data.id, data.project);
+  if (data.shared) return shared(data.id, data.name);
+  setup(data.id, data.project, data.previous);
+}
+
+function shared(id, name) {
+  const question = t("Approuver les règles déjà présentes dans ce projet ?", "Approve the rules already present in this project?");
+  const accept = async () => {
+    if (!native && !confirm(question)) return;
+    const data = await call("adopt", {id, confirm: true, options: {assistants: true, commits: true, github: false}}, native ? t("Répondez dans la fenêtre qui vient de s’ouvrir.", "Answer in the window that just opened.") : t("Contrôle en cours…", "Checking…"));
+    if (data && !data.cancelled) result({id, name}, data);
+  };
+  show(
+    el("h1", {}, t("Ce projet a déjà ses règles", "This project already has its rules")),
+    el("p", {class: "lead"}, el("strong", {}, name), t(" : elles se trouvent dans .devdoctor/guard.json.", ": they are in .devdoctor/guard.json.")),
+    el("p", {}, t("Approuvez-les seulement si vous êtes responsable du projet ou si vous faites confiance à la personne qui les a écrites. Aucun problème nouveau ne sera toléré.", "Approve them only if you are in charge of the project or trust the person who wrote them. No new problem will be tolerated.")),
+    el("div", {class: "row"},
+      el("button", {type: "button", class: "primary", id: "adopt", onclick: accept}, t("Approuver et activer", "Approve and enable")),
+      el("button", {type: "button", class: "link", onclick: home}, t("Annuler", "Cancel"))));
 }
 
 function options(name, legend, choices, wide = "") {
@@ -80,15 +97,16 @@ function tick(id, checked, title, detail) {
   return el("label", {class: "option"}, el("input", {type: "checkbox", id, checked}), el("span", {}, title), el("small", {}, detail));
 }
 
-function setup(id, p) {
+function setup(id, p, previous) {
   const languages = [["web", "JavaScript / TypeScript"], ["python", "Python"], ["java", "Java"], ["csharp", "C#"], ["php", "PHP"], ["dart", "Dart / Flutter"]].map(([id, title]) => ({id, title}));
   const activate = async () => {
+    if (previous && !native && !confirm(t("Ce projet avait déjà des règles DevDoctor dans Git. Les remplacer ?", "This project already had DevDoctor rules in Git. Replace them?"))) return;
     const data = await call("setup", {
-      id, git: $("git")?.checked || false,
+      id, confirm: true, git: $("git")?.checked || false,
       setup: {model: chosen("model"), level: chosen("level"), language: chosen("language")},
       options: {assistants: $("assistants").checked, commits: $("commits")?.checked || false, github: $("github")?.checked || false},
     }, t("Installation et premier contrôle…", "Setting up and running the first check…"));
-    if (data) result({id, name: p.name}, data);
+    if (data && !data.cancelled) result({id, name: p.name}, data);
   };
   const git = p.git || p.new;
   show(
@@ -130,13 +148,16 @@ function result(p, data) {
   const facts = [t(`${r.files} fichiers contrôlés`, `${r.files} files checked`)];
   if (r.outside) facts.push(t(`${r.outside} hors des couches, non contrôlés`, `${r.outside} outside the layers, not checked`));
   if (r.libraries) facts.push(t(`${r.libraries} usages de bibliothèques`, `${r.libraries} library uses`));
+  if (r.generated) facts.push(t(`${r.generated} fichiers générés absents, non lus`, `${r.generated} generated files absent, not read`));
   if (r.known) facts.push(t(`${r.known} anciens problèmes tolérés`, `${r.known} earlier problems tolerated`));
   facts.push((r.duration_ms / 1000).toLocaleString(lang, {maximumFractionDigits: 1}) + " s");
   const act = async (name, question, waiting) => {
     if (question && !native && !confirm(question)) return;
     const next = await call(name, {id: p.id, confirm: true}, native && question ? t("Répondez dans la fenêtre qui vient de s’ouvrir.", "Answer in the window that just opened.") : waiting);
     if (!next || next.cancelled) return;
-    if (next.removed) home(); else result(p, next);
+    if (!next.removed) return result(p, next);
+    await home();
+    if (next.kept?.length) say(t("DevDoctor est retiré. Ces fichiers contiennent vos modifications et sont gardés : ", "DevDoctor is removed. These files contain your changes and are kept: ") + next.kept.join(", "));
   };
   const copy = el("button", {type: "button", class: "primary", id: "copy"}, t("Copier la correction pour mon IA", "Copy the fix for my AI"));
   copy.addEventListener("click", async () => {

@@ -320,8 +320,15 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 			}
 		}
 		// A unique parameterized route has the same contract obligations as a
-		// literal route. One path with a different verb is a method mismatch.
-		if variablePath(call.Path) && len(candidates) != 1 && !(len(candidates) == 0 && wrongMethodCount == 1 && !possible) {
+		// literal route. One path with a different verb is a method mismatch. When
+		// the variable may also hold a literal route of the same verb, nothing
+		// tells which contract applies, unless it is named like the parameter.
+		if possible && len(candidates) == 1 && namedLikeRoute(r.Declared[candidates[0]].Path, call) {
+			possible = false
+		}
+		call.Variables = nil
+		r.Calls[index].Variables = nil
+		if variablePath(call.Path) && (possible || len(candidates) != 1) && !(len(candidates) == 0 && wrongMethodCount == 1 && !possible) {
 			r.Calls[index].unresolved = true
 			r.Unresolved = append(r.Unresolved, Observation{File: call.File, Line: call.Line, Code: "CLIENT_DYNAMIC", Message: "Segment variable du chemin client non résolu."})
 			continue
@@ -402,6 +409,31 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 }
 func bucket(method, p string) string {
 	return fmt.Sprintf("%s:%d:%t", method, len(strings.Split(p, "/")), strings.HasSuffix(p, "/"))
+}
+
+// namedLikeRoute accepts /students/${studentId} for /students/:id, and refuses
+// /m/${action}: the second one may be a literal route such as /m/close.
+func namedLikeRoute(route string, call Call) bool {
+	r, c := strings.Split(route, "/"), strings.Split(call.Path, "/")
+	k := 0
+	for i, segment := range c {
+		if segment != "{*}" {
+			continue
+		}
+		if k >= len(call.Variables) || i >= len(r) || !param(r[i]) {
+			return false
+		}
+		name, wanted := call.Variables[k], strings.Trim(r[i], ":{}")
+		k++
+		short := func(s string) bool {
+			return strings.EqualFold(s, "id") || strings.HasSuffix(s, "Id") || strings.HasSuffix(s, "ID") || strings.HasSuffix(s, "_id")
+		}
+		plain := func(s string) string { return strings.ToLower(strings.ReplaceAll(s, "_", "")) }
+		if name == "" || plain(name) != plain(wanted) && !(short(name) && strings.EqualFold(wanted, "id")) && !(strings.EqualFold(name, "id") && short(wanted)) {
+			return false
+		}
+	}
+	return k > 0 && k == len(call.Variables)
 }
 
 // couldMatch compares paths of equal length when a client variable may hold any

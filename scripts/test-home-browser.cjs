@@ -38,7 +38,23 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await page.getByText('Remove DevDoctor from this project').click();
   await page.locator('#existing').waitFor();
   assert.equal(await page.locator('.projects').count(),0);
+  // Rules of a colleague: the page offers to approve them, never to replace them.
+  const layer=n=>`  ${n}:\n    paths: ["src/${n}/**"]\n`;
+  const rules=JSON.stringify({version:1,lang:'fr',model:'detected',level:'standard',accepted:[],policy:`version: 1\nrecursive_patterns: true\ngroups:\n${layer('domain')}${layer('infrastructure')}rules:\n  domain:\n    deny: ["infrastructure"]\n`});
+  fs.mkdirSync(path.join(root,'.devdoctor'));fs.writeFileSync(path.join(root,'.devdoctor/guard.json'),rules);
+  await page.locator('#existing').click();await page.locator('#adopt').waitFor();
+  assert.equal(await page.locator('#accept').count(),0);
+  if(process.env.DEVDOCTOR_ADOPT_SCREENSHOT)await page.screenshot({path:process.env.DEVDOCTOR_ADOPT_SCREENSHOT,fullPage:true});
+  await page.locator('#adopt').click();await state('green');
+  assert.equal(fs.readFileSync(path.join(root,'.devdoctor/guard.json'),'utf8'),rules);
+  // A personal note added afterwards survives the removal, and the page says so.
+  fs.appendFileSync(path.join(root,'AGENTS.md'),'\nmy note\n');
+  await page.locator('summary').click();await page.getByText('Remove DevDoctor from this project').click();
+  await page.locator('#message').waitFor();assert.match(await page.locator('#message').innerText(),/AGENTS\.md/);
+  assert.equal(fs.readFileSync(path.join(root,'AGENTS.md'),'utf8').trim(),'my note');
+  assert.equal(fs.readFileSync(path.join(root,'.devdoctor/guard.json'),'utf8'),rules);
+  fs.rmSync(path.join(root,'AGENTS.md'));fs.rmSync(path.join(root,'.devdoctor'),{recursive:true});
   assert.deepEqual(errors,[]);
-  console.log(`BROWSER PASS: new project ready in ${clicks} clicks and ${seconds.toFixed(1)} s, red on a forbidden import, green after the fix, full Studio, English, clean removal.`);
+  console.log(`BROWSER PASS: new project ready in ${clicks} clicks and ${seconds.toFixed(1)} s, red on a forbidden import, green after the fix, full Studio, English, clean removal, shared rules approved as they are.`);
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

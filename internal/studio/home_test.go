@@ -75,6 +75,72 @@ func TestHomeRejectsOtherOriginsAndUnknownProjects(t *testing.T) {
 	}
 }
 
+// Existing rules are approved as they are, or replaced by an explicit answer.
+func TestHomeNeverReplacesRulesSilently(t *testing.T) {
+	h, server, url := homeFixture(t)
+	root, err := guard.Canonical(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	put := func(name, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, name)), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, name), []byte(text), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"domain", "application", "infrastructure"} {
+		put(name+"/a.go", "package "+name+"\n")
+	}
+	d, err := Detect(context.Background(), root, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := d.Settings(SetupRequest{Model: "detected", Level: "standard"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	colleague := guard.Store{Dir: filepath.Join(h.settings, "Colleague")}
+	if _, err := colleague.Setup(context.Background(), root, c, guard.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	rules := filepath.Join(root, filepath.FromSlash(guard.ConfigFile))
+	before, _ := os.ReadFile(rules)
+	h.pick = func(bool) (string, error) { return root, nil }
+	answer, asked := false, 0
+	h.confirm = func(context.Context, string) (bool, error) { asked++; return answer, nil }
+	var picked struct {
+		ID     int
+		Shared bool
+	}
+	if code := homeCall(t, server, url, "pick", homeRequest{}, &picked); code != 200 || !picked.Shared {
+		t.Fatal(code, picked)
+	}
+	request := homeRequest{ID: picked.ID, Confirm: true, Setup: SetupRequest{Model: "basic", Level: "standard"}}
+	if code := homeCall(t, server, url, "setup", request, nil); code != http.StatusConflict {
+		t.Fatal("rules replaced:", code)
+	}
+	if code := homeCall(t, server, url, "adopt", homeRequest{ID: picked.ID}, nil); code != http.StatusConflict || asked != 0 {
+		t.Fatal("approved without a question:", code)
+	}
+	var reply struct {
+		Cancelled bool
+		Result    guard.Result
+	}
+	if homeCall(t, server, url, "adopt", request, &reply); !reply.Cancelled || asked != 1 || len(h.store.List()) != 0 {
+		t.Fatal("refusal ignored", reply)
+	}
+	answer = true
+	if homeCall(t, server, url, "adopt", request, &reply); reply.Result.State != guard.Green || reply.Result.Unverified {
+		t.Fatal(reply)
+	}
+	if after, _ := os.ReadFile(rules); !bytes.Equal(before, after) {
+		t.Fatal("rules changed")
+	}
+}
+
 func TestEveryNewProjectModelIsValid(t *testing.T) {
 	for language, base := range languageBases {
 		for _, model := range newModels(true) {

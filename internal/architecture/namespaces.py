@@ -79,6 +79,53 @@ def arity(node):
     return len(children(params)) if params else 0
 
 
+# Positions where a single identifier can only be a type.
+cs_type_parents = {"base_list", "type_argument_list", "attribute", "generic_name", "primary_constructor_base_type"}
+php_type_parents = {"named_type", "object_creation_expression", "base_clause", "class_interface_clause", "attribute"}
+
+
+def simple_type(node, field, php):
+    """Tell whether a one-word name is used as a type, not as a value or member."""
+    parent = node.parent
+    if parent is None:
+        return False
+    if php:
+        first = children(parent)[0] == node
+        return (parent.type in php_type_parents or field == "scope"
+                or parent.type == "class_constant_access_expression" and first
+                or parent.type == "binary_expression" and field == "right"
+                and any(c.type == "instanceof" for c in parent.children))
+    if parent.type == "generic_name" or parent.type == "attribute":
+        return children(parent)[0] == node
+    if parent.type == "qualified_name":
+        # Db.Inner names a nested type of Db, or a namespace.
+        outer = parent
+        while outer.parent and outer.parent.type == "qualified_name":
+            outer = outer.parent
+        return (children(parent)[0] == node and outer.parent is not None and outer.parent.type not in (
+            "namespace_declaration", "file_scoped_namespace_declaration", "using_directive"))
+    return (field in ("type", "returns") or parent.type in cs_type_parents
+            or parent.type in ("as_expression", "is_expression") and field == "right"
+            or parent.type == "member_access_expression" and field == "expression")
+
+
+def declared_names(ordered):
+    """Names a C# file gives to its own types and to its values or members.
+
+    "public Db Db { get; }" is common: a value never hides the type in a type
+    position, only at the start of an expression such as Db.Open().
+    """
+    local_types, values = set(), set()
+    for n in ordered:
+        if n.type in ("attribute", "qualified_name", "member_access_expression", "namespace_declaration",
+                      "file_scoped_namespace_declaration", "generic_name", "alias_qualified_name"):
+            continue
+        names = {c.text.decode() for i, c in enumerate(n.children)
+                 if c.type == "identifier" and n.field_name_for_child(i) in ("name", "left", "alias")}
+        (local_types if n.type in types or n.type in ("type_parameter", "using_directive") else values).update(names)
+    return local_types, values
+
+
 def scan_template(text):
     """A Blade view is HTML with short PHP expressions. Read fully qualified class
     names only; templates declare no type and need no opening tag."""
@@ -169,6 +216,24 @@ def scan(lang, text):
             alias = item.child_by_field_name("alias")
             aliases[(compact(alias) if alias else target.rpartition(sep)[2]).lower()] = target
             add(target, item, "type")
+    local_types, values = (set(), set()) if php else declared_names(ordered)
+    simple = set()
+    for parent in ordered:
+        for i, n in enumerate(parent.children):
+            if n.type != ("name" if php else "identifier"):
+                continue
+            if not simple_type(n, parent.field_name_for_child(i), php):
+                continue
+            name, scope = n.text.decode(), scope_of(n, root, sep)
+            if php:
+                if name.lower() in ("self", "static", "parent") or name.lower() in aliases:
+                    continue
+                name, scope = absolute(name, scope), ""
+            elif name in local_types or name in values and parent.type == "member_access_expression":
+                continue
+            if (name, scope) not in simple:
+                simple.add((name, scope))
+                add(name, n, "simple", scope)
     for n in ordered:
         if n.type == "extern_alias_directive":
             error = "indirect dependency"
@@ -207,6 +272,7 @@ def scan(lang, text):
             target = target.removeprefix("global::")
             if sep in target or n.type == "alias_qualified_name":
                 add(target, n, "member" if n.type == "member_access_expression" else "qualified", scope)
+                items[-1]["value"] = target.partition(sep)[0] in values | local_types
         if n.type == "using_directive":
             target = compact(children(n)[-1])
             scope = "" if target.startswith("global::") else scope_of(n, root, sep)

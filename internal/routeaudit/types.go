@@ -32,11 +32,13 @@ type Call struct {
 	unresolved bool
 	facts      *inputFacts
 	Shape      string `json:"body_shape,omitempty"`
-	Method     string `json:"method"`
-	Path       string `json:"path"`
-	File       string `json:"file"`
-	Line       int    `json:"line"`
-	Evidence   string `json:"evidence"`
+	// Names behind the variable segments, only used to match a route.
+	Variables []string `json:"variables,omitempty"`
+	Method    string   `json:"method"`
+	Path      string   `json:"path"`
+	File      string   `json:"file"`
+	Line      int      `json:"line"`
+	Evidence  string   `json:"evidence"`
 }
 
 type Match struct {

@@ -158,9 +158,9 @@ func TestInstallKeepsExistingFilesAndUninstallRestoresThem(t *testing.T) {
 		}
 	}
 	// A second run must not duplicate anything.
-	s.integrate(context.Background(), root, Config{Lang: "en"}, Options{Assistants: true, Commits: true, GitHub: true})
+	s.integrate(context.Background(), root, Options{Assistants: true, Commits: true, GitHub: true})
 	guide := read(t, root, "AGENTS.md")
-	if !strings.HasPrefix(guide, "# My rules\n\nSpeak French.\n") || strings.Count(guide, blockStart) != 1 || !strings.Contains(guide, "without being asked") {
+	if !strings.HasPrefix(guide, "# My rules\n\nSpeak French.\n") || strings.Count(guide, blockStart) != 1 || !strings.Contains(guide, "sans attendre") {
 		t.Fatal(guide)
 	}
 	var settings map[string]any
@@ -175,8 +175,8 @@ func TestInstallKeepsExistingFilesAndUninstallRestoresThem(t *testing.T) {
 	if !strings.Contains(read(t, root, workflow), "prepare-providers.sh") {
 		t.Fatal("workflow")
 	}
-	if err := s.Uninstall(context.Background(), root); err != nil {
-		t.Fatal(err)
+	if kept, err := s.Uninstall(context.Background(), root); err != nil || len(kept) > 0 {
+		t.Fatal(kept, err)
 	}
 	if status := git(t, root, "status", "--porcelain", "--untracked-files=all", "--", ".", ":!"+localHooks); status != "" {
 		t.Fatal("files left behind:\n", status)
@@ -217,7 +217,7 @@ func TestSharedRulesAreMarkedUnverified(t *testing.T) {
 		t.Fatal(err)
 	}
 	other := Store{filepath.Join(t.TempDir(), "Projects")}
-	if r := run(t, other, root, Green); !r.Unverified {
+	if r := run(t, other, root, Orange); !r.Unverified || len(r.Issues) != 1 || r.Issues[0].Code != "RULES_UNVERIFIED" {
 		t.Fatal(r)
 	}
 	empty := t.TempDir()

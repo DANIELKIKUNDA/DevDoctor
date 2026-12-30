@@ -140,3 +140,48 @@ func TestVariableActionIsNotWrongMethod(t *testing.T) {
 		t.Fatal(r.APIIssues)
 	}
 }
+
+func TestLiteralRouteCompetesWithVariable(t *testing.T) {
+	routes := func(verbs ...string) string {
+		server := "import Fastify from 'fastify';const app=Fastify();"
+		for _, v := range verbs {
+			server += "app." + v + ",async()=>({}));"
+		}
+		return server
+	}
+	both := routes("post('/m/:id'", "post('/m/close'")
+	for _, c := range []struct {
+		name, server, client string
+		dynamic, matched     int
+	}{
+		{"action", both, "fetch(`/m/${action}`,{method:'POST'});", 1, 0},
+		{"order", routes("post('/m/close'", "post('/m/:id'"), "fetch(`/m/${action}`,{method:'POST'});", 1, 0},
+		{"unnamed", both, "fetch(`/m/${next()}`,{method:'POST'});", 1, 0},
+		{"concatenated", both, "fetch(`/m/${ok ? 'close' : id}`,{method:'POST'});", 1, 0},
+		{"named like the parameter", both, "fetch(`/m/${meeting.id}`,{method:'POST'});", 0, 1},
+		{"identifier", both, "fetch(`/m/${encodeURIComponent(meetingId)}`,{method:'POST'});", 0, 1},
+		{"not an identifier", both, "fetch(`/m/${valid}`,{method:'POST'});", 1, 0},
+		{"other verb", routes("post('/m/:id'", "get('/m/close'"), "fetch(`/m/${action}`,{method:'POST'});", 0, 1},
+		{"other length", routes("post('/m/:id'", "post('/m/close/all'"), "fetch(`/m/${action}`,{method:'POST'});", 0, 1},
+		{"other prefix", routes("post('/m/:id'", "post('/n/close'"), "fetch(`/m/${action}`,{method:'POST'});", 0, 1},
+		{"later segment", routes("post('/m/:id/x'", "post('/m/close/x'"), "fetch(`/m/${action}/x`,{method:'POST'});", 1, 0},
+		{"literal call", both, "fetch('/m/close',{method:'POST'});", 0, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := scanReview(t, map[string]string{"backend/server.ts": c.server, "frontend/app.ts": c.client}, false)
+			dynamic := 0
+			for _, o := range r.Unresolved {
+				if o.Code == "CLIENT_DYNAMIC" {
+					dynamic++
+				}
+			}
+			if dynamic != c.dynamic || len(r.Matched) != c.matched || len(r.APIIssues) != 0 {
+				t.Fatal(r.Unresolved, r.Matched, r.APIIssues)
+			}
+			data, _ := json.Marshal(r)
+			if strings.Contains(string(data), "variables") {
+				t.Fatal("variable names exposed")
+			}
+		})
+	}
+}
