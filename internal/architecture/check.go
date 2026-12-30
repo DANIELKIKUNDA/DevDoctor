@@ -67,6 +67,9 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		}
 	}
 	var javaFiles, dartFiles, phpFiles, csFiles []string
+	// Local sources without an architecture group. They are never audited, but an
+	// import that reaches one of them is neither a library nor a missing file.
+	outside := map[string][]string{}
 	module := ""
 	if tree.projected == nil {
 		module = readModule(root)
@@ -119,6 +122,9 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 				r.Inventory.record(rel, "rejected")
 			} else {
 				r.Inventory.record(rel, "excluded")
+				if supported && d.Type().IsRegular() {
+					outside[ext] = append(outside[ext], rel)
+				}
 			}
 			return nil
 		}
@@ -165,6 +171,9 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		}
 		if len(fromGroups) == 0 && contextOwners[rel] == "" {
 			r.Inventory.record(rel, "unclassified")
+			if d.Type().IsRegular() {
+				outside[ext] = append(outside[ext], rel)
+			}
 			if coverageScope {
 				r.Violations++
 				r.Findings = append(r.Findings, Finding{Code: "ARCH_COVERAGE_UNCLASSIFIED", Severity: "error", File: rel, Message: "source belongs to the explicit coverage scope but matches no approved group or context"})
@@ -231,19 +240,19 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 	if err != nil {
 		return r, err
 	}
-	java, err := javaAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: javaFiles})
+	java, err := javaAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: javaFiles, outside: outside[".java"]})
 	if err != nil {
 		return r, err
 	}
-	dart, err := dartAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: dartFiles})
+	dart, err := dartAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: dartFiles, outside: outside[".dart"]})
 	if err != nil {
 		return r, err
 	}
-	php, err := phpAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: phpFiles})
+	php, err := phpAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: phpFiles, outside: outside[".php"]})
 	if err != nil {
 		return r, err
 	}
-	cs, err := csAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: csFiles})
+	cs, err := csAdapter.prepare(ctx, analyzerRequest{tree: tree, paths: csFiles, outside: outside[".cs"]})
 	if err != nil {
 		return r, err
 	}
@@ -322,7 +331,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			kind := map[string]string{".dart": "DART", ".cs": "CSHARP", ".php": "PHP", ".vue": "VUE", ".svelte": "SVELTE"}[ext]
 			finding := Finding{Code: "ARCH_" + kind + "_INCOMPLETE", Severity: "error", File: rel, Message: kind + ": " + facts.directiveIssue}
 			for _, dep := range facts.imports {
-				if !dep.Platform && dep.TargetRel == "" {
+				if !dep.Platform && !dep.External && dep.TargetRel == "" {
 					finding.Line = dep.Line
 					finding.Import = dep.Import
 					break
@@ -333,7 +342,14 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		if facts.javaLimited {
 			r.Inventory.record(rel, "limited")
 			r.Violations++
-			r.Findings = append(r.Findings, Finding{Code: "ARCH_JAVA_INCOMPLETE", Severity: "error", File: rel, Message: "Java: ambiguous or unresolved import, duplicate type, module or missing declaration"})
+			finding := Finding{Code: "ARCH_JAVA_INCOMPLETE", Severity: "error", File: rel, Message: "Java: ambiguous or unresolved import, duplicate type, module or missing declaration"}
+			for _, dep := range facts.imports {
+				if !dep.Platform && !dep.External && dep.TargetRel == "" {
+					finding.Line, finding.Import = dep.Line, dep.Import
+					break
+				}
+			}
+			r.Findings = append(r.Findings, finding)
 		}
 		if !p.TypeScriptAST && !isComponent(ext) && ext != ".java" && ext != ".dart" && ext != ".php" && ext != ".cs" && ext != ".py" && ext != ".go" {
 			r.Inventory.record(rel, "limited")
@@ -520,6 +536,7 @@ func matchInventoryAny(inventory SourceInventory, pattern string) bool {
 
 type sourceDependency struct {
 	Platform      bool
+	External      bool // declared by a library, not by this project
 	Import        string
 	TargetRel     string
 	ContextTarget string

@@ -17,6 +17,7 @@ type analyzerRequest struct {
 	tree     scanTree
 	policy   config.ArchitecturePolicy
 	paths    []string
+	outside  []string // existing local sources that the policy does not audit
 	readOnly map[string][]string
 	http     []string
 	effects  map[string]config.TypeScriptEffects

@@ -3,11 +3,15 @@ package architecture
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	_ "embed"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -87,13 +91,14 @@ func loadJavaFacts(ctx context.Context, req analyzerRequest) (readFacts, error) 
 	if err != nil {
 		return nil, fmt.Errorf("Java 21 parsing failed (JDK, syntax, size or timeout): %w", err)
 	}
-	return resolveJava(req.paths, string(output))
+	return resolveJava(req.paths, unauditedJava(req), string(output))
 }
 
-func resolveJava(paths []string, output string) (readFacts, error) {
+func resolveJava(paths []string, outside map[string]string, output string) (readFacts, error) {
 	facts := map[string]*fileFacts{}
 	types := map[string][]string{}
 	packages := map[string]bool{}
+	members := map[string][]string{}
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	for scanner.Scan() {
 		a := strings.Split(scanner.Text(), "\t")
@@ -116,19 +121,23 @@ func resolveJava(paths []string, output string) (readFacts, error) {
 		}
 		switch a[1] {
 		case "limited":
-			f.javaLimited = true
+			// package-info.java legitimately declares no type.
+			f.javaLimited = f.javaLimited || a[3] != "empty" || path.Base(p) != "package-info.java"
+		case "reflection":
+			sum := sha256.Sum256([]byte(a[3]))
+			f.unknown = append(f.unknown, unverifiableImport{Line: line, Fingerprint: hex.EncodeToString(sum[:])})
 		case "type":
 			if i := strings.LastIndexByte(a[3], '.'); i > 0 {
 				packages[a[3][:i]] = true
+				if m := members[a[3][:i]]; len(m) == 0 || m[len(m)-1] != p {
+					members[a[3][:i]] = append(m, p)
+				}
 			}
 			types[a[3]] = append(types[a[3]], p)
 		case "qualified":
 			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, TargetRel: ":qualified"})
 		case "import", "static", "platform":
-			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, Platform: a[1] == "platform"})
-			if a[1] == "static" {
-				f.imports[len(f.imports)-1].TargetRel = ":static"
-			}
+			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, TargetRel: ":" + a[1], Platform: a[1] == "platform"})
 		default:
 			return nil, fmt.Errorf("unexpected Java record")
 		}
@@ -143,40 +152,61 @@ func resolveJava(paths []string, output string) (readFacts, error) {
 			}
 		}
 	}
-	for _, f := range facts {
-		kept := f.imports[:0]
-		for i := range f.imports {
-			entry := f.imports[i]
-			if entry.TargetRel == ":qualified" && !hasProjectPrefix(entry.Import, packages) {
+	roots := projectRoots(packages, ".", "java")
+	remaining := 50000
+	for _, p := range paths {
+		f := facts[p]
+		var kept []sourceDependency
+		for _, d := range f.imports {
+			kind := d.TargetRel
+			d.TargetRel = ""
+			if d.Platform || kind == ":qualified" && !hasProjectPrefix(d.Import, packages) {
+				if d.Platform {
+					kept = append(kept, d)
+				}
 				continue
 			}
-			kept = append(kept, entry)
+			var owners []string
+			name, wildcard := strings.CutSuffix(d.Import, ".*")
+			if kind == ":import" && wildcard && packages[name] {
+				owners = members[name]
+			} else {
+				// A nested type, a static member or a field may follow the type name.
+				for {
+					if owners = types[name]; len(owners) > 0 || strings.Count(name, ".") < 1 {
+						break
+					}
+					name = name[:strings.LastIndexByte(name, '.')]
+				}
+				if len(owners) > 1 {
+					owners = nil
+				}
+			}
+			if len(owners) == 0 {
+				if target := unauditedTarget(d.Import, outside); target != "" {
+					d.TargetRel = target
+					kept = append(kept, d)
+					continue
+				}
+				// Nothing named java.* can come from a library.
+				d.External = !strings.HasPrefix(d.Import, "java.") && !ownedName(name0(d.Import), roots, ".")
+				f.javaLimited = f.javaLimited || !d.External
+				kept = append(kept, d)
+				continue
+			}
+			remaining -= len(owners)
+			if remaining < 0 {
+				return nil, fmt.Errorf("Java graph exceeds 50000 edges")
+			}
+			for _, owner := range owners {
+				if owner == p {
+					continue
+				}
+				d.TargetRel = owner
+				kept = append(kept, d)
+			}
 		}
 		f.imports = kept
-		for i := range f.imports {
-			d := &f.imports[i]
-			if d.Platform {
-				continue
-			}
-			key := d.Import
-			if d.TargetRel == ":qualified" {
-				// A static method/field may follow the type name.
-				for len(types[key]) == 0 && strings.Count(key, ".") > 1 {
-					key = key[:strings.LastIndexByte(key, '.')]
-				}
-			}
-			if d.TargetRel == ":static" {
-				if j := strings.LastIndexByte(key, '.'); j >= 0 {
-					key = key[:j]
-				}
-			}
-			d.TargetRel = ""
-			if owners := types[key]; len(owners) == 1 {
-				d.TargetRel = owners[0]
-			} else {
-				f.javaLimited = true
-			}
-		}
 	}
 	return func(p string) (fileFacts, error) {
 		if f := facts[p]; f != nil {
@@ -185,3 +215,51 @@ func resolveJava(paths []string, output string) (readFacts, error) {
 		return fileFacts{}, fmt.Errorf("unknown Java file")
 	}, nil
 }
+
+var javaPackage = regexp.MustCompile(`(?m)^[ \t]*package[ \t]+([\w.]+)[ \t]*;`)
+
+// unauditedJava maps package.Type, and package.*, to local sources that have no
+// architecture group. Only the package line is read; nothing is compiled.
+func unauditedJava(req analyzerRequest) map[string]string {
+	out := map[string]string{}
+	remaining := int64(16 << 20)
+	for i, p := range req.outside {
+		st, err := req.tree.stat(p, true)
+		if i >= 20000 || err != nil || !st.Mode().IsRegular() || st.Size() > 2<<20 || st.Size() > remaining {
+			continue
+		}
+		data, err := req.tree.readFile(p)
+		if err != nil {
+			continue
+		}
+		remaining -= st.Size()
+		if m := javaPackage.FindSubmatch(data); m != nil {
+			for _, name := range []string{string(m[1]) + "." + strings.TrimSuffix(path.Base(p), ".java"), string(m[1]) + ".*"} {
+				if out[name] == "" {
+					out[name] = p
+				}
+			}
+		}
+	}
+	return out
+}
+
+// unauditedTarget also accepts a nested type or a static member.
+func unauditedTarget(name string, outside map[string]string) string {
+	if target := outside[name]; target != "" {
+		return target
+	}
+	name = name0(name)
+	for {
+		if target := outside[name]; target != "" {
+			return target
+		}
+		i := strings.LastIndexByte(name, '.')
+		if i < 0 {
+			return ""
+		}
+		name = name[:i]
+	}
+}
+
+func name0(name string) string { return strings.TrimSuffix(name, ".*") }

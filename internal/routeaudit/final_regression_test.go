@@ -128,3 +128,15 @@ func TestAmbiguousVariablePath(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestVariableActionIsNotWrongMethod(t *testing.T) {
+	server := `import Fastify from 'fastify';const app=Fastify(); app.put('/m/:id',async()=>({}));app.post('/m/close',async()=>({}));`
+	r := scanReview(t, map[string]string{"backend/server.ts": server, "frontend/app.ts": "fetch(`/m/${action}`,{method:'POST'});"}, false)
+	if len(r.APIIssues) != 0 || len(r.Unresolved) != 1 || r.Unresolved[0].Code != "CLIENT_DYNAMIC" {
+		t.Fatal(r.APIIssues, r.Unresolved)
+	}
+	r = scanReview(t, map[string]string{"backend/server.ts": server, "frontend/app.ts": "fetch(`/m/${id}`,{method:'DELETE'});"}, false)
+	if len(r.APIIssues) != 1 || r.APIIssues[0].Code != "API_METHOD_MISMATCH" {
+		t.Fatal(r.APIIssues)
+	}
+}

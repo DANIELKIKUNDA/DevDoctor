@@ -2,6 +2,7 @@ package architecture
 
 import (
 	"context"
+	"slices"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 )
@@ -12,7 +13,10 @@ type evidenceKey struct{}
 
 type AnalyzerEvidence struct {
 	Platform int `json:"platform,omitempty"`
-	selected map[string]bool
+	// Libraries are counted and named, never silently dropped.
+	External      int      `json:"external,omitempty"`
+	ExternalNames []string `json:"external_names,omitempty"`
+	selected      map[string]bool
 
 	Contract int            `json:"contract"`
 	Files    map[string]int `json:"files"`
@@ -41,6 +45,13 @@ func (e *AnalyzerEvidence) record(engine, rel string, facts fileFacts, aliases m
 	for _, dep := range facts.imports {
 		if dep.Platform {
 			e.Platform++
+			continue
+		}
+		if dep.External {
+			e.External++
+			if len(e.ExternalNames) < 20 && !slices.Contains(e.ExternalNames, dep.Import) {
+				e.ExternalNames = append(e.ExternalNames, dep.Import)
+			}
 			continue
 		}
 		target := dep.TargetRel

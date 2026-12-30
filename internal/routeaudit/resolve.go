@@ -295,6 +295,7 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 		best := -1
 		methods := map[string]bool{}
 		wrongMethodCount := 0
+		possible := false
 		for _, i := range buckets[bucket("", call.Path)] {
 			work++
 			if work > 8000000 {
@@ -302,6 +303,8 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 			}
 			score, ok := matchPath(r.Declared[i].Path, call.Path)
 			if !ok {
+				// /m/${action} may be the literal route POST /m/close.
+				possible = possible || r.Declared[i].Method == call.Method && couldMatch(r.Declared[i].Path, call.Path)
 				continue
 			}
 			if method := r.Declared[i].Method; method != call.Method {
@@ -318,7 +321,7 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 		}
 		// A unique parameterized route has the same contract obligations as a
 		// literal route. One path with a different verb is a method mismatch.
-		if variablePath(call.Path) && len(candidates) != 1 && !(len(candidates) == 0 && wrongMethodCount == 1) {
+		if variablePath(call.Path) && len(candidates) != 1 && !(len(candidates) == 0 && wrongMethodCount == 1 && !possible) {
 			r.Calls[index].unresolved = true
 			r.Unresolved = append(r.Unresolved, Observation{File: call.File, Line: call.Line, Code: "CLIENT_DYNAMIC", Message: "Segment variable du chemin client non résolu."})
 			continue
@@ -400,6 +403,22 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 func bucket(method, p string) string {
 	return fmt.Sprintf("%s:%d:%t", method, len(strings.Split(p, "/")), strings.HasSuffix(p, "/"))
 }
+
+// couldMatch compares paths of equal length when a client variable may hold any
+// literal segment.
+func couldMatch(route, call string) bool {
+	r, c := strings.Split(route, "/"), strings.Split(call, "/")
+	if len(r) != len(c) {
+		return false
+	}
+	for i, v := range r {
+		if v != c[i] && (v == "" || c[i] == "" || !param(v) && !param(c[i])) {
+			return false
+		}
+	}
+	return true
+}
+
 func matchPath(route, call string) (int, bool) {
 	r, c := strings.Split(route, "/"), strings.Split(call, "/")
 	if len(r) != len(c) {

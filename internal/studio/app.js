@@ -113,6 +113,7 @@ function showEvidence(a){
  }
  holder.append(metrics);
  if(a.platform)holder.append(node('p',ui('Références de plateforme · ','Platform references · ')+a.platform));
+ if(a.external)holder.append(node('p',ui('Bibliothèques externes, non contrôlées · ','External libraries, not checked · ')+a.external+((a.external_names||[]).length?' ('+a.external_names.join(', ')+(a.external>a.external_names.length?', …':'')+')':'')));
  detail.append(label);
  if(limits){
   label.className='limited-count';

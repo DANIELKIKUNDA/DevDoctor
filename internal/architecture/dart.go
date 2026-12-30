@@ -12,6 +12,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -57,6 +58,7 @@ func findDartPackage(tree scanTree, dir string, cache map[string]dartPackage) da
 		if data, e := tree.readFile(p); e == nil && len(data) <= 256<<10 {
 			if m := dartName.FindAllSubmatch(data, 2); len(m) == 1 && len(dartNameKey.FindAll(data, 2)) == 1 {
 				pkg = dartPackage{dir, string(m[0][1]), dartDependencies(data)}
+				lockedDartPackages(tree, dir, pkg.deps)
 			}
 		}
 	}
@@ -146,7 +148,11 @@ func directiveParser(ctx context.Context, req analyzerRequest, lang, script, pre
 		}
 		var payload any = string(data)
 		if lang != "dart" {
-			payload = []string{lang, string(data)}
+			kind := lang
+			if strings.HasSuffix(p, ".blade.php") {
+				kind = "blade"
+			}
+			payload = []string{kind, string(data)}
 		}
 		if err := enc.Encode(payload); err != nil {
 			return nil, err
@@ -183,8 +189,19 @@ func loadDartFacts(ctx context.Context, req analyzerRequest) (readFacts, error) 
 	for _, p := range req.paths {
 		selected[p] = true
 	}
+	for _, p := range req.outside {
+		selected[p] = true
+	}
 	facts := map[string]fileFacts{}
 	cache := map[string]dartPackage{}
+	localPackages := map[string][]string{}
+	known := map[string]bool{}
+	for _, p := range append(slices.Clone(req.paths), req.outside...) {
+		if pkg := findDartPackage(req.tree, path.Dir(p), cache); pkg.name != "" && !known[pkg.root] {
+			known[pkg.root] = true
+			localPackages[pkg.name] = append(localPackages[pkg.name], pkg.root)
+		}
+	}
 	for _, p := range req.paths {
 		var out dartOutput
 		if err := dec.Decode(&out); err != nil {
@@ -200,17 +217,21 @@ func loadDartFacts(ctx context.Context, req analyzerRequest) (readFacts, error) 
 				pkg = findDartPackage(req.tree, path.Dir(p), cache)
 			}
 			target, platform := dartTarget(p, item.URI, pkg, selected)
+			external := false
 			if !platform && target == "" {
 				target, platform = linkedDartPackage(req.tree, pkg, item.URI, selected, cache)
 			}
 			if !platform && target == "" {
+				target, external = externalDart(p, item.URI, pkg, selected, localPackages)
+			}
+			if !platform && !external && target == "" {
 				f.directiveIssue = "unresolved directive"
 			}
 			// The library already points to its part. Avoid a synthetic reverse cycle.
 			if item.Owner && target != "" {
 				continue
 			}
-			f.imports = append(f.imports, sourceDependency{Import: item.URI, TargetRel: target, Line: item.Line, Platform: platform})
+			f.imports = append(f.imports, sourceDependency{Import: item.URI, TargetRel: target, Line: item.Line, Platform: platform, External: external})
 		}
 		facts[p] = f
 	}

@@ -1,7 +1,7 @@
 name: RC15 final regression
 on:
   push:
-    branches: [qualification/final]
+    branches: [qualification/final, "claude/**"]
 permissions:
   contents: read
 jobs:

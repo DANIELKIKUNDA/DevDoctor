@@ -142,11 +142,24 @@ func virtualEligible(entries []baselineTreeEntry) bool {
 	}
 	return true
 }
+
+// dependencyManifest names the files that tell a library from a local source.
+// The Git baseline must read the same ones as the working tree.
+func dependencyManifest(rel string) bool {
+	switch name := path.Base(rel); {
+	case name == "pubspec.yaml" || name == "pubspec.lock":
+		return dartEnabled()
+	case name == "composer.json" || name == "Directory.Packages.props" || strings.HasSuffix(name, ".csproj"):
+		return nsEnabled()
+	}
+	return false
+}
+
 func virtualSourceNeeded(rel string) bool {
-	return (dartEnabled() && path.Base(rel) == "pubspec.yaml") || supportedSourceExtension(strings.ToLower(filepath.Ext(rel)))
+	return dependencyManifest(rel) || supportedSourceExtension(strings.ToLower(filepath.Ext(rel)))
 }
 func baselineBlobNeeded(rel string) bool {
-	return (dartEnabled() && path.Base(rel) == "pubspec.yaml") || SourceLanguage(rel) != "" || filepath.Base(rel) == "go.mod" || filepath.Base(rel) == "go.sum"
+	return dependencyManifest(rel) || SourceLanguage(rel) != "" || filepath.Base(rel) == "go.mod" || filepath.Base(rel) == "go.sum"
 }
 func (v *virtualBaseline) lookup(rel string) (virtualEntry, bool) {
 	rel = filepath.ToSlash(filepath.Clean(filepath.FromSlash(rel)))

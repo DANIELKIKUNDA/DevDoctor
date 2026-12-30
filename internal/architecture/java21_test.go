@@ -46,8 +46,13 @@ func TestJavaStudioAdapter(t *testing.T) {
 		{"static", "import static app.infra.Db.value; class Fee {}", 1, 1, 0},
 		{"jdk", "import java.util.List; import static java.lang.Math.abs; class Fee {}", 0, 0, 0},
 		{"fakeJdk", "import java.util.UnknownExample; class Fee {}", 1, 0, 1},
-		{"unknown", "import missing.Type; class Fee {}", 1, 0, 1},
-		{"wildcard", "import app.infra.*; class Fee {}", 1, 0, 1},
+		{"library", "import org.springframework.stereotype.Service; import java.util.*; class Fee {}", 0, 0, 0},
+		{"unknown", "import app.missing.Type; class Fee {}", 1, 0, 1},
+		{"wildcard", "import app.infra.*; class Fee {}", 1, 1, 0},
+		{"wildcardMissing", "import app.missing.*; class Fee {}", 1, 0, 1},
+		{"platformNested", "import java.util.Map.Entry; import static java.util.Map.Entry.comparingByKey; class Fee {}", 0, 0, 0},
+		{"reflection", "class Fee { Object f() throws Exception { return Class.forName(\"app.infra.Db\"); } }", 1, 1, 0},
+		{"reflectionLibrary", "class Fee { Object f() throws Exception { return Class.forName(\"com.mysql.Driver\"); } }", 0, 0, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			put("domain/Fee.java", "package app.domain;\n"+tc.src)

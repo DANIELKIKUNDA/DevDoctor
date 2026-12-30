@@ -15,12 +15,16 @@ class ImportFacts {
         }
     }
     static boolean platform(String name) {
-        int dot=name.lastIndexOf('.');
-        if(dot<=0 || name.endsWith(".*")) return false;
-        String mod=modules.get(name.substring(0,dot));
-        if(mod==null) return false;
+        if(name.endsWith(".*") && modules.containsKey(name.substring(0,name.length()-2))) return true;
         var fs=java.nio.file.FileSystems.getFileSystem(java.net.URI.create("jrt:/"));
-        return java.nio.file.Files.isRegularFile(fs.getPath("/modules",mod,name.replace('.','/')+".class"));
+        // java.util.Map.Entry is stored as java/util/Map$Entry.class.
+        for(int dot=name.lastIndexOf('.'); dot>0; dot=name.lastIndexOf('.',dot-1)) {
+            String mod=modules.get(name.substring(0,dot));
+            if(mod==null) continue;
+            String type=name.substring(dot+1).replace(".*","").replace('.','$');
+            return java.nio.file.Files.isRegularFile(fs.getPath("/modules",mod,name.substring(0,dot).replace('.','/'),type+".class"));
+        }
+        return false;
     }
     static void emit(String file, String kind, long line, String value) {
         System.out.println(file+"\t"+kind+"\t"+line+"\t"+value);
@@ -45,6 +49,20 @@ class ImportFacts {
                         emit(id,"type",1,prefix+t.getSimpleName());
                     }
                 }
+                // Class.forName and loadClass name a type through text.
+                new TreeScanner<Void,Void>() {
+                    public Void visitMethodInvocation(MethodInvocationTree call, Void unused) {
+                        String method=call.getMethodSelect().toString();
+                        if((method.equals("Class.forName") || method.equals("java.lang.Class.forName") || method.endsWith(".loadClass")) && !call.getArguments().isEmpty()) {
+                            long line=unit.getLineMap().getLineNumber(positions.getStartPosition(unit,call));
+                            var arg=call.getArguments().get(0);
+                            if(arg instanceof LiteralTree lit && lit.getValue() instanceof String text) {
+                                if(text.matches("[\\w$]+(\\.[\\w$]+)+")) emit(id,"qualified",line,text.replace('$','.'));
+                            } else emit(id,"reflection",line,arg.toString().replaceAll("\\s+"," "));
+                        }
+                        return super.visitMethodInvocation(call,unused);
+                    }
+                }.scan(unit.getTypeDecls(),null);
                 // Inspect qualified references inside declarations, excluding package/import syntax.
                 new TreeScanner<Void,Void>() {
                     public Void visitMemberSelect(MemberSelectTree select, Void unused) {
@@ -66,7 +84,8 @@ class ImportFacts {
                         return super.visitMemberSelect(select,unused);
                     }
                 }.scan(unit.getTypeDecls(),null);
-                if(!declared || unit.getModule()!=null) emit(id,"limited",1,"-");
+                if(unit.getModule()!=null) emit(id,"limited",1,"module");
+                else if(!declared) emit(id,"limited",1,"empty");
                 for(var imp:unit.getImports()) {
                     long start=positions.getStartPosition(unit,imp);
                     String name=imp.getQualifiedIdentifier().toString();
