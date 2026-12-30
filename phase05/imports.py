@@ -45,7 +45,7 @@ def compact(node):
     return "".join(n.text.decode() for n in walk(node) if not n.child_count and not n.is_extra)
 
 
-def directives(root):
+def directives(root, forbidden):
     for node in walk(root):
         kind = node.type
         if kind in ("scoped_type_identifier", "scoped_identifier", "field_access",
@@ -55,6 +55,11 @@ def directives(root):
                     "namespace_use_clause", "namespace_use_declaration", "namespace_definition",
                     "namespace_declaration", "file_scoped_namespace_declaration", "scoped_identifier",
                     "scoped_type_identifier", "qualified_name", "member_access_expression", "field_access"):
+                # The standalone pilot only knows the requested forbidden segment.
+                if kind in ("qualified_name","alias_qualified_name","member_access_expression",
+                            "field_access","scoped_identifier","scoped_type_identifier") and "." in compact(node):
+                    if forbidden.casefold() not in compact(node).casefold().split("."):
+                        continue
                 yield node, None
         if kind == "import_declaration":
             parts = children(node)
@@ -116,7 +121,7 @@ def inspect_file(path, forbidden):
         if ext == ".php" and not any(n.type == "php_tag" for n in walk(root)):
             issues.append("no-php")
             return report
-        for n, target in directives(root):
+        for n, target in directives(root, forbidden):
             row, col = n.start_point
             if not target:
                 issues.append(f"unresolved:{row + 1}")

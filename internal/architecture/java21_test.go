@@ -36,9 +36,11 @@ func TestJavaStudioAdapter(t *testing.T) {
 		violations, local, limited int
 	}{
 		{"clean", "// import app.infra.Db;\nclass Fee {}", 0, 0, 0},
+		{"cleanMembers", "class Fee { int x, amount; void show(Fee f){ this.x=f.amount; System.out.println(this.x); } }", 0, 0, 0},
+		{"outsidePackage", "class Fee { org.external.Db db; app.infrared.Db other; }", 0, 0, 0},
 		{"qualified", "class Fee { app.infra.Db db; }", 1, 1, 0},
 		{"qualifiedStatic", "class Fee { int x=app.infra.Db.value; }", 1, 1, 0},
-		{"qualifiedUnknown", "class Fee { absent.infra.Db db; }", 1, 0, 1},
+		{"qualifiedUnknown", "class Fee { app.infra.Unknown db; }", 1, 0, 1},
 		{"direct", "import app.infra.Db; class Fee {}", 1, 1, 0},
 		{"repair", "record Fee(int amount) {}", 0, 0, 0},
 		{"static", "import static app.infra.Db.value; class Fee {}", 1, 1, 0},

@@ -30,6 +30,9 @@ func TestNamespaces(t *testing.T) {
 	for _, v := range []struct{ name, ext, src, code string }{
 		{"php-qualified", "php", `new \App\Infra\Store();`, "ARCH_DEPENDENCY_FORBIDDEN"},
 		{"php-unknown", "php", `new \Unknown\Store();`, "ARCH_PHP_INCOMPLETE"},
+		{"cs-members", "cs", "class Use { int x, amount; void Show(Use f){ this.x=f.amount; System.Console.WriteLine(this.x); } }", ""},
+		{"cs-other", "cs", "class Use { Other.Infra.Store s; App.Infrared.Store x; }", ""},
+		{"cs-local-unknown", "cs", "class Use { App.Infra.Unknown s; }", "ARCH_CSHARP_INCOMPLETE"},
 		{"cs-qualified", "cs", "class Use { global::App.Infra.Store s; }", "ARCH_DEPENDENCY_FORBIDDEN"},
 		{"cs-static-qualified", "cs", "class Use { void F(){ App.Infra.Store.Open(); } }", "ARCH_DEPENDENCY_FORBIDDEN"},
 		{"php-basic", "php", `use App\Infra\Store;`, "ARCH_DEPENDENCY_FORBIDDEN"},

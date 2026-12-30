@@ -114,6 +114,12 @@ Les commandes Go reprennent l’environnement de préparation ci-dessus. Les anc
 | Références sans import dans le pilote | Sortie 14 pour les trois langages | `python phase05/test_imports.py -v -k qualified_names` |
 | Noms Java complets et accès statiques | Dépendance locale ou couverture incomplète | `go test -count=1 -v ./internal/architecture -run TestJavaStudioAdapter` |
 | Noms PHP et C# complets | Dépendance interdite ou référence non résolue | `go test -count=1 -v ./internal/architecture -run TestNamespaces` |
-| Segments variables et ressources statiques | Appel variable non résolu, trace de forme conservée, fichier statique ignoré, vraie route absente signalée | `go test -count=1 -v ./internal/routeaudit -run TestVariablePathAndStaticAssets` |
+| Segments variables et ressources statiques | Route paramétrée unique vérifiée, chemin ambigu ou inconnu non résolu, fichier statique ignoré, vraie route absente signalée | `go test -count=1 -v ./internal/routeaudit -run TestVariablePathAndStaticAssets` |
 | enum scalaire et additionalProperties false | Requêtes et réponses, objets imbriqués et absence de valeur privée dans le rapport | `go test -count=1 -v ./internal/routeaudit -run TestClosedEnumContracts` |
 | Précontrôle IPv6 | Adresse avec crochets et essai local si IPv6 disponible | `go test -count=1 -v ./internal/preflight -run TestIPv6ServiceAddress` |
+| Accès ordinaires Java et C# | Aucun diagnostic sur this.x, f.amount et les sorties console | `go test -count=1 -v ./internal/architecture -run 'TestJavaStudioAdapter/cleanMembers\|TestNamespaces/cs-members'` |
+| Contrat sur URL variable | Méthode, requête et réponse contrôlées, ambiguïté signalée | `go test -count=1 -v ./internal/routeaudit -run 'TestVariableContract\|TestAmbiguousVariablePath'` |
+| Studio sur grand inventaire | 3 638 sources, 116 dossiers exclus, proposition de 3 637 à 3 638 sans changer l’approbation | `DEVDOCTOR_GRAPHICAL_BROWSER=1 go test -count=1 -v ./internal/studio -run TestPolicyUpgradeBrowserScale` |
+| Dialogues Windows sur machine de test jetable | Annulation, reprise et choix de langue | `DEVDOCTOR_TEST_DIALOGS=1 go test -count=1 -v ./internal/studio -run TestWindows` |
+
+Les commandes graphiques s’exécutent dans Bash. Définir DEVDOCTOR_CHROMIUM_PATH et DEVDOCTOR_PLAYWRIGHT_MODULE avec les chemins absolus du navigateur et de playwright-core comme dans le workflow. Le pilote Python autonome vérifie le segment interdit fourni. Le moteur utilise les paquets et espaces de noms déclarés dans les sources du projet.

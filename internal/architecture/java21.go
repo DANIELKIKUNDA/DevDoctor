@@ -93,6 +93,7 @@ func loadJavaFacts(ctx context.Context, req analyzerRequest) (readFacts, error) 
 func resolveJava(paths []string, output string) (readFacts, error) {
 	facts := map[string]*fileFacts{}
 	types := map[string][]string{}
+	packages := map[string]bool{}
 	scanner := bufio.NewScanner(strings.NewReader(output))
 	for scanner.Scan() {
 		a := strings.Split(scanner.Text(), "\t")
@@ -117,6 +118,9 @@ func resolveJava(paths []string, output string) (readFacts, error) {
 		case "limited":
 			f.javaLimited = true
 		case "type":
+			if i := strings.LastIndexByte(a[3], '.'); i > 0 {
+				packages[a[3][:i]] = true
+			}
 			types[a[3]] = append(types[a[3]], p)
 		case "qualified":
 			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, TargetRel: ":qualified"})
@@ -140,6 +144,15 @@ func resolveJava(paths []string, output string) (readFacts, error) {
 		}
 	}
 	for _, f := range facts {
+		kept := f.imports[:0]
+		for i := range f.imports {
+			entry := f.imports[i]
+			if entry.TargetRel == ":qualified" && !hasProjectPrefix(entry.Import, packages) {
+				continue
+			}
+			kept = append(kept, entry)
+		}
+		f.imports = kept
 		for i := range f.imports {
 			d := &f.imports[i]
 			if d.Platform {

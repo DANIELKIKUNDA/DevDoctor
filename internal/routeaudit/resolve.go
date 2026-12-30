@@ -284,7 +284,7 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 		}
 	}
 	work := 0
-	for _, call := range r.Calls {
+	for index, call := range r.Calls {
 		if len(r.APIIssues) > maxObservations {
 			return fmt.Errorf("trop de constats API")
 		}
@@ -294,6 +294,7 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 		candidates := []int{}
 		best := -1
 		methods := map[string]bool{}
+		wrongMethodCount := 0
 		for _, i := range buckets[bucket("", call.Path)] {
 			work++
 			if work > 8000000 {
@@ -305,6 +306,7 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 			}
 			if method := r.Declared[i].Method; method != call.Method {
 				methods[method] = true
+				wrongMethodCount++
 				continue
 			}
 			if score > best {
@@ -314,12 +316,11 @@ func matchRoutes(ctx context.Context, r *Report, p Policy) error {
 				candidates = append(candidates, i)
 			}
 		}
-		if variablePath(call.Path) {
+		// A unique parameterized route has the same contract obligations as a
+		// literal route. One path with a different verb is a method mismatch.
+		if variablePath(call.Path) && len(candidates) != 1 && !(len(candidates) == 0 && wrongMethodCount == 1) {
+			r.Calls[index].unresolved = true
 			r.Unresolved = append(r.Unresolved, Observation{File: call.File, Line: call.Line, Code: "CLIENT_DYNAMIC", Message: "Segment variable du chemin client non résolu."})
-			if len(candidates) == 1 {
-				call.Shape = ""
-				matched[candidates[0]] = append(matched[candidates[0]], call)
-			}
 			continue
 		}
 		if len(candidates) == 1 {

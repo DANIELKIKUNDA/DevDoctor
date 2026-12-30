@@ -29,13 +29,14 @@ type Route struct {
 }
 
 type Call struct {
-	facts    *inputFacts
-	Shape    string `json:"body_shape,omitempty"`
-	Method   string `json:"method"`
-	Path     string `json:"path"`
-	File     string `json:"file"`
-	Line     int    `json:"line"`
-	Evidence string `json:"evidence"`
+	unresolved bool
+	facts      *inputFacts
+	Shape      string `json:"body_shape,omitempty"`
+	Method     string `json:"method"`
+	Path       string `json:"path"`
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	Evidence   string `json:"evidence"`
 }
 
 type Match struct {

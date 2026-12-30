@@ -12,6 +12,19 @@ import (
 //go:embed namespaces.py
 var namespaceScript string
 
+// Ordinary member access is not a dependency. Require a complete declared
+// namespace/package prefix, not a substring such as App.Infra in App.Infrared.
+func hasProjectPrefix[T any](name string, scopes map[string]T) bool {
+	for i := 0; i < len(name); i++ {
+		if name[i] == '.' {
+			if _, ok := scopes[name[:i]]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func nsEnabled() bool { return os.Getenv("DEVDOCTOR_NS_PYTHON") != "" }
 
 var phpAdapter = analyzerAdapter{"php-use", 1, func(ctx context.Context, req analyzerRequest) (readFacts, error) {
@@ -92,6 +105,9 @@ func namespaceFacts(ctx context.Context, req analyzerRequest, lang string) (read
 			}
 			owners := types[key(imp.URI)]
 			if imp.Kind == "qualified" && sep == "." {
+				if !hasProjectPrefix(imp.URI, spaces) {
+					continue
+				}
 				target := imp.URI
 				for len(owners) == 0 && strings.Count(target, ".") > 1 {
 					target = target[:strings.LastIndexByte(target, '.')]

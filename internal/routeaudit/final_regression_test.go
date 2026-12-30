@@ -34,7 +34,7 @@ func TestVariablePathAndStaticAssets(t *testing.T) {
 		unresolved, calls, missing int
 	}{
 		{"segment", "fetch(`/fees/${id}`)", 1, 0, 0},
-		{"knownTemplate", "fetch(`/known/${id}`)", 1, 0, 0},
+		{"knownTemplate", "fetch(`/known/${id}`)", 0, 1, 0},
 		{"concat", "fetch('/fees/' + id)", 1, 0, 0},
 		{"static", "fetch('/version.json?v=3'); fetch('/static/icon.svg')", 0, 0, 0},
 		{"missing", "fetch('/unknown')", 0, 1, 1},
@@ -98,5 +98,33 @@ components:
 	data, _ := json.Marshal(r)
 	if strings.Contains(string(data), "privateValue") || strings.Contains(string(data), "body_shape") {
 		t.Fatal("literal exposed")
+	}
+}
+
+func TestVariableContract(t *testing.T) {
+	r := scanReview(t, map[string]string{
+		"backend/main.py": "from fastapi import FastAPI\napp=FastAPI()\n@app.post('/fees/{key}')\nasync def pay(key):\n    return {'ok':123}",
+		"frontend/app.ts": "import axios from 'axios'; axios.post(`/fees/${id}`,{amount:'wrong'}); fetch(`/fees/${id}`);",
+		"swagger.json":    `{"swagger":"2.0","paths":{"/fees/{id}":{"post":{"parameters":[{"in":"body","name":"fee","required":true,"schema":{"type":"object","properties":{"amount":{"type":"number"}}}}],"responses":{"200":{"schema":{"type":"object","properties":{"ok":{"type":"boolean"}}}}}}}}}`,
+	}, true)
+	if len(r.Unresolved) != 0 || len(r.Matched) != 1 || r.ContractCalls != 1 || r.ResponseChecks != 1 || len(r.APIIssues) != 3 {
+		t.Fatal(r)
+	}
+	want := map[string]bool{"API_METHOD_MISMATCH": true, "API_TYPE_MISMATCH": true, "RESPONSE_TYPE_MISMATCH": true}
+	for _, issue := range r.APIIssues {
+		delete(want, issue.Code)
+	}
+	if len(want) > 0 {
+		t.Fatal(want, r.APIIssues)
+	}
+}
+
+func TestAmbiguousVariablePath(t *testing.T) {
+	r := scanReview(t, map[string]string{
+		"backend/server.ts": `import Fastify from 'fastify';const app=Fastify(); app.get('/fees/:id',async()=>({}));app.get('/fees/:name',async()=>({}));`,
+		"frontend/app.ts":   "fetch(`/fees/${id}`);",
+	}, false)
+	if len(r.Unresolved) != 1 || r.Unresolved[0].Code != "CLIENT_DYNAMIC" || len(r.APIIssues) != 0 || len(r.Matched) != 0 || len(r.Calls) != 0 {
+		t.Fatal(r)
 	}
 }

@@ -26,6 +26,10 @@ class Pilot(unittest.TestCase):
         self.check("X.php", r"<?php new \App\Infra\Db();", 14)
         self.check("X.cs", "class X { App.Infra.Db d; }", 14)
 
+    def test_clean_members(self):
+        self.check("X.java", "class X {int x,amount; void m(X f){this.x=f.amount;System.out.println(this.x);}}", 0)
+        self.check("X.cs", "class X {int x,amount; void M(X f){this.x=f.amount;System.Console.WriteLine(this.x);}}", 0)
+
     def test_java_static(self):
         r = self.check("X.java", "package org;\nimport static org.infra.Db.*;", 10, ["org.infra.Db.*"])
         self.assertEqual(r["files"][0]["imports"][0]["line"], 2)

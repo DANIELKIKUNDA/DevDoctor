@@ -290,11 +290,10 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 	if err = classifyAddressTraces(ctx, &r, parsed, js, files); err != nil {
 		return r, err
 	}
-	// Keep computed paths until traces have been attributed. A compatible
-	// server template is shape evidence only, not a concrete URL.
+	// Retain ambiguous paths for trace attribution only. Unique templates stay in Calls.
 	concrete := r.Calls[:0]
 	for _, c := range r.Calls {
-		if !variablePath(c.Path) {
+		if !c.unresolved {
 			concrete = append(concrete, c)
 		}
 	}
