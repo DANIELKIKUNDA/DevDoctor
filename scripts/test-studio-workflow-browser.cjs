@@ -12,6 +12,8 @@ const assert=require('node:assert/strict');
   page.on('response',r=>{
     if(r.request().method()==='POST')console.log('Studio POST',new URL(r.url()).pathname.split('/').pop(),r.status());
   });
+  // Windows clipboard uses CRLF, whereas textarea.value always uses LF.
+  const clipboardText=async()=> (await page.evaluate(()=>navigator.clipboard.readText())).replace(/\r\n/g,'\n');
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.goto(url);
   // Inventory and review share the scan lock. Approval may arrive first.
@@ -31,7 +33,7 @@ const assert=require('node:assert/strict');
   assert.match(report,/probe.py/);assert.match(report,/nouvelles violations : 2/);assert.doesNotMatch(report,/SELECT id/);
   await page.locator('#workflow-quick-report-copy').click();
   await waitText(page,'workflow-quick-report-copy-status','opi');
-  if((await page.locator('#workflow-quick-report-copy-status').textContent()).includes('Rapport copié'))assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),report);
+  if((await page.locator('#workflow-quick-report-copy-status').textContent()).includes('Rapport copié'))assert.equal(await clipboardText(),report);
   else assert.equal(await page.locator('#workflow-quick-report-text').evaluate(x=>x.value.slice(x.selectionStart,x.selectionEnd)),report);
   await page.locator('#workflow-quick-agent summary').click();
   const prompt=await page.locator('#workflow-quick-agent-text').inputValue();
@@ -41,7 +43,7 @@ const assert=require('node:assert/strict');
   assert.equal(await page.locator('#review-result').isVisible(),false);
   await page.locator('#workflow-quick-copy').click();
   await waitText(page,'workflow-quick-copy-status','opi');
-  if((await page.locator('#workflow-quick-copy-status').textContent()).includes('Instruction copiée'))assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),prompt);
+  if((await page.locator('#workflow-quick-copy-status').textContent()).includes('Instruction copiée'))assert.equal(await clipboardText(),prompt);
   else assert.equal(await page.locator('#workflow-quick-agent-text').evaluate(x=>x.value.slice(x.selectionStart,x.selectionEnd)),prompt);
   // Test harness deliberately removes its disposable probe; Studio never writes it.
   fs.unlinkSync(probe);
