@@ -1,0 +1,33 @@
+from playwright.sync_api import sync_playwright
+from pathlib import Path
+import subprocess,os
+root=Path("run").resolve()
+env=dict(os.environ,DEVDOCTOR_COMPONENTS="1",DEVDOCTOR_TYPESCRIPT_MODULE=str(root/'providers/typescript.js'))
+with sync_playwright() as pl:
+ b=pl.chromium.launch(executable_path=os.getenv('CHROMIUM'),headless=True,args=['--disable-gpu'])
+ for project in ('Vue-Erreur','Svelte-Correction','Svelte-Erreur','Vue-Correction'):
+  for lang,width in [('fr',1366),('en',390)]:
+   p=subprocess.Popen(['run/devdoctor','--project',root/project,'--lang',lang,'studio'],env=env,stdout=subprocess.PIPE,text=True)
+   try:
+    url=p.stdout.readline().strip().split()[-1]
+    assert url.startswith('http://127.0.0.1:')
+    page=b.new_page(viewport={'width':width,'height':880})
+    page.set_default_timeout(16000)
+    page.on("pageerror",lambda err:print(str(err)))
+    page.goto(url)
+    page.wait_for_selector('#first-check')
+    print(project,lang,page.locator('#engine-status').inner_text(),flush=True)
+    assert page.locator('#instant').is_enabled()
+    with page.expect_response('**/trial',timeout=45000) as response:page.click('#instant')
+    assert response.value.ok,response.value.text()
+    info=response.value.json()
+    print(info['analysis'],info['findings'],flush=True)
+    assert info['violations']==int(project.endswith('Erreur')) and info['analysis']['unlinked']==0
+    if info['violations']:assert info['findings'][0]['line']==2 and info['findings'][0]['code']=='ARCH_DEPENDENCY_FORBIDDEN'
+    page.wait_for_selector('#trial-evidence p')
+    assert ('Trial finished' in page.locator('#trial-feedback').inner_text())==(lang=='en')
+    assert page.evaluate('document.documentElement.scrollWidth-innerWidth')==0
+    print('PASS',project,lang,width,flush=True)
+    page.close()
+   finally:p.terminate();p.wait()
+ b.close()
