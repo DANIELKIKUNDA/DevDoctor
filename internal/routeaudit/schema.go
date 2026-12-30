@@ -2,8 +2,12 @@ package routeaudit
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
 	"go.yaml.in/yaml/v3"
 	"io"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,6 +56,13 @@ func decodeYAML(raw []byte) object {
 			}
 			return a, true
 		case yaml.ScalarNode:
+			if n.Tag == "!!int" || n.Tag == "!!float" {
+				var number float64
+				if n.Decode(&number) != nil || math.IsNaN(number) || math.IsInf(number, 0) {
+					return nil, false
+				}
+				return number, true
+			}
 			if n.Tag == "!!bool" {
 				return strings.EqualFold(n.Value, "true"), true
 			}
@@ -69,7 +80,33 @@ func decodeYAML(raw []byte) object {
 	return obj(v)
 }
 
+// The parser sends fingerprints only. Never include enum values in findings.
+func scalarID(value any) (string, bool) {
+	var raw []byte
+	switch x := value.(type) {
+	case string:
+		raw = []byte("s" + x)
+	case bool:
+		raw = []byte(strconv.FormatBool(x))
+	case nil:
+		raw = []byte("null")
+	case float64:
+		if math.Abs(x) > 9007199254740991 {
+			return "", false
+		}
+		if x == 0 {
+			x = 0
+		}
+		raw = binary.BigEndian.AppendUint64([]byte("n"), math.Float64bits(x))
+	default:
+		return "", false
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw)), true
+}
+
 type shapeRule struct {
+	closed   bool
+	enum     map[string]bool
 	kind     string
 	required bool
 	nullable bool
@@ -93,6 +130,20 @@ func schemaTree(doc object, x any) (*shapeRule, bool) {
 			}
 		}
 		n := &shapeRule{kind: str(s["type"]), nullable: s["nullable"] == true}
+		if raw, exists := s["enum"]; exists {
+			list, ok := raw.([]any)
+			if !ok || len(list) == 0 || len(list) > 256 || n.kind == "object" || n.kind == "array" {
+				return nil
+			}
+			n.enum = map[string]bool{}
+			for _, v := range list {
+				id, ok := scalarID(v)
+				if !ok {
+					return nil
+				}
+				n.enum[id] = true
+			}
+		}
 		switch n.kind {
 		case "array":
 			n.item = parse(s["items"], depth+1)
@@ -102,7 +153,11 @@ func schemaTree(doc object, x any) (*shapeRule, bool) {
 		case "object":
 			n.children = map[string]*shapeRule{}
 			props := obj(s["properties"])
-			if len(props) == 0 || len(props) > 64 {
+			n.closed = s["additionalProperties"] == false
+			if s["properties"] != nil && props == nil {
+				return nil
+			}
+			if len(props) == 0 && !n.closed || len(props) > 64 {
 				return nil
 			}
 			for name, v := range props {
@@ -184,6 +239,15 @@ func (r *Report) compareShape(c Call, rule *shapeRule, response bool) {
 			issue("BODY_UNKNOWN", k)
 			return
 		}
+		if n.enum != nil {
+			if id := fields["@"+k]; id == "" {
+				issue("BODY_UNKNOWN", k)
+				return
+			} else if !n.enum[id] {
+				issue("ENUM_MISMATCH", k)
+				return
+			}
+		}
 		if got == "null" && n.nullable {
 			return
 		}
@@ -201,6 +265,26 @@ func (r *Report) compareShape(c Call, rule *shapeRule, response bool) {
 			}
 		}
 		if got == "object" {
+			if n.closed {
+				prefix := ""
+				if k != "$" {
+					prefix = k + "."
+				}
+				var extras []string
+				for field := range fields {
+					name, found := strings.CutPrefix(field, prefix)
+					if !found || name == "$" || strings.HasPrefix(name, "@") || strings.ContainsAny(name, ".[") {
+						continue
+					}
+					if n.children[name] == nil {
+						extras = append(extras, field)
+					}
+				}
+				sort.Strings(extras)
+				for _, field := range extras {
+					issue("ADDITIONAL_PROPERTY", field)
+				}
+			}
 			for _, name := range n.keys {
 				key := name
 				if k != "$" {

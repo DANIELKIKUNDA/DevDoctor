@@ -1,6 +1,7 @@
 // Static TypeScript AST inspection. Only the separately trusted parser is
 // required. No candidate module, package.json, config or imports are executed.
 const fs = require("node:fs");
+const {createHash}=require("node:crypto");
 const ts = require(process.argv[1]);
 const sources = JSON.parse(fs.readFileSync(0,"utf8"));
 const result = Object.create(null);
@@ -67,7 +68,7 @@ function scan(file,item){
   }
   function objectShape(body){
     if(!body)return "";
-    const fields=new Map();
+    const fields=new Map(), ids=[];
     function visit(v,k,depth){
       if(depth>8||fields.size>=256||fields.has(k))return false;
       v=unwrap(v);
@@ -86,12 +87,23 @@ function scan(file,item){
         for(let i=0;i<v.elements.length;i++)if(ts.isSpreadElement(v.elements[i])||!visit(v.elements[i],k+"["+i+"]",depth+1))return false;
       }else{
         const num=ts.isNumericLiteral(v)?v:ts.isPrefixUnaryExpression(v)&&v.operator===ts.SyntaxKind.MinusToken&&ts.isNumericLiteral(v.operand)?v.operand:null;
+        let raw;
+        if(num){
+          const value=Number(num.text)*(v===num?1:-1);
+          if(Number.isFinite(value)&&Math.abs(value)<=Number.MAX_SAFE_INTEGER){
+            raw=Buffer.alloc(9);raw[0]=110;raw.writeDoubleBE(value||0,1);
+          }
+        }else if(literal(v)!==null)raw="s"+literal(v);
+        else if(v.kind===ts.SyntaxKind.TrueKeyword)raw="true";
+        else if(v.kind===ts.SyntaxKind.FalseKeyword)raw="false";
+        else if(v.kind===ts.SyntaxKind.NullKeyword)raw="null";
+        if(raw!==undefined)ids.push("@"+k+":"+createHash("sha256").update(raw).digest("hex"));
         fields.set(k,num?(Number.isInteger(Number(num.text))?"integer":"number"):literal(v)!==null?"string":[ts.SyntaxKind.TrueKeyword,ts.SyntaxKind.FalseKeyword].includes(v.kind)?"boolean":v.kind===ts.SyntaxKind.NullKeyword?"null":"?");
       }
       return true;
     }
     if(!visit(body,"$",0)||fields.get("$")==="?")return "";
-    return Array.from(fields,([k,v])=>k+":"+v).join(" ");
+    return Array.from(fields,([k,v])=>k+":"+v).concat(ids).join(" ");
   }
   function responseInfo(owner,n){
     const handler=n.arguments[n.arguments.length-1];

@@ -1,0 +1,67 @@
+name: RC15 final regression
+on:
+  push:
+    branches: [qualification/final]
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.11'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install parsers
+        run: |
+          python -m pip install --only-binary=:all: -r phase05/requirements.txt
+          python - <<'PY'
+          import os,sys
+          from pathlib import Path
+          deps=Path(os.environ['RUNNER_TEMP'])/'providers'
+          deps.mkdir(exist_ok=True)
+          with open(os.environ['GITHUB_ENV'],'a',encoding='utf8') as f:
+              print('DEVDOCTOR_NS_PYTHON='+sys.executable,file=f)
+              print('DEVDOCTOR_DART_PYTHON='+sys.executable,file=f)
+              print('DEVDOCTOR_TYPESCRIPT_MODULE='+str(deps/'typescript.js'),file=f)
+          PY
+          npm install --prefix "$RUNNER_TEMP/providers" --no-audit --no-fund --ignore-scripts typescript@5.8.3
+          cp "$RUNNER_TEMP/providers/node_modules/typescript/lib/typescript.js" "$RUNNER_TEMP/providers/typescript.js"
+      - name: Independent import pilot
+        run: python phase05/test_imports.py -v
+      - name: Targeted Go regressions
+        if: success() || failure()
+        run: |
+          go test -v -count=1 ./internal/architecture ./internal/routeaudit ./internal/preflight -run '^(TestNamespaces|TestJavaStudioAdapter|TestVariablePathAndStaticAssets|TestClosedEnumContracts|TestIPv6ServiceAddress)$' | tee "$RUNNER_TEMP/regressions.log"
+          test "$(grep -c '^--- PASS:' "$RUNNER_TEMP/regressions.log")" -eq 5
+          ! grep -q -- '--- SKIP:' "$RUNNER_TEMP/regressions.log"
+      - name: Build Vue and Svelte parser
+        working-directory: phase05/components
+        if: success() || failure()
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install esbuild extract.cjs --bundle --platform=node --format=cjs --minify --legal-comments=inline --outfile="$RUNNER_TEMP/providers/components.cjs"
+      - name: Go suite
+        if: success() || failure()
+        run: go test -count=1 ./...

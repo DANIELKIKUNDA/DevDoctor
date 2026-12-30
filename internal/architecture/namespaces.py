@@ -72,6 +72,18 @@ def scan(lang, text):
         if n.type in ("include_expression", "include_once_expression", "require_expression",
                       "require_once_expression", "use_declaration", "extern_alias_directive"):
             error = "indirect dependency"
+        if n.type in ("qualified_name", "alias_qualified_name", "member_access_expression", "relative_name"):
+            parent = n.parent
+            if parent and parent.type in ("qualified_name", "alias_qualified_name", "member_access_expression"):
+                continue
+            if parent and parent.type in ("namespace_declaration", "file_scoped_namespace_declaration",
+                                          "namespace_use_clause", "using_directive", "namespace_definition"):
+                continue
+            if not php and n.type == "member_access_expression" and not children(n):
+                continue
+            target = compact(n).lstrip(sep).removeprefix("global::")
+            if sep in target or n.type in ("relative_name", "alias_qualified_name"):
+                items.append([target, n.start_point.row + 1, "qualified"])
         if n.type == "namespace_use_declaration":
             group = n.child_by_field_name("body")
             prefix = compact(children(n)[0]) + sep if group else ""

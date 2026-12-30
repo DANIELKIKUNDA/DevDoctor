@@ -91,6 +91,13 @@ func namespaceFacts(ctx context.Context, req analyzerRequest, lang string) (read
 				return nil, fmt.Errorf("invalid namespace import")
 			}
 			owners := types[key(imp.URI)]
+			if imp.Kind == "qualified" && sep == "." {
+				target := imp.URI
+				for len(owners) == 0 && strings.Count(target, ".") > 1 {
+					target = target[:strings.LastIndexByte(target, '.')]
+					owners = types[key(target)]
+				}
+			}
 			if imp.Kind == "namespace" {
 				owners = spaces[imp.URI]
 			} else if imp.Kind == "alias" && len(spaces[imp.URI]) > 0 {

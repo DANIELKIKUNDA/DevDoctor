@@ -229,6 +229,17 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 		for _, c := range p.Calls {
 			c.File = f
 			c.Path = clientPath(c.Path)
+			variable := false
+			for _, s := range strings.Split(c.Path, "/") {
+				if param(s) {
+					variable = true
+					break
+				}
+			}
+			if variable {
+				r.Unresolved = append(r.Unresolved, Observation{File: f, Line: c.Line, Code: "CLIENT_DYNAMIC", Message: "Segment variable du chemin client non résolu."})
+				continue
+			}
 			if c.Path == "" || !httpMethod(c.Method) {
 				r.Unresolved = append(r.Unresolved, Observation{File: f, Line: c.Line, Code: "CLIENT_DYNAMIC", Message: "Chemin ou méthode du client non vérifiable."})
 				continue
@@ -249,6 +260,28 @@ func Scan(ctx context.Context, project string, policy Policy) (Report, error) {
 		policy.ops = r.loadSpec(root)
 		r.checkResponses(policy.ops)
 	}
+	// A declared JSON endpoint is still an API. Ignore undeclared asset reads only.
+	declared := map[string]bool{}
+	for _, d := range r.Declared {
+		if d.Resolved {
+			declared[d.Path] = true
+		}
+	}
+	calls := r.Calls[:0]
+	for _, c := range r.Calls {
+		if (c.Method == "GET" || c.Method == "HEAD") && !declared[c.Path] {
+			switch strings.ToLower(filepath.Ext(c.Path)) {
+			case ".css", ".js", ".mjs", ".map", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".ico", ".webp", ".woff", ".woff2", ".webmanifest":
+				continue
+			case ".json":
+				if !strings.Contains(c.Path[1:], "/") || strings.HasPrefix(c.Path, "/assets/") || strings.HasPrefix(c.Path, "/static/") {
+					continue
+				}
+			}
+		}
+		calls = append(calls, c)
+	}
+	r.Calls = calls
 	if err = matchRoutes(ctx, &r, policy); err != nil {
 		return r, err
 	}

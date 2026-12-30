@@ -45,6 +45,27 @@ class ImportFacts {
                         emit(id,"type",1,prefix+t.getSimpleName());
                     }
                 }
+                // Inspect qualified references inside declarations, excluding package/import syntax.
+                new TreeScanner<Void,Void>() {
+                    public Void visitMemberSelect(MemberSelectTree select, Void unused) {
+                        var parts=new ArrayDeque<String>();
+                        ExpressionTree base=select;
+                        while(base instanceof MemberSelectTree m) {
+                            parts.addFirst(m.getIdentifier().toString());
+                            base=m.getExpression();
+                        }
+                        if(base instanceof IdentifierTree first) {
+                            parts.addFirst(first.getName().toString());
+                            String name=String.join(".",parts);
+                            if(!platform(name)) {
+                                long start=positions.getStartPosition(unit,select);
+                                emit(id,"qualified",unit.getLineMap().getLineNumber(start),name);
+                            }
+                            return null;
+                        }
+                        return super.visitMemberSelect(select,unused);
+                    }
+                }.scan(unit.getTypeDecls(),null);
                 if(!declared || unit.getModule()!=null) emit(id,"limited",1,"-");
                 for(var imp:unit.getImports()) {
                     long start=positions.getStartPosition(unit,imp);

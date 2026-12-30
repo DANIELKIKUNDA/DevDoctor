@@ -21,6 +21,11 @@ class Pilot(unittest.TestCase):
         self.assertEqual([i["target"] for i in report["files"][0]["imports"]], list(targets))
         return report
 
+    def test_qualified_names(self):
+        self.check("X.java", "class X { app.infra.Db d; }", 14)
+        self.check("X.php", r"<?php new \App\Infra\Db();", 14)
+        self.check("X.cs", "class X { App.Infra.Db d; }", 14)
+
     def test_java_static(self):
         r = self.check("X.java", "package org;\nimport static org.infra.Db.*;", 10, ["org.infra.Db.*"])
         self.assertEqual(r["files"][0]["imports"][0]["line"], 2)

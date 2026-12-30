@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -126,7 +127,7 @@ func Run(ctx context.Context, root, stateDir string, cfg config.PreflightConfig,
 				timeout = d
 			}
 		}
-		addr := fmt.Sprintf("%s:%d", req.Host, req.Port)
+		addr := net.JoinHostPort(req.Host, strconv.Itoa(req.Port))
 		c := Check{ID: "service." + id, Required: req.Required, Expected: addr}
 		conn, e := net.DialTimeout("tcp", addr, timeout)
 		if e == nil {

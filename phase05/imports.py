@@ -48,6 +48,14 @@ def compact(node):
 def directives(root):
     for node in walk(root):
         kind = node.type
+        if kind in ("scoped_type_identifier", "scoped_identifier", "field_access",
+                    "qualified_name", "relative_name", "alias_qualified_name", "member_access_expression"):
+            parent = node.parent
+            if parent and parent.type not in ("package_declaration", "import_declaration", "using_directive",
+                    "namespace_use_clause", "namespace_use_declaration", "namespace_definition",
+                    "namespace_declaration", "file_scoped_namespace_declaration", "scoped_identifier",
+                    "scoped_type_identifier", "qualified_name", "member_access_expression", "field_access"):
+                yield node, None
         if kind == "import_declaration":
             parts = children(node)
             name = compact(parts[0])

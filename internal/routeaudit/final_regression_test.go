@@ -1,0 +1,101 @@
+package routeaudit
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func scanReview(t *testing.T, files map[string]string, spec bool) Report {
+	t.Helper()
+	root := t.TempDir()
+	for name, src := range files {
+		p := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, err := Scan(context.Background(), root, Policy{UseSpec: spec})
+	if err != nil || len(r.Unsupported) > 0 || r.Coverage.FrontendAnalyzed != 1 {
+		t.Fatal(err, r)
+	}
+	return r
+}
+
+func TestVariablePathAndStaticAssets(t *testing.T) {
+	for _, tc := range []struct {
+		name, src                  string
+		unresolved, calls, missing int
+	}{
+		{"segment", "fetch(`/fees/${id}`)", 1, 0, 0},
+		{"concat", "fetch('/fees/' + id)", 1, 0, 0},
+		{"static", "fetch('/version.json?v=3'); fetch('/static/icon.svg')", 0, 0, 0},
+		{"missing", "fetch('/unknown')", 0, 1, 1},
+		{"realJSON", "fetch('/data.json')", 0, 1, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := scanReview(t, map[string]string{"backend/server.ts": `import Fastify from 'fastify'; const app=Fastify(); app.get('/data.json',async()=>({ok:true}));`, "frontend/request.ts": tc.src}, false)
+			if len(r.Unresolved) != tc.unresolved || len(r.Calls) != tc.calls || len(r.APIIssues) != tc.missing || tc.missing == 1 && r.APIIssues[0].Code != "API_ROUTE_NOT_FOUND" {
+				t.Fatal(r)
+			}
+		})
+	}
+}
+
+func TestClosedEnumContracts(t *testing.T) {
+	r := scanReview(t, map[string]string{
+		"backend/main.py": "from fastapi import FastAPI\napp=FastAPI()\n@app.post('/fees')\nasync def pay():\n    return {'state':'privateValue','nested':{'n':1,'extra':True}}",
+		"frontend/pay.ts": `import axios from 'axios';
+ axios.post('/fees',{state:'paid',nested:{n:1}});
+ axios.post('/fees',{state:'privateValue',nested:{n:2},unexpected:true});`,
+		"openapi.yaml": `openapi: 3.0.3
+paths:
+  /fees:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Fee'}
+      responses:
+        '200':
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Fee'}
+components:
+  schemas:
+    Fee:
+      type: object
+      additionalProperties: false
+      properties:
+        state: {type: string, enum: [paid, pending]}
+        nested:
+          type: object
+          additionalProperties: false
+          properties:
+            n: {type: integer, enum: [1, 3]}
+`}, true)
+	counts := map[string]int{}
+	for _, i := range r.APIIssues {
+		counts[i.Code]++
+	}
+	if r.ContractCalls != 2 || r.ResponseChecks != 1 || len(r.APIIssues) != 5 {
+		t.Fatal(r)
+	}
+	for code, n := range map[string]int{"API_ENUM_MISMATCH": 2, "RESPONSE_ENUM_MISMATCH": 1, "API_ADDITIONAL_PROPERTY": 1, "RESPONSE_ADDITIONAL_PROPERTY": 1} {
+		t.Run(code, func(t *testing.T) {
+			if counts[code] != n {
+				t.Fatal(counts)
+			}
+		})
+	}
+	data, _ := json.Marshal(r)
+	if strings.Contains(string(data), "privateValue") || strings.Contains(string(data), "body_shape") {
+		t.Fatal("literal exposed")
+	}
+}

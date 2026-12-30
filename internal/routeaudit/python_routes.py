@@ -1,5 +1,5 @@
 # Static FastAPI route inventory. Never execute or import the candidate.
-import ast
+import ast, hashlib, struct
 import base64
 import json
 import sys
@@ -7,6 +7,7 @@ import sys
 METHODS = {"get", "post", "put", "patch", "delete", "head", "options", "trace", "connect"}
 
 def response_shape(fn):
+    ids=[]
     body = fn.body
     if len(body) != 1 or not isinstance(body[0], ast.Return):
         return ""
@@ -27,12 +28,19 @@ def response_shape(fn):
             if len(value.elts)>64:return False
             for i,v in enumerate(value.elts):
                 if isinstance(v,ast.Starred) or not visit(v,f"{name}[{i}]",depth+1):return False
-        elif isinstance(value,ast.Constant):
+        elif isinstance(value,ast.Constant) or (isinstance(value,ast.UnaryOp) and isinstance(value.op,ast.USub) and isinstance(value.operand,ast.Constant) and type(value.operand.value) in (int,float)):
+            if isinstance(value,ast.UnaryOp):value=ast.Constant(-value.operand.value)
+            x=value.value
+            raw=None
+            if isinstance(x,str):raw=("s"+x).encode()
+            elif x is None or isinstance(x,bool):raw=json.dumps(x).encode()
+            elif type(x) in (int,float) and abs(x)<=9007199254740991:raw=b"n"+struct.pack(">d",x or 0)
+            if raw is not None:ids.append("@"+name+":"+hashlib.sha256(raw).hexdigest())
             fields[name]={str:"string",bool:"boolean",int:"integer",float:"number",type(None):"null"}.get(type(value.value),"?")
         else:fields[name]="?"
         return True
     if not visit(body[0].value,"$",0) or fields["$"]=="?":return ""
-    return " ".join(k+":"+v for k,v in fields.items())
+    return " ".join([k+":"+v for k,v in fields.items()]+ids)
 
 def arg(call, key, pos=None):
     for k in call.keywords:

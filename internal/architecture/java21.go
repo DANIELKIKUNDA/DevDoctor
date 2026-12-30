@@ -118,6 +118,8 @@ func resolveJava(paths []string, output string) (readFacts, error) {
 			f.javaLimited = true
 		case "type":
 			types[a[3]] = append(types[a[3]], p)
+		case "qualified":
+			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, TargetRel: ":qualified"})
 		case "import", "static", "platform":
 			f.imports = append(f.imports, sourceDependency{Import: a[3], Line: line, Platform: a[1] == "platform"})
 			if a[1] == "static" {
@@ -144,6 +146,12 @@ func resolveJava(paths []string, output string) (readFacts, error) {
 				continue
 			}
 			key := d.Import
+			if d.TargetRel == ":qualified" {
+				// A static method/field may follow the type name.
+				for len(types[key]) == 0 && strings.Count(key, ".") > 1 {
+					key = key[:strings.LastIndexByte(key, '.')]
+				}
+			}
 			if d.TargetRel == ":static" {
 				if j := strings.LastIndexByte(key, '.'); j >= 0 {
 					key = key[:j]
