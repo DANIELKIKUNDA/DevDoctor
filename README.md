@@ -1,5 +1,28 @@
 # DevDoctor
 
+> Your AI says it is done. DevDoctor checks.
+
+DevDoctor is a local tool that keeps AI coding assistants inside the architecture you chose. No account, no API key, no code sent anywhere.
+
+## Start in two minutes
+
+1. Start the program: double-click `devdoctor.exe` on Windows, or run `./devdoctor home`. The page opens in your browser.
+2. Choose an existing project or an empty folder. The recommended settings are already selected.
+3. Click **Accept and enable**.
+
+From then on, nobody has to ask for a check:
+
+| Moment | What happens |
+|---|---|
+| While the assistant works | Instructions and a skill tell Codex, Claude Code, Cursor and Copilot to run DevDoctor |
+| When Claude Code finishes a turn | DevDoctor runs by itself and sends the problems back for correction |
+| Before a Git commit | A commit that breaks a rule is refused |
+| On GitHub (optional) | A pull request is checked with the rules of its target branch |
+
+Existing problems are recorded on the first day. Only new ones block. Checked languages: JavaScript, TypeScript, Vue, Svelte, Python, Java, C#, PHP, Dart and Go.
+
+The rest of this page describes the complete engine.
+
 DevDoctor is a local, deterministic-first software project doctor for humans, coding agents and CI. It orchestrates existing development tools, normalizes their results, records evidence and refuses to certify claims it cannot prove.
 
 ## V1 capabilities

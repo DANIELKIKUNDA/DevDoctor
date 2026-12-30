@@ -49,6 +49,25 @@ type planReply struct {
 
 var instructionFiles = []string{"AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"}
 
+// planLayout lists the layers of a model and what each one must not use.
+func planLayout(profile string) (roles []string, blocked [][]string) {
+	switch profile {
+	case "clean-python", "clean-web", "clean":
+		return []string{"domain", "application", "infrastructure", "api"},
+			[][]string{{"application", "infrastructure", "api"}, {"infrastructure", "api"}, {"api"}, {"infrastructure"}}
+	case "mvvm":
+		return []string{"views", "viewmodels", "models", "services"},
+			[][]string{{"services"}, {"views"}, {"views", "viewmodels", "services"}, {"views", "viewmodels"}}
+	case "mvc-python", "mvc":
+		return []string{"views", "controllers", "models", "repositories"},
+			[][]string{{"repositories"}, {"views"}, {"views", "controllers", "repositories"}, {"views", "controllers"}}
+	case "components":
+		return []string{"pages", "components", "hooks", "services"},
+			[][]string{{"services"}, {"pages", "services"}, {"pages", "components"}, {"pages", "components", "hooks"}}
+	}
+	return nil, nil
+}
+
 func makePlan(in planInput) (*projectPlan, error) {
 	in.Pin = ""
 	en := in.Lang == "en"
@@ -57,20 +76,7 @@ func makePlan(in planInput) (*projectPlan, error) {
 	}
 	p := &projectPlan{Version: 1, Choices: in}
 	var blocked [][]string
-	switch in.Profile {
-	case "clean-python", "clean-web":
-		p.Roles = []string{"domain", "application", "infrastructure", "api"}
-		blocked = [][]string{{"application", "infrastructure", "api"}, {"infrastructure", "api"}, {"api"}, {"infrastructure"}}
-	case "mvvm":
-		p.Roles = []string{"views", "viewmodels", "models", "services"}
-		blocked = [][]string{{"services"}, {"views"}, {"views", "viewmodels", "services"}, {"views", "viewmodels"}}
-	case "mvc-python":
-		p.Roles = []string{"views", "controllers", "models", "repositories"}
-		blocked = [][]string{{"repositories"}, {"views"}, {"views", "controllers", "repositories"}, {"views", "controllers"}}
-	case "components":
-		p.Roles = []string{"pages", "components", "hooks", "services"}
-		blocked = [][]string{{"services"}, {"pages", "services"}, {"pages", "components"}, {"pages", "components", "hooks"}}
-	default:
+	if p.Roles, blocked = planLayout(in.Profile); p.Roles == nil {
 		return nil, errors.New("invalid profile")
 	}
 	py := strings.HasSuffix(in.Profile, "-python")

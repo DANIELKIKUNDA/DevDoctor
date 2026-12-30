@@ -19,5 +19,9 @@ func main() {
 		Stdout:  os.Stdout,
 		Stderr:  os.Stderr,
 	})
-	os.Exit(runner.Run(os.Args[1:]))
+	args := os.Args[1:]
+	if len(args) == 0 && doubleClicked() {
+		args = []string{"home"}
+	}
+	os.Exit(runner.Run(args))
 }

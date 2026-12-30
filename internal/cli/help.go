@@ -11,6 +11,10 @@ func printRootHelp(w io.Writer) {
 Usage:
   devdoctor [global options] <command>
 
+Start here:
+  home              Open DevDoctor in the browser: choose a project, accept, done
+  guard             Check the project with its approved rules (used by AI assistants)
+
 Commands:
   config validate   Strictly validate .devdoctor/devdoctor.yaml
   preflight         Verify environment readiness before expensive checks

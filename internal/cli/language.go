@@ -22,6 +22,10 @@ func (o globalOptions) rootHelp(w io.Writer) {
 	fmt.Fprint(w, `DevDoctor — Contrôle local des modifications logicielles
 Utilisation : devdoctor [options] commande
 
+Commencer ici :
+  home     Ouvrir DevDoctor dans le navigateur : choisir un projet, accepter
+  guard    Contrôler le projet avec ses règles approuvées (utilisé par les IA)
+
   architecture self-test         Tester le moteur sur des fichiers temporaires
   architecture review            Expliquer les écarts avec la référence approuvée
   architecture review-approved   Vérifier un manifeste externe et son empreinte

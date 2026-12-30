@@ -68,6 +68,7 @@ const (
 	mbDefaultNo   = 0x100
 	mbTaskModal   = 0x2000
 	mbForeground  = 0x10000
+	mbTopmost     = 0x40000 // the question must not open behind the browser
 	idYes         = 6
 	idNo          = 7
 )
@@ -87,7 +88,7 @@ func nativeMessage(text string, buttons uintptr) (uintptr, error) {
 		return 0, fmt.Errorf("message de confirmation invalide")
 	}
 	r, _, _ := messageBoxW.Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)),
-		buttons|mbQuestion|mbDefaultNo|mbTaskModal|mbForeground)
+		buttons|mbQuestion|mbDefaultNo|mbTaskModal|mbForeground|mbTopmost)
 	runtime.KeepAlive(body)
 	runtime.KeepAlive(title)
 	if r == 0 {
@@ -158,6 +159,28 @@ func init() {
 	}
 }
 
+var (
+	browseOnce sync.Once
+	browseProc uintptr
+)
+
+// Without this, Windows opens the folder window behind the browser that asked
+// for it, and the program looks frozen.
+func browseCallback() uintptr {
+	browseOnce.Do(func() {
+		user := syscall.NewLazyDLL("user32.dll") // already loaded from System32
+		position, foreground := user.NewProc("SetWindowPos"), user.NewProc("SetForegroundWindow")
+		browseProc = syscall.NewCallback(func(hwnd, msg, l, data uintptr) uintptr {
+			if msg == 1 { // BFFM_INITIALIZED
+				position.Call(hwnd, ^uintptr(0), 0, 0, 0, 0, 0x43) // HWND_TOPMOST, keep size and place, show
+				foreground.Call(hwnd)
+			}
+			return 0
+		})
+	})
+	return browseProc
+}
+
 func pickProjectFolder(en bool) (string, error) {
 	return pickFolderTitle(en, localized(en, "Sélectionnez le dossier racine de votre dépôt Git", "Select the root of your Git repository"))
 }
@@ -171,7 +194,7 @@ func pickFolderTitle(en bool, caption string) (string, error) {
 	defer oleUninitialize.Call()
 	display := make([]uint16, 260)
 	title := wide(caption)
-	info := browseInfo{displayName: &display[0], title: title, flags: 0x1 | 0x40 | 0x200}
+	info := browseInfo{displayName: &display[0], title: title, flags: 0x1 | 0x40, callback: browseCallback()}
 	item, _, _ := shBrowseForFolderW.Call(uintptr(unsafe.Pointer(&info)))
 	runtime.KeepAlive(info)
 	runtime.KeepAlive(display)

@@ -181,6 +181,10 @@ func (r *Runner) Run(args []string) int {
 			return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.preflight", "preflight does not accept positional arguments"))
 		}
 		return r.runPreflight(opts)
+	case "home":
+		return r.runHome(opts, commandArgs[1:])
+	case "guard":
+		return r.runGuard(opts, commandArgs[1:])
 	case "gate":
 		return r.runGate(opts, commandArgs[1:])
 	case "workflow":
