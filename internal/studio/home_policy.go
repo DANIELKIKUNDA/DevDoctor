@@ -275,7 +275,7 @@ func (d Detection) Settings(r SetupRequest, en bool) (guard.Config, []string, er
 
 func (d Detection) basicPolicy(strict bool) string {
 	var b strings.Builder
-	b.WriteString("version: 1\nrequire_coverage: true\nrecursive_patterns: true\ndynamic_imports: true\n")
+	b.WriteString("version: 1\nrequire_coverage: true\nrecursive_patterns: true\ndynamic_imports: true\ncheck_relative_imports: true\n")
 	if strict {
 		b.WriteString("deny_unverifiable_dynamic_imports: true\n")
 	}
@@ -309,7 +309,7 @@ func newPolicy(model, language string, on map[string]bool) (string, []string, er
 		return "", nil, fmt.Errorf("invalid model or language / modèle ou langage invalide")
 	}
 	var b strings.Builder
-	b.WriteString("version: 1\nrequire_coverage: true\nrecursive_patterns: true\ndynamic_imports: true\n")
+	b.WriteString("version: 1\nrequire_coverage: true\nrecursive_patterns: true\ndynamic_imports: true\ncheck_relative_imports: true\n")
 	if on["dynamic"] {
 		b.WriteString("deny_unverifiable_dynamic_imports: true\n")
 	}

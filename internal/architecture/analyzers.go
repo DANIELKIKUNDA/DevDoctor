@@ -77,7 +77,7 @@ func loadPythonFacts(ctx context.Context, req analyzerRequest) (readFacts, error
 			x.Imports = append(append([]pythonImport(nil), x.Imports...), x.DynamicImports...)
 			f.unknown = x.UnverifiableImports
 		}
-		f.imports = pythonDependencies(req.tree, rel, p.PythonRoots, x)
+		f.imports = pythonDependencies(req.tree, rel, p.PythonRoots, x, p.CheckRelativeImports)
 		emit := func(kind string, events []pythonSQL) {
 			for _, e := range events {
 				f.signals = append(f.signals, signal{kind, e.Line, "", e.Fingerprint})

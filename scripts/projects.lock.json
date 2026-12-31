@@ -1,0 +1,121 @@
+{
+  "flaskr": {
+    "repo": "pallets/flask",
+    "commit": "2c1b30d0503cfb064f1cb252e6614a06915a362a",
+    "prefix": "examples/tutorial/",
+    "files": {
+      "flaskr/__init__.py": "ecfe54451a0cb1cfb8aac26d0f65bdfc4b1fc5ccd7148f4ad38829a8ba26f03a",
+      "flaskr/auth.py": "a5ed5eaa05c6f6ee3e5bdb07b9e657a6e9320a115a68fd74b1cb4ac646680167",
+      "flaskr/blog.py": "c49c5f6e3db32d74bfac13633fd328ec904cb7159d76ca78f6956432076c1fd7",
+      "flaskr/db.py": "700f9d0a455bf79c9bf6de4f2784f13b96256faea19c15ddee71fb7957e14c31",
+      "flaskr/schema.sql": "c23021b8a5229cedd3191825850e963f393790a794d31ac2f83846a0c5d559f7",
+      "flaskr/static/style.css": "b7724c7981be21b5a13484c8f7eb9df306f06a88406db3dc7619b80aa040e372",
+      "flaskr/templates/auth/login.html": "f0d4ee341a19c8f9d51a66c5da624e687e58de7e3fb2ca41c6f5b8d07e20a6c1",
+      "flaskr/templates/auth/register.html": "53da308c1d62f057613ec8e445eb70e89404288f503156102d1e3e39ec5b2153",
+      "flaskr/templates/base.html": "a3c74c6ba8ae95bd3b4b63c0bcf5712944c5b954578514c1316a248db0949b07",
+      "flaskr/templates/blog/create.html": "f41e3166cfd09d41a88def1896fb93631e707b0d9968b14ccb00953263e20025",
+      "flaskr/templates/blog/index.html": "67cdf10979b06f697953477d0ee8043e56a11ebe87b03b307ada12d13a240617",
+      "flaskr/templates/blog/update.html": "0e16cd0d933914628e890411dcddd7527fb96b5a7c9113390d93b3e79b44b5ad",
+      "pyproject.toml": "8ea666f85481f44bc7a5cef54e39ab939f92f5f2cb576f9a6b959866a3fac0aa",
+      "tests/conftest.py": "2778b7c035d917bb0909ec6ee2f9d61ccba030ff8ae635ff65a52c133ec5afca",
+      "tests/data.sql": "244a542220a64bdbf9bd3340f8280551b95e6d3248ead974fdd0a07a7dd06a0c",
+      "tests/test_auth.py": "cbbe178c9980d8499561d8eae72f01b8abeead2fa10c9d5f71427da4af38a938",
+      "tests/test_blog.py": "a4c01c486e86aed522c3ade398bf4016f6ef59bbada2c7c5f69eb55ce297877c",
+      "tests/test_db.py": "324baea21b981575b4e6d92b6517f21ec2ad86a6138010863a9fcfb4f984e649",
+      "tests/test_factory.py": "1906cfed379afe315b6ad7db3c71c951ac87c53b57b28b04b5b6c84df2a79e01"
+    }
+  },
+  "allocation": {
+    "repo": "cosmicpython/code",
+    "commit": "f4fca95b571b34b723c452388bac8341058f9545",
+    "prefix": "src/",
+    "files": {
+      "allocation/adapters/notifications.py": "de860f9fbba094e0d3bd92f51cebfd57283f82fee9771e672713db8670d19791",
+      "allocation/adapters/orm.py": "16f0fdcf422e05749abebf507598dbe2d054ac6e76da489a0cc70862a979bd6d",
+      "allocation/adapters/redis_eventpublisher.py": "cb3c9291b3ecc822e08a3f3b97b467f32953f4f2cbff7c5c6a05418e3a4ac85c",
+      "allocation/adapters/repository.py": "55a926e9b78c2c44b589bc84c823042b83e93ac90a95790a4ecc203c4cfad2cb",
+      "allocation/bootstrap.py": "322e93ac0fd1a5066bc2d665b09c7af69304e046aa45b15e5b1c9063560441f5",
+      "allocation/config.py": "774f5058ca28c728773bc6bda633423ca9c453285ed6cba354691716745f22b4",
+      "allocation/domain/commands.py": "1abdcb9b20d4f56f2aaef6d3863a105304e1dbbece2920f5e5fce0bc34a0de3b",
+      "allocation/domain/events.py": "19d08303848cd0533133cdf6dc7147c7b7ddb5b5bb6a07394b290423abb79c6c",
+      "allocation/domain/model.py": "b409028234365a60fb30089796bb3f6563f130320c9834c3af9280de6288a857",
+      "allocation/entrypoints/flask_app.py": "96c0e1253cb2d07766e3859613f53e7f6062c2317cb2c63fd94217a0893b762a",
+      "allocation/entrypoints/redis_eventconsumer.py": "db59a2a514705cd97dbbfa1891297a1d167cff9da76d77d0f4e021640bd368f1",
+      "allocation/service_layer/handlers.py": "61057af3c898c3392069a118c693c9bebd61f6bc818963e2c430bdb5d51626da",
+      "allocation/service_layer/messagebus.py": "435b464e7dedf29f60492887ae6b7458c19e51797d397de8b7bd6ddc5b7657be",
+      "allocation/service_layer/unit_of_work.py": "f177392c8b8bd64871907141cdc4fc4ba71d0931fbf2f286be7a32cbfc98c9ee",
+      "allocation/views.py": "ad56805abef25019430baf5517046b0700d4d4ceed961a99a0b85d81562b7cf5",
+      "setup.py": "8300b5bff54b1c64102b96dca52115bc42a788678d8ff9794d1b340373ef1b18"
+    }
+  },
+  "p-limit": {
+    "repo": "sindresorhus/p-limit",
+    "commit": "7d14b3f04aa990f621a853e24e2a4b796baf1ec9",
+    "prefix": "",
+    "files": {
+      "index.d.ts": "98af2800b73d30adba3f338506b87e1329bcab2eb61b6cc19587bab8e2c3d9ae",
+      "index.js": "4c87c6def171663d055c973f0afad6b85012483d5d3ddd8c17d3763c77e90279",
+      "index.test-d.ts": "6b85debd5253f8d0f64cfb655b57870db37f4d96e411b03d71c99747a2d571d1",
+      "package.json": "88ccdc4ca196ffb634f9e4b2e7bcf5d20c3211dcfdca96584ccc316b80312f6c",
+      "test.js": "03e5227407e4b8f4b56a7136df2f8b52be4ed14f58d59fcb904d9742d2eea690"
+    }
+  },
+  "log": {
+    "repo": "php-fig/log",
+    "commit": "f16e1d5863e37f8d8c2a01719f5b34baa2b714d3",
+    "prefix": "",
+    "files": {
+      "composer.json": "1f8dfc72d50f452d0795681fde72b7c008eedd4fcbca482b70a35401c9fbb661",
+      "src/AbstractLogger.php": "84c69c6cc60fd805eb525daa79bd04a8d0b73e52776e1a0c2a9e666b37b4512e",
+      "src/InvalidArgumentException.php": "403c6def4d4199a12cb4a54e804c7d29405968871366500f72d6f3ea401bfc64",
+      "src/LogLevel.php": "9f2520b22945ce1599c4fedba0a4c75985f172ca86cdf386766ebb8b2363768c",
+      "src/LoggerAwareInterface.php": "076efac38ab493f4fc3e701cce9a2641135048f2bf0407b322c45712ef73813c",
+      "src/LoggerAwareTrait.php": "eb114e265de2d1c8c1190b0fa9cb5f8a25e262a46d1d28d1aa02f01aaf025c64",
+      "src/LoggerInterface.php": "05aecbaded98967719d76a058ea27465ffae03b7800dc36049e1ed23c825e6b3",
+      "src/LoggerTrait.php": "c854406af9c4706980e93183b5f37fa9cca523df9bb1019a927f8e4713834172",
+      "src/NullLogger.php": "22fbb348f7b25259ca801f595fc9aa22b9f035a44e7899687bd89bf4070d78c8"
+    }
+  },
+  "contrib": {
+    "repo": "DapperLib/Dapper.Contrib",
+    "commit": "5800a609756bb89bcb59c8c5f345acf7723e4887",
+    "prefix": "",
+    "files": {
+      "src/Dapper.Contrib/Dapper.Contrib.csproj": "d0491fa205aea82cef66a23903f3d65e30fcbb2c47ca9062fb3586334a251332",
+      "src/Dapper.Contrib/SqlMapperExtensions.cs": "ed46e5616cddb0940314d0cd9e9a4176a7e1a3f1040edaa03100c2858e2da651"
+    }
+  },
+  "path": {
+    "repo": "dart-lang/core",
+    "commit": "96987ee4fadbd66d714f41ee7d5498694de2e61f",
+    "prefix": "pkgs/path/",
+    "files": {
+      "lib/path.dart": "958c7c6491e3c2f4c4fc3c8f86563fd33392bbac1dd081c5fe6ddd5cbd1e94c1",
+      "lib/src/characters.dart": "06a6cd6af83695a81bda4910546a5ba6eb37efef769c01d4c605ed2d2953b8c7",
+      "lib/src/context.dart": "6e25ae07dac41db6c808ea9c84bc7944b6dc9e820133efd39bf401804cba9d08",
+      "lib/src/internal_style.dart": "9bb84c2092d965ae2efcac54e3048da7b23212dd7900cf60b35686a9a12188eb",
+      "lib/src/parsed_path.dart": "ef719226b9092759508527c29febbf18bfd5d82d89b888e910c21b4ba7861ec2",
+      "lib/src/path_exception.dart": "5c50581d3a1eb0701f68f76cd3adf1cf65bc5dfef12a80904161c64962122ebc",
+      "lib/src/path_map.dart": "076a46cac841634d5f47763949bb9badf29826be06f1f14195d19abfa3045464",
+      "lib/src/path_set.dart": "57275d424e90522c6da437131e907d11833ad6f714927899ca8aa52531944c35",
+      "lib/src/style/posix.dart": "2ec0ab807e00c47a1632550a8e774ae040c6ca7b5a5bcb6ae71a4179ed07fbef",
+      "lib/src/style/url.dart": "d19b7d4261c137e9c3b31c66faf5c6e0d239cb773b64f04275c559fce3340f76",
+      "lib/src/style/windows.dart": "533c98e6cb66c55627591951e320e40bf312a65c2333b095135bc82e241c65b6",
+      "lib/src/style.dart": "f1753808e82cb5e63c2666a55738483ca788feea0794a47225e7855f0a7c6dd1",
+      "lib/src/utils.dart": "508dad7611db4cde1c9ec873cc9497b866e13e6b6e813a2fc36295cc5b684613",
+      "pubspec.yaml": "88dd9401b5dfd2bce9fae282119333b6490e342b0587a5e0a02a9e0528fb95ea"
+    }
+  },
+  "jspecify": {
+    "repo": "jspecify/jspecify",
+    "commit": "b2a10e14bb81c1b7cb6e488c112fe55cb2218d7d",
+    "prefix": "",
+    "files": {
+      "build.gradle": "2298f9a6194e01d29e233c4d4e1b0df8c37fa6c64128e00f16a1552ea7c9e368",
+      "src/main/java/org/jspecify/annotations/NonNull.java": "8390201385dab1ee94cdfbc57832bd907dda815c999d48ca3761274af0b57aac",
+      "src/main/java/org/jspecify/annotations/NullMarked.java": "1e4a39f5ca51f7f9cf769e3002d08a7e01a1942bfe86e9923c4607a09ac906f8",
+      "src/main/java/org/jspecify/annotations/NullUnmarked.java": "863266a1f0b280fbb976323d81d6411306fc54bfeaddb3ec19cce4c2147d4846",
+      "src/main/java/org/jspecify/annotations/Nullable.java": "416c1b33b4553d97e3361b3e93710c70602ad737b700287e6a2e52ae94fe7164"
+    }
+  }
+}

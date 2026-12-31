@@ -88,6 +88,9 @@ jobs:
         run: |
           bash scripts/prepare-providers.sh "$RUNNER_TEMP/DevDoctor"
           cp docs/LISEZ-MOI.txt "$RUNNER_TEMP/DevDoctor/"
+      - name: Qualify independent projects in Chromium and Git
+        if: success() || failure()
+        run: python scripts/qualify-projects.py "$RUNNER_TEMP/DevDoctor"
       - name: Check the folder in every language
         if: success() || failure()
         run: python scripts/test-kit.py "$RUNNER_TEMP/DevDoctor"

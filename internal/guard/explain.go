@@ -89,7 +89,7 @@ func explain(f architecture.Finding, en bool) (string, string) {
 		return text(en, "Le fichier contient une erreur de syntaxe.", "The file contains a syntax error."),
 			text(en, "Corrigez la syntaxe, puis relancez le contrôle.", "Fix the syntax, then run the check again.")
 	}
-	if strings.HasSuffix(f.Code, "_INCOMPLETE") || strings.Contains(f.Code, "UNRESOLVED") {
+	if strings.HasSuffix(f.Code, "_INCOMPLETE") || f.Code == "ARCH_LOCAL_MISSING" || strings.Contains(f.Code, "UNRESOLVED") {
 		if target != "" {
 			return fmt.Sprintf(text(en, "Import introuvable dans le projet : %s.", "Import not found in the project: %s."), target),
 				text(en, "Corrigez le nom, ajoutez le fichier manquant ou déclarez la bibliothèque du projet.", "Fix the name, add the missing file or declare the library in the project.")
@@ -162,7 +162,7 @@ func reason(f architecture.Finding, en bool) (why, rule string) {
 	case "ARCH_COVERAGE_UNCLASSIFIED":
 		return text(en, "Aucune règle ne s’applique à un fichier placé hors des couches.", "No rule applies to a file outside the layers."), "coverage_scope"
 	}
-	if strings.HasSuffix(f.Code, "_INCOMPLETE") || strings.Contains(f.Code, "UNRESOLVED") || strings.Contains(f.Code, "AMBIGUOUS") || strings.Contains(f.Code, "UNVERIF") {
+	if strings.HasSuffix(f.Code, "_INCOMPLETE") || f.Code == "ARCH_LOCAL_MISSING" || strings.Contains(f.Code, "UNRESOLVED") || strings.Contains(f.Code, "AMBIGUOUS") || strings.Contains(f.Code, "UNVERIF") {
 		return text(en, "DevDoctor ne peut pas suivre ce lien. Une règle pourrait être cassée sans être vue.", "DevDoctor cannot follow this link. A rule could be broken without being seen."), ""
 	}
 	return "", ""

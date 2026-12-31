@@ -393,6 +393,10 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			}
 		}
 		for i, dep := range deps {
+			if p.CheckRelativeImports && missingRelative(tree, rel, engine, dep, p) {
+				r.Violations++
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_LOCAL_MISSING", Severity: "error", File: rel, Line: dep.Line, Import: dep.Import, Message: "relative import has no local source"})
+			}
 			if p.StrictLocalImports && (engine == scriptAdapter.id || isComponent(ext)) {
 				base := scriptBase(rel, dep.Import, p.ImportAliases)
 				if base != "" {
@@ -827,4 +831,31 @@ func detectGoCycles(ctx context.Context, root string) []string {
 		return []string{message}
 	}
 	return nil
+}
+
+// Only check named relative modules and explicit script paths. Assets,
+// extensionless bundler imports and external packages have other resolvers.
+func missingRelative(tree scanTree, rel, engine string, d sourceDependency, p config.ArchitecturePolicy) bool {
+	if engine == pythonAdapter.id {
+		return d.TargetRel == "" && strings.HasPrefix(d.Import, ".")
+	}
+	if engine != scriptAdapter.id || p.StrictLocalImports || !p.TypeScriptAST ||
+		!(strings.HasPrefix(d.Import, "./") || strings.HasPrefix(d.Import, "../")) {
+		return false
+	}
+	switch filepath.Ext(d.Import) {
+	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs":
+	default:
+		return false
+	}
+	base := scriptBase(rel, d.Import, nil)
+	if base == ".." || strings.HasPrefix(base, "../") || filepath.IsAbs(base) {
+		return false
+	}
+	for _, candidate := range scriptCandidates(base) {
+		if info, err := tree.stat(candidate, false); err == nil && info.Mode().IsRegular() {
+			return false
+		}
+	}
+	return true
 }

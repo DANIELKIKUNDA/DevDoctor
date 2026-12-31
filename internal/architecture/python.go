@@ -260,7 +260,7 @@ func pythonInterpreter(ctx context.Context) (string, error) {
 	return "", diagnostic("ARCH_PYTHON_PROVIDER_UNAVAILABLE", "No usable Python 3 interpreter was found on PATH; verify python --version and python3 --version.", "", fmt.Errorf("Python analysis requires a trusted working Python 3 interpreter on PATH"))
 }
 
-func pythonDependencies(tree scanTree, rel string, roots []string, result pythonResult) []sourceDependency {
+func pythonDependencies(tree scanTree, rel string, roots []string, result pythonResult, checkRelative bool) []sourceDependency {
 	if len(roots) == 0 {
 		roots = []string{".", "src"}
 	}
@@ -285,6 +285,10 @@ func pythonDependencies(tree scanTree, rel string, roots []string, result python
 			}
 			if target := pythonTarget(tree, base); target != "" {
 				out = append(out, sourceDependency{Import: strings.Repeat(".", imp.Level) + name, TargetRel: target, Line: imp.Line})
+			} else if checkRelative && name != "" {
+				// A named relative module must exist. "from . import x" may
+				// instead refer to an attribute provided by the package.
+				out = append(out, sourceDependency{Import: strings.Repeat(".", imp.Level) + name, Line: imp.Line})
 			}
 			continue
 		}

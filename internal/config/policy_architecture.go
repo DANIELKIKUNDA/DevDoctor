@@ -18,6 +18,7 @@ type ArchitecturePolicy struct {
 	RecursivePatterns              bool
 	PythonRoots                    []string
 	TypeScriptAST                  bool
+	CheckRelativeImports           bool
 	StrictLocalImports             bool
 	DynamicImports                 bool
 	DenyUnverifiableDynamicImports bool
@@ -120,7 +121,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 	if err != nil {
 		return ArchitecturePolicy{}, err
 	}
-	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast", "strict_local_imports", "coverage_scope", "coverage_exclude", "recursive_patterns", "dynamic_imports", "deny_unverifiable_dynamic_imports"); err != nil {
+	if err := rejectUnknown(m, "root", "version", "groups", "rules", "waivers", "require_coverage", "python_roots", "import_aliases", "read_only_python_paths", "context_scope", "bounded_contexts", "typescript_ast", "strict_local_imports", "check_relative_imports", "coverage_scope", "coverage_exclude", "recursive_patterns", "dynamic_imports", "deny_unverifiable_dynamic_imports"); err != nil {
 		return ArchitecturePolicy{}, err
 	}
 	p := ArchitecturePolicy{Groups: map[string]ArchitectureGroup{}, Rules: map[string]ArchitectureRule{}, Waivers: map[string]ArchitectureWaiver{}}
@@ -163,6 +164,12 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 		}
 		if len(p.CoverageScope) == 0 {
 			return p, fmt.Errorf("coverage_exclude requires an explicit coverage_scope")
+		}
+	}
+	if x := m["check_relative_imports"]; x != nil {
+		p.CheckRelativeImports, err = expectBool(x, "check_relative_imports")
+		if err != nil {
+			return p, err
 		}
 	}
 	if x := m["typescript_ast"]; x != nil {

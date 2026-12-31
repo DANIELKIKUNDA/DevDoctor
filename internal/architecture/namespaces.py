@@ -233,7 +233,8 @@ def scan(lang, text):
                 continue
             if (name, scope) not in simple:
                 simple.add((name, scope))
-                add(name, n, "simple", scope)
+                kind = "inheritance" if php and parent.type in ("base_clause", "class_interface_clause") else "simple"
+                add(name, n, kind, scope)
     for n in ordered:
         if n.type == "extern_alias_directive":
             error = "indirect dependency"
