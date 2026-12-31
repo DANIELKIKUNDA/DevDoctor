@@ -110,15 +110,21 @@ go test ./internal/routeaudit -run 'LiteralRoute|MatchMethod' -v
 |---|---|---|
 | 17 contrôles précédents | Réussi | `test-codex-findings.py` 1 à 9 |
 | Cinq anomalies avec tests | Réussi | Constats 10 à 14 et tests Go ci-dessus |
-| Suite complète Windows et Linux | CI_STATE | CI_LINK |
-| Tests graphiques Chromium | CI_STATE | `TestHomeBrowser`, `TestGraphicalBrowser` et autres, exigés par la CI |
-| Dialogues natifs Windows | CI_STATE | `TestWindowsNativeCancel`, `TestWindowsResumeAndLanguage`, `TestWindowsFolderWindowIsOnTop` |
+| Suite complète Windows et Linux | Réussi | [Exécution 52905986683](https://github.com/DANIELKIKUNDA/DevDoctor/actions/runs/52905986683), code du commit 59a56a2 |
+| Tests graphiques Chromium | Réussi | `TestHomeBrowser`, `TestGraphicalBrowser` et autres, exigés par la CI |
+| Dialogues natifs Windows | Réussi | `TestWindowsNativeCancel`, `TestWindowsResumeAndLanguage`, `TestWindowsFolderWindowIsOnTop` |
 | Fichiers personnels préservés | Réussi | Constats 8, 9, 12, 13 et `TestUninstallRestoresEveryOriginalByte` |
-| Distribution vérifiée | CI_STATE | Étapes « Check the folder in every language » et « Digests of the checked folder » |
+| Distribution vérifiée | Réussi | Étapes « Check the folder in every language » et « Digests of the checked folder » |
 | Aucun P0 ou P1 connu | Oui | [LIMITES-CONNUES-V1.md](LIMITES-CONNUES-V1.md) |
 | P2 et P3 documentés | Oui | [LIMITES-CONNUES-V1.md](LIMITES-CONNUES-V1.md), [BACKLOG-V1.1.md](BACKLOG-V1.1.md) |
 
-Cinq tests optionnels sont sautés par la suite : Docker réel, pilote réel et trois mesures de grande taille. Ils ne couvrent pas les corrections de cette mission.
+Cinq tests optionnels sont sautés par la suite : Docker réel, pilote réel et trois mesures de grande taille. Sous Windows, trois tests de liens symboliques le sont aussi. Ils ne concernent pas les corrections de cette mission.
+
+Le commit final ajoute seulement ces résultats à la documentation. Son numéro est inscrit dans le programme, la CI est donc rejouée sur lui.
+
+## Dossier livré
+
+Le programme se construit à l'identique avec Go 1.24.11 : le `devdoctor.exe` livré à Daniel et celui testé sous Windows par la CI ont la même empreinte SHA-256. Les analyseurs aussi. Seule différence : le dossier de la CI contient un analyseur Java en Python, non utilisé et absent de la livraison. L'étape « Digests of the checked folder » affiche toutes les empreintes.
 
 Cette page décrit les preuves de Claude. La certification revient à Codex, et la fusion à Daniel.
 
