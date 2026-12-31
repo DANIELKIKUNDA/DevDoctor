@@ -167,6 +167,7 @@ func (s Store) save(path string, e Entry) error {
 }
 
 func (s Store) Remove(path string) error {
+	_ = os.Remove(s.activityFile(path))
 	err := os.Remove(s.file(path))
 	if os.IsNotExist(err) {
 		return nil

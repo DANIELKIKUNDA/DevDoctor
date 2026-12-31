@@ -1,0 +1,24 @@
+Projet : gestion-ecole
+
+DevDoctor a contrôlé ce projet et a trouvé ces points. Corrige le code, un point après l’autre.
+
+1. [red] src/domain/fee.py:1
+   Problème : « domain » ne doit pas utiliser « infrastructure » (infrastructure.db.rate).
+   Pourquoi : Vos règles demandent que « domain » reste indépendant de « infrastructure ». Avec ce lien, changer l’un oblige à changer l’autre.
+   Dépendance : domain -> infrastructure  infrastructure.db.rate
+   Règle : domain.deny: infrastructure (ARCH_DEPENDENCY_FORBIDDEN)
+   Correction : Retirez cette dépendance. Définissez une interface dans « domain » et laissez « infrastructure » la fournir.
+
+2. [red] src/domain/fee.py:1
+   Problème : « domain » atteint « infrastructure » par un fichier intermédiaire.
+   Pourquoi : Vos règles interdisent aussi les détours : passer par un autre fichier crée la même dépendance entre « domain » et « infrastructure ».
+   Dépendance : domain -> infrastructure  infrastructure.db.rate
+   Règle : domain.deny_reachable: infrastructure (ARCH_REACHABLE_FORBIDDEN)
+   Correction : Coupez le chemin indirect, sans ajouter un nouvel intermédiaire.
+
+À respecter :
+- Ne modifie ni les règles, ni .devdoctor/guard.json, ni les contrôles DevDoctor. Seul le responsable les change.
+- Ne déplace pas le code hors des couches et ne cache pas un import pour éviter le contrôle.
+- Garde le comportement actuel et lance les tests du projet.
+
+Pour vérifier : `.devdoctor\run.cmd` (Windows), `sh .devdoctor/run.sh` (Linux, macOS). Recommence jusqu’au résultat vert. Après trois essais sur le même point, arrête-toi et explique le blocage.

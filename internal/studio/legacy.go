@@ -99,6 +99,9 @@ func (l *legacyLoader) handler(host, prefix string) http.Handler {
 			mime = "text/javascript; charset=utf-8"
 		case "style.css":
 			mime = "text/css; charset=utf-8"
+		case "archivo.woff2", "icon.svg":
+			brandAsset(w, path)
+			return
 		default:
 			http.NotFound(w, r)
 			return

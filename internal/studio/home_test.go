@@ -145,7 +145,7 @@ func TestEveryNewProjectModelIsValid(t *testing.T) {
 	for language, base := range languageBases {
 		for _, model := range newModels(true) {
 			for _, level := range []string{"standard", "strict"} {
-				c, folders, err := (Detection{New: true}).Settings(SetupRequest{model.ID, level, language}, true)
+				c, folders, err := (Detection{New: true}).Settings(SetupRequest{Model: model.ID, Level: level, Language: language}, true)
 				if model.ID == "components" && language != "web" {
 					if err == nil {
 						t.Fatal("components accepted for", language)
@@ -161,7 +161,7 @@ func TestEveryNewProjectModelIsValid(t *testing.T) {
 			}
 		}
 	}
-	for _, r := range []SetupRequest{{"clean", "none", "web"}, {"clean-python", "strict", "python"}, {"clean", "strict", "ruby"}} {
+	for _, r := range []SetupRequest{{Model: "clean", Level: "none", Language: "web"}, {Model: "clean-python", Level: "strict", Language: "python"}, {Model: "clean", Level: "strict", Language: "ruby"}} {
 		if _, _, err := (Detection{New: true}).Settings(r, true); err == nil {
 			t.Fatal("accepted", r)
 		}
@@ -182,7 +182,7 @@ func TestDetectionProposesLayers(t *testing.T) {
 	if err != nil || d.New || len(d.Models) != 2 || d.Models[0].ID != "detected" {
 		t.Fatal(err, d)
 	}
-	for _, r := range []SetupRequest{{"detected", "standard", ""}, {"detected", "strict", ""}, {"basic", "standard", ""}, {"basic", "strict", ""}} {
+	for _, r := range []SetupRequest{{Model: "detected", Level: "standard", Language: ""}, {Model: "detected", Level: "strict", Language: ""}, {Model: "basic", Level: "standard", Language: ""}, {Model: "basic", Level: "strict", Language: ""}} {
 		if _, _, err := d.Settings(r, false); err != nil {
 			t.Fatal(r, err)
 		}
@@ -207,5 +207,121 @@ func TestHomeBrowser(t *testing.T) {
 	t.Log(string(out))
 	if entries, _ := os.ReadDir(root); len(entries) != 2 { // src and .git: the owner's own content
 		t.Fatal("files left after removal", entries)
+	}
+}
+
+// The V1.1 journeys in a real browser: both paths, the three lights, both
+// languages, the protections, small screens and the keyboard.
+func TestHomeJourneysBrowser(t *testing.T) {
+	if os.Getenv("DEVDOCTOR_GRAPHICAL_BROWSER") != "1" {
+		t.Skip("opt-in real browser acceptance")
+	}
+	h, _, url := homeFixture(t)
+	folder, err := guard.Canonical(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The browser script plays the owner: it writes the answer of the system window.
+	answer := filepath.Join(t.TempDir(), "answer")
+	h.pick = func(bool) (string, error) {
+		data, err := os.ReadFile(answer)
+		return string(data), err
+	}
+	script, _ := filepath.Abs("../../scripts/test-home-journeys.cjs")
+	out, err := exec.Command("node", script, url, folder, answer).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	t.Log(string(out))
+}
+
+func TestNewProjectRefusesBadNamesAndExistingWork(t *testing.T) {
+	h, server, url := homeFixture(t)
+	parent := t.TempDir()
+	h.pick = func(bool) (string, error) { return parent, nil }
+	var place struct {
+		ID    int
+		Empty bool
+	}
+	if homeCall(t, server, url, "place", homeRequest{}, &place); !place.Empty {
+		t.Fatal(place)
+	}
+	for _, name := range []string{"", ".", "..", "../x", `a\b`, "a/b", "CON", "nul.txt", "x ", "a:b"} {
+		if code := homeCall(t, server, url, "new", homeRequest{ID: place.ID, Name: name}, nil); code != http.StatusConflict {
+			t.Fatal("accepted", name, code)
+		}
+	}
+	work := filepath.Join(parent, "shop")
+	if err := os.MkdirAll(work, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "main.py"), []byte("x = 1\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		ID       int
+		Existing bool
+	}
+	if homeCall(t, server, url, "new", homeRequest{ID: place.ID, Name: "shop"}, &reply); !reply.Existing {
+		t.Fatal("existing work not recognized")
+	}
+	setup := homeRequest{ID: reply.ID, Confirm: true, Setup: SetupRequest{Model: "clean", Level: "standard", Language: "python"}}
+	if code := homeCall(t, server, url, "setup", setup, nil); code != http.StatusConflict {
+		t.Fatal("installed over existing work", code)
+	}
+	// A folder that fills up between the summary and the activation is refused.
+	reply.Existing = false
+	if homeCall(t, server, url, "new", homeRequest{ID: place.ID, Name: "late"}, &reply); reply.Existing {
+		t.Fatal(reply)
+	}
+	late := filepath.Join(parent, "late")
+	if err := os.Mkdir(late, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(late, "note.txt"), []byte("mine"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	setup.ID = reply.ID
+	if code := homeCall(t, server, url, "setup", setup, nil); code != http.StatusConflict {
+		t.Fatal("installed in a folder that is no longer empty", code)
+	}
+	if entries, _ := os.ReadDir(late); len(entries) != 1 {
+		t.Fatal(entries)
+	}
+}
+
+func TestChosenRulesReachTheEngine(t *testing.T) {
+	d := Detection{New: true}
+	for _, name := range ruleNames {
+		language := map[string]string{"sql": "python", "http": "web"}[name]
+		if language == "" {
+			language = "python"
+		}
+		policy := func(on bool) string {
+			c, _, err := d.Settings(SetupRequest{Model: "clean", Level: "standard", Language: language, Rules: map[string]bool{name: on}}, true)
+			if err != nil {
+				t.Fatal(name, err)
+			}
+			if _, err := config.ParseArchitecturePolicy([]byte(c.Policy)); err != nil {
+				t.Fatal(name, err)
+			}
+			return c.Policy
+		}
+		if policy(true) == policy(false) {
+			t.Fatal("this choice changes nothing:", name)
+		}
+	}
+	if _, _, err := d.Settings(SetupRequest{Model: "clean", Level: "standard", Language: "web", Rules: map[string]bool{"magic": true}}, true); err == nil {
+		t.Fatal("unknown rule accepted")
+	}
+}
+
+func TestMessagesKeepOneLanguage(t *testing.T) {
+	both := "existing file left unchanged / fichier existant laissé intact : AGENTS.md"
+	if got := inLanguage(both, true); got != "existing file left unchanged: AGENTS.md" {
+		t.Fatal(got)
+	}
+	if got := inLanguage(both, false); got != "fichier existant laissé intact : AGENTS.md" {
+		t.Fatal(got)
 	}
 }

@@ -363,7 +363,7 @@ async function loadProjects(){
   select.replaceChildren();let currentURL='';
   for(const project of projects){
    // Session token and numeric project ID only; never a filesystem path.
-   if(!/^\/[a-f0-9]{48}\/(?:project\/[1-9][0-9]*\/)?$/.test(project.url))continue;
+   if(!/^\/[a-f0-9]{48}\/(?:advanced\/[0-9]+\/)?(?:project\/[1-9][0-9]*\/)?$/.test(project.url))continue;
    const opt=node('option',project.name);opt.value=project.url;opt.selected=project.current;select.append(opt);
    if(project.current)currentURL=project.url;
   }
@@ -373,6 +373,7 @@ async function loadProjects(){
   $('project-open').onclick=()=>{if(select.value!==currentURL && [...select.options].some(x=>x.value===select.value))location.assign(select.value+'?lang='+studioLanguage);};
  }catch(e){$('project-choice').replaceChildren(node('option',translate(e.message)));$('project-choice').disabled=true;}
 }
+$('home-link').hidden=!/\/advanced\/[0-9]+\/$/.test(location.pathname);
 loadProjects();
 (async()=>{try{
  const r=await fetch('inventory');if(!r.ok)throw Error(await r.text()||translate('Inventaire indisponible'));inventory=await r.json();

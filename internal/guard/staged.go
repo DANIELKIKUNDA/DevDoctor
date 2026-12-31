@@ -265,6 +265,7 @@ func (s Store) RunStaged(ctx context.Context, start string) (Result, error) {
 	Providers(ctx, project, Languages(ctx, copied))
 	en := rules.Lang == "en"
 	r := Check(ctx, copied, rules)
+	r.Project = filepath.Base(project)
 	absent := errors.Is(stagedErr, ErrNotConfigured)
 	changed := !absent && (stagedErr != nil || staged.digest() != rules.digest()) || absent && inHead
 	if changed && unverified && stagedErr == nil {
@@ -281,9 +282,12 @@ func (s Store) RunStaged(ctx context.Context, start string) (Result, error) {
 	}
 	for _, name := range submodules {
 		if within, err := filepath.Rel(rel, filepath.FromSlash(name)); err == nil && filepath.IsLocal(within) {
-			r.review(Issue{Level: Orange, Code: "SUBMODULE_UNCHECKED", File: filepath.ToSlash(within),
-				Title: text(en, "Ce sous-module n’est pas contrôlé ici.", "This submodule is not checked here."),
-				Fix:   text(en, "Activez DevDoctor dans le dépôt du sous-module.", "Enable DevDoctor in the repository of the submodule.")}, en)
+			r.review(en, func(en bool) Issue {
+				return Issue{Level: Orange, Code: "SUBMODULE_UNCHECKED", File: filepath.ToSlash(within),
+					Title: text(en, "Ce sous-module n’est pas contrôlé ici.", "This submodule is not checked here."),
+					Why:   text(en, "Son code appartient à un autre dépôt et ne fait pas partie de ce commit.", "Its code belongs to another repository and is not part of this commit."),
+					Fix:   text(en, "Activez DevDoctor dans le dépôt du sous-module.", "Enable DevDoctor in the repository of the submodule.")}
+			})
 		}
 	}
 	return r, nil

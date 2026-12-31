@@ -26,11 +26,16 @@ type Issue struct {
 	File   string `json:"file,omitempty"`
 	Line   int    `json:"line,omitempty"`
 	Import string `json:"import,omitempty"`
+	From   string `json:"from,omitempty"`
+	To     string `json:"to,omitempty"`
+	Rule   string `json:"rule,omitempty"` // field of the policy
 	Title  string `json:"title"`
+	Why    string `json:"why,omitempty"`
 	Fix    string `json:"fix"`
 }
 
 type Result struct {
+	Project    string   `json:"project,omitempty"`
 	State      string   `json:"state"`
 	Summary    string   `json:"summary"`
 	Issues     []Issue  `json:"issues"`
@@ -45,6 +50,26 @@ type Result struct {
 	Model      string   `json:"model"`
 	Unverified bool     `json:"unverified,omitempty"` // settings not approved on this computer
 	Millis     int64    `json:"duration_ms"`
+
+	// Issues can be written again in the other language without a new check.
+	build []func(en bool) Issue
+}
+
+// add keeps the way to write an issue, then writes it.
+func (r *Result) add(en bool, build func(en bool) Issue) {
+	r.build = append(r.build, build)
+	r.Issues = append(r.Issues, build(en))
+}
+
+// In gives the same result in French or in English.
+func (r Result) In(en bool) Result {
+	issues := make([]Issue, len(r.build))
+	for i, build := range r.build {
+		issues[i] = build(en)
+	}
+	r.Issues = issues
+	r.Summary = summarize(r, en)
+	return r
 }
 
 const maxIssues = 50
@@ -111,7 +136,7 @@ func Check(ctx context.Context, root string, c Config) Result {
 	r, ev, err := analyze(ctx, root, c.Policy)
 	if err != nil {
 		out.State = Orange
-		out.Issues = append(out.Issues, failure(err, en))
+		out.add(en, func(en bool) Issue { return failure(err, en) })
 		out.Summary = summarize(out, en)
 		out.Millis = time.Since(start).Milliseconds()
 		return out
@@ -122,6 +147,7 @@ func Check(ctx context.Context, root string, c Config) Result {
 		a.Count = 0
 		known[a] += n
 	}
+	var found []architecture.Finding
 	for _, f := range r.Findings {
 		if !relevant(f) {
 			continue
@@ -131,22 +157,24 @@ func Check(ctx context.Context, root string, c Config) Result {
 			out.Known++
 			continue
 		}
-		title, fix := explain(f, en)
-		out.Issues = append(out.Issues, Issue{level(f), f.Code, f.File, f.Line, f.Import, title, fix})
+		found = append(found, f)
 	}
-	sort.SliceStable(out.Issues, func(i, j int) bool {
-		a, b := out.Issues[i], out.Issues[j]
-		if a.Level != b.Level {
-			return a.Level == Red
+	sort.SliceStable(found, func(i, j int) bool {
+		a, b := found[i], found[j]
+		if level(a) != level(b) {
+			return level(a) == Red
 		}
 		return a.File < b.File || a.File == b.File && a.Line < b.Line
 	})
-	if len(out.Issues) > 0 {
-		out.State = out.Issues[0].Level
+	if len(found) > 0 {
+		out.State = level(found[0])
 	}
-	if len(out.Issues) > maxIssues {
-		out.Omitted = len(out.Issues) - maxIssues
-		out.Issues = out.Issues[:maxIssues]
+	if len(found) > maxIssues {
+		out.Omitted = len(found) - maxIssues
+		found = found[:maxIssues]
+	}
+	for _, f := range found {
+		out.add(en, func(en bool) Issue { return issue(f, en) })
 	}
 	out.Generated = ev.Generated
 	out.Files, out.Outside, out.Libraries = r.CheckedFiles, r.Inventory.UnclassifiedFiles, ev.External
@@ -157,8 +185,11 @@ func Check(ctx context.Context, root string, c Config) Result {
 	}
 	sort.Strings(out.Unchecked)
 	for _, name := range out.Unchecked {
-		if hint := toolHint(name, en); hint != "" && len(out.Issues) < maxIssues {
-			out.Issues = append(out.Issues, Issue{Level: Orange, Code: "TOOL_MISSING", Title: name + text(en, " n’est pas encore contrôlé sur cet ordinateur.", " is not checked on this computer yet."), Fix: hint})
+		if toolHint(name, en) != "" && len(out.Issues) < maxIssues {
+			out.add(en, func(en bool) Issue {
+				return Issue{Level: Orange, Code: "TOOL_MISSING", Title: name + text(en, " n’est pas encore contrôlé sur cet ordinateur.", " is not checked on this computer yet."),
+					Why: text(en, "Il manque un outil gratuit pour lire ces fichiers. Une faute pourrait s’y trouver sans être vue.", "A free tool is missing to read these files. A mistake could be there without being seen."), Fix: toolHint(name, en)}
+			})
 		}
 	}
 	if out.State == Green && len(out.Unchecked) > 0 {
@@ -188,6 +219,7 @@ func (s Store) Run(ctx context.Context, start string) (string, Result, error) {
 			}
 		}
 		r := Check(ctx, root, rules)
+		r.Project = filepath.Base(root)
 		if inHead && (sharedErr != nil || shared.digest() != rules.digest()) {
 			r.changedRules(rules.Lang == "en")
 		}
@@ -198,6 +230,7 @@ func (s Store) Run(ctx context.Context, start string) (string, Result, error) {
 		return "", Result{}, err
 	}
 	r := Check(ctx, root, entry.Config)
+	r.Project = filepath.Base(root)
 	if shared, e := readShared(root); e != nil || shared.digest() != entry.Config.digest() {
 		r.changedRules(entry.Config.Lang == "en")
 	}
@@ -205,8 +238,8 @@ func (s Store) Run(ctx context.Context, start string) (string, Result, error) {
 }
 
 // review adds a point that needs a person, without hiding a red result.
-func (r *Result) review(i Issue, en bool) {
-	r.Issues = append(r.Issues, i)
+func (r *Result) review(en bool, build func(en bool) Issue) {
+	r.add(en, build)
 	if r.State == Green {
 		r.State = Orange
 	}
@@ -215,16 +248,23 @@ func (r *Result) review(i Issue, en bool) {
 
 func (r *Result) unapproved(en bool) {
 	r.Unverified = true
-	r.review(Issue{Level: Orange, Code: "RULES_UNVERIFIED", File: ConfigFile,
-		Title: text(en, "Ces règles viennent du projet. Personne ne les a approuvées sur cet ordinateur.", "These rules come from the project. Nobody approved them on this computer."),
-		Fix:   text(en, "Le responsable ouvre DevDoctor, choisit ce dossier et accepte les règles.", "The owner opens DevDoctor, chooses this folder and accepts the rules.")}, en)
+	r.review(en, func(en bool) Issue {
+		return Issue{Level: Orange, Code: "RULES_UNVERIFIED", File: ConfigFile,
+			Title: text(en, "Ces règles viennent du projet. Personne ne les a approuvées sur cet ordinateur.", "These rules come from the project. Nobody approved them on this computer."),
+			Why:   text(en, "Un résultat vert n’a de sens que si le responsable a accepté les règles.", "A green result only means something once the owner has accepted the rules."),
+			Fix:   text(en, "Le responsable ouvre DevDoctor, choisit ce dossier et accepte les règles.", "The owner opens DevDoctor, chooses this folder and accepts the rules.")}
+	})
 }
 
 func (r *Result) changedRules(en bool) {
-	issue := Issue{Level: Red, Code: "RULES_CHANGED", File: ConfigFile,
-		Title: text(en, "Les règles du projet ont été modifiées ou supprimées.", "The project rules were changed or removed."),
-		Fix:   text(en, "Rétablissez "+ConfigFile+" depuis Git. Seul le responsable peut changer les règles, dans DevDoctor.", "Restore "+ConfigFile+" from Git. Only the owner can change the rules, in DevDoctor.")}
-	r.Issues = append([]Issue{issue}, r.Issues...)
+	build := func(en bool) Issue {
+		return Issue{Level: Red, Code: "RULES_CHANGED", File: ConfigFile,
+			Title: text(en, "Les règles du projet ont été modifiées ou supprimées.", "The project rules were changed or removed."),
+			Why:   text(en, "Changer les règles ferait disparaître les fautes sans les corriger. C’est une décision du responsable.", "Changing the rules would hide mistakes without fixing them. This is a decision of the owner."),
+			Fix:   text(en, "Rétablissez "+ConfigFile+" depuis Git. Seul le responsable peut changer les règles, dans DevDoctor.", "Restore "+ConfigFile+" from Git. Only the owner can change the rules, in DevDoctor.")}
+	}
+	r.build = append([]func(bool) Issue{build}, r.build...)
+	r.Issues = append([]Issue{build(en)}, r.Issues...)
 	r.State = Red
 	r.Summary = summarize(*r, en)
 }

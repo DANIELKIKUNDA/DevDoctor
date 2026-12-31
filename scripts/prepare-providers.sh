@@ -16,6 +16,9 @@ commit="$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
   -ldflags "-X github.com/DANIELKIKUNDA/DevDoctor/internal/version.Commit=$commit" \
   -o "$out/devdoctor$suffix" ./cmd/devdoctor)
 
+# Font of the pages, inside the program: its licence travels with it.
+cp "$repo/internal/studio/archivo-OFL.txt" "$out/providers/Archivo-LICENSE.txt"
+
 # TypeScript compiler, same bytes as the reviewed package.
 npm install --prefix "$work/ts" --no-audit --no-fund --ignore-scripts --silent typescript@5.8.3
 cp "$work/ts/node_modules/typescript/lib/typescript.js" "$out/providers/typescript.js"

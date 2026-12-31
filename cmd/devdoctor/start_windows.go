@@ -14,6 +14,11 @@ func doubleClicked() bool {
 	if n != 1 {
 		return false
 	}
+	// An assistant may start the program alone too, but never with a keyboard.
+	var mode uint32
+	if input, err := syscall.GetStdHandle(syscall.STD_INPUT_HANDLE); err != nil || syscall.GetConsoleMode(input, &mode) != nil {
+		return false
+	}
 	if window, _, _ := kernel.NewProc("GetConsoleWindow").Call(); window != 0 {
 		syscall.NewLazyDLL("user32.dll").NewProc("ShowWindow").Call(window, 6) // minimized
 	}

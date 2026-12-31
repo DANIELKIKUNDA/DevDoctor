@@ -4,11 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>DevDoctor</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
 <link rel="stylesheet" href="home.css">
 </head>
 <body>
 <header>
-<button id="brand" type="button">DevDoctor</button>
+<button id="brand" type="button">
+<svg viewBox="0 0 32 28" width="34" height="30" aria-hidden="true"><path class="ember" d="M12.4 2h7.2l2.8 7H9.6z"/><path d="M8.8 11h14.4l2.4 6H6.4zM5.6 19h20.8l2.8 7H2.8z"/></svg>
+<span><b>DevDoctor</b><small>From Volcano Tech</small></span>
+</button>
 <div class="tools">
 <button id="lang" type="button" class="plain"></button>
 <button id="quit" type="button" class="plain"></button>
@@ -16,7 +20,7 @@
 </header>
 <p id="message" role="alert" hidden></p>
 <main id="main" tabindex="-1"></main>
-<div id="wait" role="status" aria-live="polite" hidden></div>
+<div id="wait" role="status" aria-live="polite" hidden><i></i><span></span></div>
 <script src="home.js"></script>
 </body>
 </html>

@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -37,13 +35,23 @@ var guides = []string{"AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md
 var skillFolders = []string{".claude/skills/devdoctor", ".agents/skills/devdoctor"}
 
 type Options struct {
-	Assistants bool `json:"assistants"` // instructions, skill and end-of-turn check
-	Commits    bool `json:"commits"`    // check before each Git commit
-	GitHub     bool `json:"github"`     // check on GitHub
+	Assistants bool `json:"assistants"` // instructions and skill
+	// Assistants checked at the end of their work. Without a list, Claude Code
+	// only, as in the first version.
+	Agents  []string `json:"agents"`
+	Commits bool     `json:"commits"` // check before each Git commit
+	GitHub  bool     `json:"github"`  // check on GitHub
 
 	// Owner is set by the page only, after an explicit decision: rules that
 	// existed before may then be replaced.
 	Owner bool `json:"-"`
+}
+
+func (o Options) agents() []string {
+	if o.Agents == nil && o.Assistants {
+		return []string{"claude"}
+	}
+	return o.Agents
 }
 
 // Step is shown to the owner: what was added, and what was left alone.
@@ -260,7 +268,14 @@ func (s Store) integrate(ctx context.Context, root string, o Options) []Step {
 		}
 		add(text(en, "Consignes pour Codex, Claude Code, Cursor et Copilot", "Instructions for Codex, Claude Code, Cursor and Copilot"), err, "")
 		add(text(en, "Compétence DevDoctor pour les assistants", "DevDoctor skill for the assistants"), in.writeSkill(), "")
-		add(text(en, "Contrôle automatique à la fin de chaque travail de Claude Code", "Automatic check at the end of each Claude Code turn"), in.writeAgentHook(exe), "")
+	}
+	for _, agent := range o.agents() {
+		name := map[string]string{"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "copilot": "GitHub Copilot"}[agent]
+		note := ""
+		if agent == "codex" {
+			note = text(en, "Codex demande votre accord une fois : tapez /hooks dans Codex.", "Codex asks for your approval once: type /hooks in Codex.")
+		}
+		add(text(en, "Contrôle automatique à la fin de chaque travail de ", "Automatic check at the end of each turn of ")+name, in.writeAgent(agent, exe), note)
 	}
 	if o.Commits {
 		note, err := in.writeGitHook(ctx, exe, en)
@@ -349,12 +364,13 @@ func guidePart(lang string) part {
 
 var skillFiles = []string{"SKILL.md", "references/results.md", "references/install.md"}
 
-// Digests of the skill published by commit 3841960, for installations that have
-// no list of files yet.
+// Digests of the skills published before (commits 3841960 and d317aea).
 var olderSkill = map[string]bool{
 	"4e7b164de0f1526e43671468403ebfc134c7aea154f0b97bb3a6652327db995f": true,
 	"10f1e052f7641d8ca01bf352eaf2cc9f152fe060847f8e432474891f4d8d2e99": true,
 	"4523293b4e2cdf27a61d2b996527bdd7964e219d05f65f3d679cc8277e7afb70": true,
+	"8c3dc46b05fdb58b4b82ad4dbb07634717decaab58d2d6bb022aa51bbd0b5f13": true,
+	"6104c4715fc057de6a5f5a5c47cfee633b1ebc88b6d1754ae435599f2870a20a": true,
 }
 
 func ownSkill(name string) func([]byte) bool {
@@ -395,48 +411,8 @@ func (in *installer) writeAgentHook(exe string) error {
 	if err := in.share(localHooks, in.agentPart(exe), 0600); err != nil {
 		return err
 	}
-	// Keep the personal settings out of commits without editing the project's
-	// own .gitignore. A linked worktree has no such file: nothing to do.
-	if info, err := os.Lstat(filepath.Join(in.root, ".git", "info", "exclude")); err == nil && info.Mode().IsRegular() {
-		_ = in.share(gitExclude, excludePart, 0644)
-	}
+	in.exclude()
 	return nil
-}
-
-const gitExclude = ".git/info/exclude"
-
-var excludePart = part{
-	strip: func(data []byte) ([]byte, error) { return data, nil },
-	add: func(base []byte) ([]byte, error) {
-		for _, line := range strings.Split(string(base), "\n") {
-			if strings.TrimSpace(line) == localHooks {
-				return base, nil
-			}
-		}
-		next := append([]byte(nil), base...)
-		if len(next) > 0 && next[len(next)-1] != '\n' {
-			next = append(next, '\n')
-		}
-		return append(next, localHooks+"\n"...), nil
-	},
-	blank: blankText,
-}
-
-// excludeUndo removes the line only when the list proves that we added it.
-var excludeUndo = part{
-	strip: func(data []byte) ([]byte, error) {
-		var kept []string
-		removed := false
-		for _, line := range strings.SplitAfter(string(data), "\n") {
-			if !removed && strings.TrimSpace(line) == localHooks {
-				removed = true
-				continue
-			}
-			kept = append(kept, line)
-		}
-		return []byte(strings.Join(kept, "")), nil
-	},
-	blank: blankText,
 }
 
 // ourHandler recognizes the exact command written by DevDoctor for this project.
@@ -460,96 +436,6 @@ func (in *installer) ourHandler(item any, exe string) bool {
 	}
 	name := command[strings.LastIndexAny(command, `/\`)+1:]
 	return strings.EqualFold(name, "devdoctor") || strings.EqualFold(name, "devdoctor.exe")
-}
-
-func (in *installer) agentPart(exe string) part {
-	bad := errors.New(localHooks + " : unreadable settings left unchanged / réglages illisibles laissés intacts")
-	decode := func(data []byte) (settings, hooks map[string]any, stop []any, err error) {
-		settings = map[string]any{}
-		if len(bytes.TrimSpace(data)) > 0 {
-			dec := json.NewDecoder(bytes.NewReader(data))
-			dec.UseNumber() // a large number must come back unchanged
-			if dec.Decode(&settings) != nil || dec.Decode(new(any)) != io.EOF || settings == nil {
-				return nil, nil, nil, bad
-			}
-		}
-		hooks, ok := settings["hooks"].(map[string]any)
-		if !ok && settings["hooks"] != nil {
-			return nil, nil, nil, bad
-		}
-		stop, ok = hooks["Stop"].([]any)
-		if !ok && hooks["Stop"] != nil {
-			return nil, nil, nil, bad
-		}
-		return settings, hooks, stop, nil
-	}
-	encode := func(settings map[string]any) ([]byte, error) {
-		var out bytes.Buffer
-		enc := json.NewEncoder(&out)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		err := enc.Encode(settings)
-		return out.Bytes(), err
-	}
-	return part{
-		strip: func(data []byte) ([]byte, error) {
-			settings, hooks, stop, err := decode(data)
-			if err != nil {
-				return nil, err
-			}
-			found := false
-			kept := []any{}
-			for _, item := range stop {
-				group, _ := item.(map[string]any)
-				handlers, ok := group["hooks"].([]any)
-				if !ok {
-					kept = append(kept, item)
-					continue
-				}
-				others := []any{}
-				for _, handler := range handlers {
-					if in.ourHandler(handler, exe) {
-						found = true
-					} else {
-						others = append(others, handler)
-					}
-				}
-				if len(others) == len(handlers) {
-					kept = append(kept, item)
-				} else if len(others) > 0 || len(group) > 1 {
-					group["hooks"] = others
-					kept = append(kept, group)
-				}
-			}
-			if !found {
-				return data, nil
-			}
-			if hooks["Stop"] = kept; len(kept) == 0 {
-				delete(hooks, "Stop")
-			}
-			if len(hooks) == 0 {
-				delete(settings, "hooks")
-			}
-			return encode(settings)
-		},
-		add: func(base []byte) ([]byte, error) {
-			settings, hooks, stop, err := decode(base)
-			if err != nil {
-				return nil, err
-			}
-			if hooks == nil {
-				hooks = map[string]any{}
-			}
-			hooks["Stop"] = append(stop, map[string]any{"hooks": []any{map[string]any{
-				"type": "command", "command": exe, "args": []any{"--project", in.root, "guard", "agent-hook"}, "timeout": 120}}})
-			settings["hooks"] = hooks
-			return encode(settings)
-		},
-		blank: func(data []byte) bool {
-			text := strings.TrimSpace(string(data))
-			return text == "" || text == "{}"
-		},
-	}
 }
 
 func gitOutput(ctx context.Context, root string, args ...string) (string, error) {
@@ -744,6 +630,7 @@ func (s Store) Refresh(ctx context.Context, e Entry) {
 			_ = in.writeAgentHook(exe)
 		}
 	}
+	// The other assistants call the runner: only a moved project changes them.
 	if name, err := gitHookPath(ctx, e.Path); err == nil {
 		if data, exists, err := in.read(name); err == nil && exists && bytes.Contains(data, []byte(hookMarker)) {
 			_, _ = in.writeGitHook(ctx, exe, e.Config.Lang == "en")
@@ -806,20 +693,7 @@ func (s Store) Uninstall(ctx context.Context, root string) ([]string, error) {
 	failed := []Written{}
 	var result error
 	for _, w := range files {
-		var p *part
-		shared := func(v part) { p = &v }
-		switch {
-		case w.Path == localHooks:
-			shared(in.agentPart(exe))
-		case w.Path == gitExclude:
-			shared(excludeUndo)
-		case w.Path == ".devdoctor/.gitignore":
-			shared(ignorePart)
-		case filepath.IsAbs(w.Path):
-			shared(hookPart(exe, in.entry.Config.Lang == "en"))
-		case slices.Contains(guides, w.Path):
-			shared(guidePart(in.entry.Config.Lang))
-		}
+		p := in.partFor(w.Path, exe)
 		if w.Path == ConfigFile && w.Created {
 			// Edited rules belong to the owner, like any other edited file.
 			if data, exists, err := in.read(ConfigFile); err == nil && exists && in.ours(data) {
@@ -836,18 +710,22 @@ func (s Store) Uninstall(ctx context.Context, root string) ([]string, error) {
 			kept = append(kept, w.Path)
 		}
 	}
-	// Deepest folders first, and only the empty ones that DevDoctor created.
-	dirs := slices.Clone(in.entry.Dirs)
-	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
-	for _, dir := range dirs {
-		if info, err := os.Lstat(dir); err == nil && info.IsDir() && !outside(in.root, dir) && !samePath(dir, in.root) {
-			_ = os.Remove(dir)
-		}
-	}
+	in.emptyFolders()
 	if result != nil {
 		// The originals of what could not be undone must not be lost.
 		in.entry.Files = failed
 		return kept, errors.Join(result, s.save(root, in.entry))
 	}
 	return kept, s.Remove(root)
+}
+
+// emptyFolders removes the empty folders that DevDoctor created, deepest first.
+func (in *installer) emptyFolders() {
+	dirs := slices.Clone(in.entry.Dirs)
+	sort.Slice(dirs, func(i, j int) bool { return len(dirs[i]) > len(dirs[j]) })
+	for _, dir := range dirs {
+		if info, err := os.Lstat(dir); err == nil && info.IsDir() && !outside(in.root, dir) && !samePath(dir, in.root) && os.Remove(dir) == nil {
+			in.entry.Dirs = slices.DeleteFunc(in.entry.Dirs, func(d string) bool { return d == dir })
+		}
+	}
 }

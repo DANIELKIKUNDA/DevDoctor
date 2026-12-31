@@ -2,9 +2,13 @@ package guard
 
 import (
 	"fmt"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/architecture"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
 )
 
 func text(en bool, french, english string) string {
@@ -33,6 +37,8 @@ func summarize(r Result, en bool) string {
 	}
 	red += r.Omitted
 	switch {
+	case len(r.Issues) == 1 && r.Issues[0].Code == "ANALYSIS_STOPPED":
+		return text(en, "Le contrôle ne s’est pas terminé : rien n’est encore vérifié.", "The check did not finish: nothing is verified yet.")
 	case red > 0:
 		return count(red, en, "problème", "problem") + text(en, " à corriger avant de continuer.", " to fix before continuing.")
 	case orange > 0:
@@ -94,10 +100,19 @@ func explain(f architecture.Finding, en bool) (string, string) {
 	return f.Message, text(en, "Corrigez ce point, ou demandez l’avis du responsable.", "Fix this point, or ask the owner.")
 }
 
+var pythonSyntax = regexp.MustCompile(`^Python syntax analysis failed for (.+?): (.*?(?:at line (\d+))?)$`)
+
 func failure(err error, en bool) Issue {
 	detail := err.Error()
 	i := Issue{Level: Orange, Code: "ANALYSIS_STOPPED", Title: text(en, "L’analyse n’a pas pu se terminer.", "The analysis could not finish."), Fix: detail}
 	switch lower := strings.ToLower(detail); {
+	case pythonSyntax.MatchString(detail):
+		m := pythonSyntax.FindStringSubmatch(detail)
+		i.File = m[1]
+		i.Line, _ = strconv.Atoi(m[3])
+		i.Title = text(en, "Ce fichier Python contient une erreur d’écriture.", "This Python file contains a syntax error.")
+		i.Why = text(en, "DevDoctor ne peut pas lire ses imports. Le contrôle du projet s’est arrêté.", "DevDoctor cannot read its imports. The check of the project stopped.")
+		i.Fix = text(en, "Corrigez cette ligne, puis relancez le contrôle. Python indique : ", "Fix this line, then run the check again. Python says: ") + m[2]
 	case strings.Contains(lower, "python") && strings.Contains(lower, "unavailable"):
 		i.Title = text(en, "Python 3 est nécessaire pour contrôler ce projet.", "Python 3 is needed to check this project.")
 		i.Fix = text(en, "Installez Python 3 depuis python.org, puis relancez DevDoctor.", "Install Python 3 from python.org, then restart DevDoctor.")
@@ -114,22 +129,136 @@ func failure(err error, en bool) Issue {
 	return i
 }
 
+// issue gives three levels of reading: what, why and how, then the technical
+// facts. The reason only repeats the owner's own rule.
+func issue(f architecture.Finding, en bool) Issue {
+	title, fix := explain(f, en)
+	why, rule := reason(f, en)
+	return Issue{Level: level(f), Code: f.Code, File: f.File, Line: f.Line, Import: f.Import, From: f.From, To: f.To, Rule: rule, Title: title, Why: why, Fix: fix}
+}
+
+func reason(f architecture.Finding, en bool) (why, rule string) {
+	of := func(field string) string {
+		if f.From == "" {
+			return field
+		}
+		return f.From + "." + field
+	}
+	switch f.Code {
+	case "ARCH_DEPENDENCY_FORBIDDEN":
+		return fmt.Sprintf(text(en, "Vos règles demandent que « %s » reste indépendant de « %s ». Avec ce lien, changer l’un oblige à changer l’autre.", "Your rules require “%s” to stay independent from “%s”. With this link, changing one forces a change in the other."), f.From, f.To), of("deny") + ": " + f.To
+	case "ARCH_REACHABLE_FORBIDDEN":
+		return fmt.Sprintf(text(en, "Vos règles interdisent aussi les détours : passer par un autre fichier crée la même dépendance entre « %s » et « %s ».", "Your rules also forbid detours: going through another file creates the same dependency between “%s” and “%s”."), f.From, f.To), of("deny_reachable") + ": " + f.To
+	case "ARCH_FILE_CYCLE", "ARCH_IMPORT_CYCLE":
+		return text(en, "Dans une boucle, aucun fichier ne peut être changé, testé ou réutilisé seul.", "In a loop, no file can be changed, tested or reused alone."), of("deny_cycles")
+	case "ARCH_IMPORT_FORBIDDEN":
+		return text(en, "Vos règles réservent cette bibliothèque à une autre couche.", "Your rules reserve this library for another layer."), of("deny_imports")
+	case "ARCH_SQL_FORBIDDEN":
+		return text(en, "Vos règles gardent l’accès à la base de données dans une seule couche.", "Your rules keep database access in a single layer."), of("deny_python_sql")
+	case "ARCH_HTTP_FORBIDDEN":
+		return text(en, "Vos règles gardent les appels réseau dans une seule couche.", "Your rules keep network calls in a single layer."), of("deny_typescript_http")
+	case "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE":
+		return text(en, "DevDoctor ne peut pas savoir quel fichier sera utilisé. Une règle pourrait être cassée sans être vue.", "DevDoctor cannot know which file will be used. A rule could be broken without being seen."), "deny_unverifiable_dynamic_imports"
+	case "ARCH_COVERAGE_UNCLASSIFIED":
+		return text(en, "Aucune règle ne s’applique à un fichier placé hors des couches.", "No rule applies to a file outside the layers."), "coverage_scope"
+	}
+	if strings.HasSuffix(f.Code, "_INCOMPLETE") || strings.Contains(f.Code, "UNRESOLVED") || strings.Contains(f.Code, "AMBIGUOUS") || strings.Contains(f.Code, "UNVERIF") {
+		return text(en, "DevDoctor ne peut pas suivre ce lien. Une règle pourrait être cassée sans être vue.", "DevDoctor cannot follow this link. A rule could be broken without being seen."), ""
+	}
+	return "", ""
+}
+
+const checkCommand = "`.devdoctor\\run.cmd` (Windows), `sh .devdoctor/run.sh` (Linux, macOS)"
+
 // Prompt is ready to paste into any assistant.
 func (r Result) Prompt(en bool) string {
 	var b strings.Builder
-	b.WriteString(text(en, "DevDoctor a contrôlé ce projet et a trouvé ces points. Corrige-les un par un, sans modifier les règles ni le fichier "+ConfigFile+", puis relance DevDoctor jusqu’au résultat vert.\n", "DevDoctor checked this project and found these points. Fix them one by one without changing the rules or "+ConfigFile+", then run DevDoctor again until the result is green.\n"))
+	if r.Project != "" {
+		b.WriteString(text(en, "Projet : ", "Project: ") + r.Project + "\n\n")
+	}
+	b.WriteString(text(en, "DevDoctor a contrôlé ce projet et a trouvé ces points. Corrige le code, un point après l’autre.\n", "DevDoctor checked this project and found these points. Fix the code, one point after the other.\n"))
+	line := func(french, english, value string) {
+		if value != "" {
+			b.WriteString("   " + text(en, french, english) + value + "\n")
+		}
+	}
 	for n, i := range r.Issues {
 		where := i.File
 		if i.Line > 0 {
 			where = fmt.Sprintf("%s:%d", i.File, i.Line)
 		}
-		fmt.Fprintf(&b, "\n%d. [%s] %s\n   %s\n   → %s\n", n+1, i.Level, where, i.Title, i.Fix)
+		link := i.Import
+		if i.From != "" && i.To != "" {
+			link = strings.TrimSpace(i.From + " -> " + i.To + "  " + i.Import)
+		}
+		fmt.Fprintf(&b, "\n%d. [%s] %s\n", n+1, i.Level, where)
+		line("Problème : ", "Problem: ", i.Title)
+		line("Pourquoi : ", "Why: ", i.Why)
+		line("Dépendance : ", "Dependency: ", link)
+		line("Règle : ", "Rule: ", strings.TrimSpace(i.Rule+" ("+i.Code+")"))
+		line("Correction : ", "Fix: ", i.Fix)
 	}
 	if r.Omitted > 0 {
 		fmt.Fprintf(&b, text(en, "\n%d autre(s) point(s) apparaîtront ensuite.\n", "\n%d more point(s) will appear next.\n"), r.Omitted)
 	}
+	b.WriteString(text(en, `
+À respecter :
+- Ne modifie ni les règles, ni `+ConfigFile+`, ni les contrôles DevDoctor. Seul le responsable les change.
+- Ne déplace pas le code hors des couches et ne cache pas un import pour éviter le contrôle.
+- Garde le comportement actuel et lance les tests du projet.
+
+Pour vérifier : `+checkCommand+`. Recommence jusqu’au résultat vert. Après trois essais sur le même point, arrête-toi et explique le blocage.
+`, `
+Constraints:
+- Do not change the rules, `+ConfigFile+` or the DevDoctor checks. Only the owner changes them.
+- Do not move code out of the layers and do not hide an import to avoid the check.
+- Keep the current behavior and run the project tests.
+
+To check: `+checkCommand+`. Repeat until the result is green. After three attempts on the same point, stop and explain what blocks.
+`))
 	return b.String()
 }
+
+// Brief is the first message for an assistant that starts on the project.
+func (c Config) Brief(name string, en bool) string {
+	var b strings.Builder
+	b.WriteString(text(en, "Projet : ", "Project: ") + name + "\n\n")
+	b.WriteString(text(en, "Ce projet a des règles d’architecture, contrôlées par DevDoctor. Lis-les avant d’écrire du code.\n", "This project has architecture rules, checked by DevDoctor. Read them before writing code.\n"))
+	if p, err := config.ParseArchitecturePolicy([]byte(c.Policy)); err == nil && len(p.Groups) > 1 {
+		b.WriteString(text(en, "\nCouches :\n", "\nLayers:\n"))
+		names := make([]string, 0, len(p.Groups))
+		for id := range p.Groups {
+			names = append(names, id)
+		}
+		sort.Strings(names)
+		for _, id := range names {
+			b.WriteString("- " + id + " (" + strings.Join(p.Groups[id].Paths, ", ") + ")")
+			if deny := p.Rules[id].Deny; len(deny) > 0 {
+				b.WriteString(text(en, " : n’utilise jamais ", ": never uses ") + strings.Join(deny, ", "))
+			}
+			b.WriteString("\n")
+		}
+	}
+	b.WriteString(text(en, `
+Ta méthode, à chaque demande :
+1. Consulte les règles dans `+ConfigFile+` (champ policy).
+2. Place chaque nouveau fichier dans la bonne couche.
+3. Lance le contrôle avant de dire que c’est terminé : `+checkCommand+`.
+4. Corrige ce que tu as introduit, puis présente le résultat tel qu’il est, même orange ou rouge.
+5. Ne modifie jamais les règles ni les contrôles. Si une règle te bloque, explique-le et attends une décision.
+`, `
+Your method, for each request:
+1. Read the rules in `+ConfigFile+` (policy field).
+2. Put each new file in the right layer.
+3. Run the check before saying that the work is done: `+checkCommand+`.
+4. Fix what you introduced, then report the result as it is, even orange or red.
+5. Never change the rules or the checks. If a rule blocks you, explain it and wait for a decision.
+`))
+	return b.String()
+}
+
+// ToolHint tells how to check a language that needs a missing free tool.
+func ToolHint(language string, en bool) string { return toolHint(language, en) }
 
 // toolHint covers the languages that only need a free tool to be checked.
 func toolHint(language string, en bool) string {

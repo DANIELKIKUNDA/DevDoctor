@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,7 +23,7 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/guard"
 )
 
-//go:embed home.html home.css home.js
+//go:embed home.html home.css home.js archivo.woff2 icon.svg
 var homeAssets embed.FS
 
 // home is the first page. The folder always comes from a system window, or from
@@ -39,9 +40,16 @@ type home struct {
 	state    sync.Mutex
 	paths    []string
 	found    map[int]Detection
+	results  map[string]lastCheck // last check of this session, by folder
 	advanced map[int]http.Handler
 	host     string
 	prefix   string
+}
+
+// lastCheck keeps the details of a result that the page may show again.
+type lastCheck struct {
+	guard.Result
+	at time.Time
 }
 
 type homeProject struct {
@@ -50,6 +58,10 @@ type homeProject struct {
 	Path  string `json:"path"`
 	Model string `json:"model"`
 	Level string `json:"level"`
+
+	Last    *guard.Last `json:"last"`
+	Agents  int         `json:"agents"`  // assistants checked at the end of their work
+	Commits bool        `json:"commits"` // commits checked
 }
 
 type homeRequest struct {
@@ -60,6 +72,9 @@ type homeRequest struct {
 	Git     bool          `json:"git"`
 	Setup   SetupRequest  `json:"setup"`
 	Options guard.Options `json:"options"`
+	Name    string        `json:"name"`   // new project
+	Inside  bool          `json:"inside"` // use the empty folder itself
+	What    string        `json:"what"`   // one protection
 }
 
 func (h *home) id(path string) int {
@@ -101,18 +116,106 @@ func (h *home) projects(en bool) []homeProject {
 				}
 			}
 		}
-		out = append(out, homeProject{h.id(e.Path), filepath.Base(e.Path), e.Path, model, e.Config.Level})
+		p := homeProject{ID: h.id(e.Path), Name: filepath.Base(e.Path), Path: e.Path, Model: model, Level: e.Config.Level, Last: h.store.Activity(e.Path).Last}
+		p.Agents, p.Commits = h.store.Quick(e)
+		out = append(out, p)
 	}
 	return out
 }
 
+// check runs the engine; view shows what is known without running anything.
 func (h *home) check(ctx context.Context, root string, en bool) (map[string]any, error) {
 	guard.Providers(ctx, root, guard.Languages(ctx, root))
 	_, r, err := h.store.Run(ctx, root)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"result": r, "prompt": r.Prompt(en)}, nil
+	h.store.Record(root, "page", r)
+	h.state.Lock()
+	if h.results == nil {
+		h.results = map[string]lastCheck{}
+	}
+	kept := lastCheck{Result: r}
+	if last := h.store.Activity(root).Last; last != nil {
+		kept.at = last.Time
+	}
+	h.results[root] = kept
+	h.state.Unlock()
+	out, err := h.view(ctx, root, en)
+	if err == nil {
+		out["fresh"] = true
+	}
+	return out, err
+}
+
+func (h *home) view(ctx context.Context, root string, en bool) (map[string]any, error) {
+	e, err := h.store.Load(root)
+	if err != nil {
+		return nil, err
+	}
+	protections, err := h.store.Protections(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	titles := [2]string{e.Config.Model, e.Config.Model}
+	if name, ok := presetNames[e.Config.Model]; ok {
+		titles = name
+	} else if e.Config.Model == "basic" {
+		titles = [2]string{"Protection de base", "Basic protection"}
+	}
+	for _, c := range newModels(en) {
+		if c.ID == e.Config.Model {
+			titles = c.Titles
+		}
+	}
+	last := h.store.Activity(root).Last
+	out := map[string]any{"id": h.id(root), "name": filepath.Base(root), "path": root, "model": titles, "level": e.Config.Level,
+		"protections": protections, "last": last, "brief": e.Config.Brief(filepath.Base(root), en), "tolerated": len(e.Config.Accepted)}
+	h.state.Lock()
+	kept, ok := h.results[root]
+	h.state.Unlock()
+	// A newer check, from Git or from an assistant, replaces these details.
+	if ok && (last == nil || kept.at.Equal(last.Time)) {
+		r := kept.Result.In(en)
+		out["result"], out["prompt"] = r, r.Prompt(en)
+	}
+	return out, nil
+}
+
+// notes keeps what the owner must know after an activation.
+func notes(steps []guard.Step, en bool) []string {
+	out := []string{}
+	for _, s := range steps {
+		if !s.Done {
+			out = append(out, s.Name+localized(en, " : ", ": ")+strings.ReplaceAll(inLanguage(s.Note, en), "\n", ". "))
+		}
+	}
+	return out
+}
+
+var reservedName = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com\d|lpt\d)(\..*)?$`)
+
+func validName(name string) bool {
+	return name != "" && len(name) <= 100 && !strings.ContainsAny(name, "<>:\"/\\|?*") && !reservedName.MatchString(name) &&
+		strings.Trim(name, " .") == name && strings.IndexFunc(name, func(r rune) bool { return r < 32 }) < 0
+}
+
+// folder asks for a place: a system window, or the typed path without one.
+func (h *home) folder(in homeRequest, en bool) (string, error) {
+	path := strings.Trim(strings.TrimSpace(in.Path), `"`)
+	if h.pick != nil {
+		return h.pick(en)
+	}
+	if !filepath.IsAbs(path) {
+		return "", errors.New(localized(en, "écrivez le chemin complet du dossier", "type the full path of the folder"))
+	}
+	return path, nil
+}
+
+func (h *home) remind(id int, d Detection) {
+	h.state.Lock()
+	h.found[id] = d
+	h.state.Unlock()
 }
 
 func (h *home) call(ctx context.Context, name string, in homeRequest) (any, error) {
@@ -124,41 +227,41 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		} else {
 			h.remember(en)
 		}
-		return map[string]any{"projects": h.projects(en), "picker": h.pick != nil, "native": h.confirm != nil, "lang": localized(en, "fr", "en")}, nil
-	case "pick":
-		path := strings.Trim(strings.TrimSpace(in.Path), `"`)
-		if h.pick != nil {
-			var err error
-			if path, err = h.pick(en); err != nil {
-				return nil, err
-			}
-			if path == "" {
-				return map[string]any{"cancelled": true}, nil
-			}
-		} else if !filepath.IsAbs(path) {
-			return nil, errors.New(localized(en, "écrivez le chemin complet du dossier", "type the full path of the folder"))
+		return map[string]any{"projects": h.projects(en), "picker": h.pick != nil, "native": h.confirm != nil, "lang": localized(en, "fr", "en"), "detected": guard.Detected()}, nil
+	case "lang":
+		h.remember(en)
+		return map[string]any{}, nil
+	case "place":
+		// Where a new project will live. An empty folder may be the project itself.
+		path, err := h.folder(in, en)
+		if err != nil {
+			return nil, err
+		}
+		if path == "" {
+			return map[string]any{"cancelled": true}, nil
 		}
 		root, err := guard.Canonical(path)
 		if err != nil {
 			return nil, err
 		}
-		if _, err := h.store.Load(root); err == nil {
-			return map[string]any{"configured": true, "id": h.id(root)}, nil
-		}
-		now, before := guard.Existing(ctx, root)
-		if now {
-			// The rules of a colleague: approve them as they are, or leave.
-			return map[string]any{"shared": true, "id": h.id(root), "name": filepath.Base(root)}, nil
-		}
-		d, err := Detect(ctx, root, en)
+		entries, err := os.ReadDir(root)
 		if err != nil {
 			return nil, err
 		}
-		id := h.id(root)
-		h.state.Lock()
-		h.found[id] = d
-		h.state.Unlock()
-		return map[string]any{"id": id, "project": d, "previous": before}, nil
+		return map[string]any{"id": h.id(root), "path": root, "name": filepath.Base(root), "empty": len(entries) == 0}, nil
+	case "pick":
+		path, err := h.folder(in, en)
+		if err != nil {
+			return nil, err
+		}
+		if path == "" {
+			return map[string]any{"cancelled": true}, nil
+		}
+		root, err := guard.Canonical(path)
+		if err != nil {
+			return nil, err
+		}
+		return h.open(ctx, root, en)
 	}
 	root, err := h.path(in.ID)
 	if err != nil {
@@ -176,6 +279,84 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		return h.confirm(ctx, question+"\n\n"+displayPlain(root, 1024))
 	}
 	switch name {
+	case "new":
+		target := root
+		if !in.Inside {
+			if !validName(in.Name) {
+				return nil, errors.New(localized(en, "Choisissez un nom sans caractère spécial, par exemple « gestion-ecole ».", "Choose a name without special characters, such as “school-manager”."))
+			}
+			target = filepath.Join(root, in.Name)
+		}
+		if _, err := os.Lstat(target); os.IsNotExist(err) {
+			d := Detection{New: true, Name: in.Name, Path: target, Languages: []string{}, Missing: []missingTool{}, Unknown: []string{}, Models: newModels(en), create: true}
+			id := h.id(target)
+			h.remind(id, d)
+			return map[string]any{"id": id, "project": d}, nil
+		}
+		if target, err = guard.Canonical(target); err != nil {
+			return nil, err
+		}
+		_, configured := h.store.Load(target)
+		now, before := guard.Existing(ctx, target)
+		d, err := Detect(ctx, target, en)
+		if err != nil {
+			return nil, err
+		}
+		id := h.id(target)
+		if now || configured == nil || !d.New {
+			// Never over existing work: the page offers the other path.
+			return map[string]any{"id": id, "existing": true, "name": filepath.Base(target)}, nil
+		}
+		h.remind(id, d)
+		return map[string]any{"id": id, "project": d, "previous": before}, nil
+	case "existing":
+		// The folder was already chosen by the owner in "place".
+		return h.open(ctx, root, en)
+	case "plan":
+		h.state.Lock()
+		d, ok := h.found[in.ID]
+		h.state.Unlock()
+		if !ok {
+			return nil, errors.New("choose the project again / choisissez de nouveau le projet")
+		}
+		_, folders, err := d.Settings(in.Setup, en)
+		if err != nil {
+			return nil, err
+		}
+		if folders == nil {
+			folders = []string{}
+		}
+		return map[string]any{"changes": guard.Plan(ctx, root, in.Options), "folders": folders, "create": d.create}, nil
+	case "open":
+		return h.view(ctx, root, en)
+	case "protect":
+		note, err := h.store.Protect(ctx, root, in.What)
+		if err != nil {
+			return nil, err
+		}
+		out, err := h.view(ctx, root, en)
+		if err == nil && note != "" {
+			out["note"] = note
+		}
+		return out, err
+	case "unprotect":
+		ok, err := decide(localized(en, "Désactiver ce contrôle automatique ?\n\nLes fautes ne seront plus signalées à ce moment.", "Turn this automatic check off?\n\nMistakes will no longer be reported at that moment."))
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return map[string]any{"cancelled": true}, nil
+		}
+		if err := h.store.Unprotect(ctx, root, in.What); err != nil {
+			return nil, err
+		}
+		return h.view(ctx, root, en)
+	case "github":
+		repo := guard.Repo(ctx, root)
+		if repo == "" {
+			return nil, errors.New("no GitHub address in this project / pas d’adresse GitHub dans ce projet")
+		}
+		return guard.AskGitHub(ctx, repo), nil
 	case "adopt":
 		ok, err := decide(localized(en, "Approuver les règles DevDoctor déjà présentes dans ce projet ?", "Approve the DevDoctor rules already present in this project?"))
 		if err != nil {
@@ -190,7 +371,7 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		}
 		out, err := h.check(ctx, root, en)
 		if err == nil {
-			out["steps"] = steps
+			out["steps"], out["notes"], out["ready"] = steps, notes(steps, en), true
 		}
 		return out, err
 	case "setup":
@@ -218,6 +399,16 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 			}
 		}
 		in.Options.Owner = true
+		if d.create {
+			// The folder is created at the last moment, and only its last part.
+			if err := os.Mkdir(root, 0755); err != nil && !os.IsExist(err) {
+				return nil, err
+			}
+			if entries, err := os.ReadDir(root); err != nil || len(entries) > 0 {
+				return nil, errors.New("this folder is no longer empty: choose it again / ce dossier n’est plus vide : choisissez-le de nouveau")
+			}
+			defer os.Remove(root) // only succeeds if nothing was installed
+		}
 		if d.New {
 			if err := prepareFolders(ctx, root, folders, in.Git && !d.Git); err != nil {
 				return nil, err
@@ -230,7 +421,7 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		}
 		out, err := h.check(ctx, root, en)
 		if err == nil {
-			out["steps"] = steps
+			out["steps"], out["notes"], out["ready"] = steps, notes(steps, en), true
 		}
 		return out, err
 	case "check":
@@ -279,6 +470,25 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		return map[string]any{"url": url + localized(en, "", "?lang=en")}, nil
 	}
 	return nil, errors.New("unknown action / action inconnue")
+}
+
+// open leads a chosen folder to the right screen. It writes nothing.
+func (h *home) open(ctx context.Context, root string, en bool) (any, error) {
+	if _, err := h.store.Load(root); err == nil {
+		return map[string]any{"configured": true, "id": h.id(root)}, nil
+	}
+	now, before := guard.Existing(ctx, root)
+	if now {
+		// The rules of a colleague: approve them as they are, or leave.
+		return map[string]any{"shared": true, "id": h.id(root), "name": filepath.Base(root)}, nil
+	}
+	d, err := Detect(ctx, root, en)
+	if err != nil {
+		return nil, err
+	}
+	id := h.id(root)
+	h.remind(id, d)
+	return map[string]any{"id": id, "project": d, "previous": before}, nil
 }
 
 // remember stores the language choice next to the other user settings.
@@ -357,7 +567,7 @@ func (h *home) handler(host, prefix string) http.Handler {
 		defer cancel()
 		out, err := h.call(ctx, name, in)
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusConflict)
+			http.Error(w, inLanguage(err.Error(), in.Lang == "en"), http.StatusConflict)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -365,8 +575,35 @@ func (h *home) handler(host, prefix string) http.Handler {
 	})
 }
 
+// inLanguage keeps one half of the messages written "English / français : path".
+func inLanguage(message string, en bool) string {
+	var out []string
+	for _, line := range strings.Split(message, "\n") {
+		english, french, both := strings.Cut(line, " / ")
+		switch {
+		case !both:
+			out = append(out, line)
+		case en:
+			if _, path, ok := strings.Cut(french, " : "); ok && !strings.Contains(english, ": ") {
+				english += ": " + path
+			}
+			out = append(out, english)
+		default:
+			out = append(out, french)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
+// brandAsset serves the font and the icon shared by every page.
+func brandAsset(w http.ResponseWriter, name string) {
+	data, _ := homeAssets.ReadFile(name)
+	w.Header().Set("Content-Type", map[string]string{"archivo.woff2": "font/woff2", "icon.svg": "image/svg+xml"}[name])
+	_, _ = w.Write(data)
+}
+
 func (h *home) asset(w http.ResponseWriter, r *http.Request, path string) {
-	types := map[string]string{"": "text/html; charset=utf-8", "home.css": "text/css; charset=utf-8", "home.js": "text/javascript; charset=utf-8"}
+	types := map[string]string{"": "text/html; charset=utf-8", "home.css": "text/css; charset=utf-8", "home.js": "text/javascript; charset=utf-8", "archivo.woff2": "font/woff2", "icon.svg": "image/svg+xml"}
 	kind, ok := types[path]
 	if !ok || r.Method != http.MethodGet {
 		http.NotFound(w, r)
@@ -399,7 +636,7 @@ func ServeHome(ctx context.Context, output io.Writer) error {
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	h := &home{store: store, settings: settings, pick: homePicker(), confirm: homeConfirm(), quit: stop, found: map[int]Detection{}, advanced: map[int]http.Handler{}}
+	h := &home{store: store, settings: settings, pick: homePicker(), confirm: homeConfirm(), quit: stop, found: map[int]Detection{}, results: map[string]lastCheck{}, advanced: map[int]http.Handler{}}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err

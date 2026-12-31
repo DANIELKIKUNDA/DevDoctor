@@ -12,9 +12,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   const started=Date.now();let clicks=0;const click=async s=>{clicks++;await page.locator(s).click();};
   await page.goto(url);
   await click('#new');
-  await page.locator('#accept').waitFor();
+  await click('#choose');await page.locator('#destination').waitFor();
   await page.locator('input[name=language][value=python]').check();clicks++;
+  await click('#next');await page.locator('.strata').waitFor();
   assert.equal(await page.locator('input[name=model][value=components]').isVisible(),false);
+  await click('#skip');await page.locator('#plan').waitFor();
+  assert.deepEqual(fs.readdirSync(root),[],'written before the activation');
   await click('#accept');
   await state('green');
   const seconds=(Date.now()-started)/1000;
@@ -29,12 +32,12 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   for(const width of [390,1366]){await page.setViewportSize({width,height:768});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth),0,'overflow '+width);}
   fs.writeFileSync(path.join(root,'src/domain/fee.py'),'rate = 60\n');
   await page.locator('#again').click();await state('green');
-  await page.locator('summary').click();await page.locator('#advanced').click();
+  await page.locator('#more>summary').click();await page.locator('#advanced').click();
   await page.locator('#home-architecture').waitFor();await page.goto(url);
   await page.locator('#lang').click();await page.getByText('Your projects').waitFor();
-  await page.locator('.projects button').first().click();await state('green');
-  assert.match(await page.locator('#verdict').innerText(),/files checked/);
-  await page.locator('summary').click();
+  await page.locator('.projects .check').first().click();await state('green');
+  assert.match(await page.locator('#verdict').innerText(),/No new problem in the checked files/);
+  await page.locator('#more>summary').click();
   await page.getByText('Remove DevDoctor from this project').click();
   await page.locator('#existing').waitFor();
   assert.equal(await page.locator('.projects').count(),0);
@@ -49,7 +52,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   assert.equal(fs.readFileSync(path.join(root,'.devdoctor/guard.json'),'utf8'),rules);
   // A personal note added afterwards survives the removal, and the page says so.
   fs.appendFileSync(path.join(root,'AGENTS.md'),'\nmy note\n');
-  await page.locator('summary').click();await page.getByText('Remove DevDoctor from this project').click();
+  await page.locator('#more>summary').click();await page.getByText('Remove DevDoctor from this project').click();
   await page.locator('#message').waitFor();assert.match(await page.locator('#message').innerText(),/AGENTS\.md/);
   assert.equal(fs.readFileSync(path.join(root,'AGENTS.md'),'utf8').trim(),'my note');
   assert.equal(fs.readFileSync(path.join(root,'.devdoctor/guard.json'),'utf8'),rules);

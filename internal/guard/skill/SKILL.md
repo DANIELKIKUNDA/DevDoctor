@@ -9,12 +9,17 @@ DevDoctor is a local, deterministic checker. It compares the code with rules the
 
 Run it on your own initiative. The user should never have to ask.
 
+## Before you write code
+
+1. Read the `policy` field in `.devdoctor/guard.json`. `groups` gives the folders of each layer; `rules` gives what each layer must not use.
+2. Find the layer of each file you will change, and place new files in the right layer.
+3. If the request needs a forbidden dependency, say so before coding and propose a design that respects the rules.
+
 ## When to run it
 
 - After each batch of edits to source files.
 - Always before telling the user that work is finished.
 - Before a commit or a pull request.
-- At the start of a session on an unfamiliar project, to learn the rules.
 
 ## How to run it
 

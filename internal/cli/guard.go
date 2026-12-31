@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"slices"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/guard"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/studio"
 )
 
-const guardUsage = "devdoctor [--project PATH] guard [setup | git-hook | agent-hook | ci [BRANCH]]"
+const guardUsage = "devdoctor [--project PATH] guard [setup | git-hook | agent-hook [claude | codex | cursor | copilot] | ci [BRANCH]]"
 
 func (r *Runner) runHome(opts globalOptions, args []string) int {
 	if len(args) != 0 {
@@ -38,7 +40,7 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 	if len(args) > 0 {
 		mode, rest = args[0], args[1:]
 	}
-	if opts.Help || len(rest) > 1 || len(rest) == 1 && mode != "ci" {
+	if opts.Help || len(rest) > 1 || len(rest) == 1 && mode != "ci" && !(mode == "agent-hook" && slices.Contains(guard.Agents, rest[0])) {
 		fmt.Fprintln(r.deps.Stdout, guardUsage)
 		if opts.Help {
 			return ExitOK
@@ -75,7 +77,7 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 		}
 		var steps []guard.Step
 		if err == nil {
-			steps, err = store.Setup(ctx, d.Path, c, guard.Options{Assistants: true, Commits: d.Git})
+			steps, err = store.Setup(ctx, d.Path, c, guard.Options{Assistants: true, Agents: setupAgents(), Commits: d.Git})
 		}
 		if err != nil {
 			return r.guardError(opts, err, ExitConfiguration)
@@ -91,32 +93,11 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 		}
 	case "", "git-hook":
 	case "agent-hook":
-		var input struct {
-			Active bool `json:"stop_hook_active"`
+		named := "claude"
+		if len(rest) == 1 {
+			named = rest[0]
 		}
-		_ = json.NewDecoder(io.LimitReader(r.deps.Stdin, 8<<20)).Decode(&input)
-		if input.Active {
-			return ExitOK // one automatic correction round, never an endless loop
-		}
-		prepare()
-		_, result, err := store.Run(ctx, opts.Project)
-		_, e, _ := store.Find(opts.Project)
-		english := e.Config.Lang == "en"
-		reply := map[string]string{}
-		switch {
-		case errors.Is(err, guard.ErrNotConfigured):
-			return ExitOK
-		case err != nil:
-			reply["systemMessage"] = "DevDoctor: " + err.Error()
-		case result.State == guard.Red:
-			reply["decision"], reply["reason"] = "block", result.Prompt(english)
-		case result.State == guard.Orange:
-			reply["systemMessage"] = "DevDoctor (orange): " + result.Summary
-		default:
-			return ExitOK
-		}
-		_ = json.NewEncoder(r.deps.Stdout).Encode(reply)
-		return ExitOK
+		return r.runAgentHook(opts, store, named)
 	case "ci":
 		ref := ""
 		if len(rest) == 1 {
@@ -132,11 +113,17 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 		return r.guardError(opts, errors.New(guardUsage), ExitUsage)
 	}
 	var result guard.Result
+	root, origin := "", "command"
 	if mode == "git-hook" {
+		root, _, _ = store.Find(opts.Project)
+		origin = "git"
 		result, err = store.RunStaged(ctx, opts.Project) // the commit, not the disk
 	} else {
 		prepare()
-		_, result, err = store.Run(ctx, opts.Project)
+		root, result, err = store.Run(ctx, opts.Project)
+	}
+	if err == nil && root != "" {
+		store.Record(root, origin, result)
 	}
 	if err != nil {
 		if mode == "git-hook" {
@@ -153,6 +140,68 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 		return ExitOK // shown, not blocking
 	}
 	return code
+}
+
+// setupAgents installs the end-of-work check of the assistants found here, and
+// of Claude Code as before.
+func setupAgents() []string {
+	found := guard.Detected()
+	if !slices.Contains(found, "claude") {
+		found = append(found, "claude")
+	}
+	return found
+}
+
+// runAgentHook answers an assistant that finishes its work, in its own dialect.
+func (r *Runner) runAgentHook(opts globalOptions, store guard.Store, named string) int {
+	turn := guard.Turn{}
+	if json.NewDecoder(io.LimitReader(r.deps.Stdin, 8<<20)).Decode(&turn) != nil || turn == nil {
+		turn = guard.Turn{}
+	}
+	ctx := r.ctx()
+	root, e, findErr := store.Find(opts.Project)
+	host := turn.Host(named, os.Getenv)
+	if host != named && findErr == nil && store.Installed(root, host) {
+		return ExitOK // this assistant also calls its own hook
+	}
+	if turn.Again() {
+		return ExitOK // one automatic correction round, never an endless loop
+	}
+	guard.Providers(ctx, opts.Project, guard.Languages(ctx, opts.Project))
+	root, result, err := store.Run(ctx, opts.Project)
+	if errors.Is(err, guard.ErrNotConfigured) {
+		return ExitOK
+	}
+	reply, warning := map[string]string{}, ""
+	if err != nil {
+		warning = "DevDoctor: " + err.Error()
+	} else {
+		store.Record(root, host, result)
+		switch {
+		case result.State == guard.Orange:
+			warning = "DevDoctor (orange): " + result.Summary
+		case result.State == guard.Red && !turn.Counted() && !store.FirstReport(root, result):
+			warning = "DevDoctor (red): " + result.Summary
+		case result.State == guard.Red:
+			prompt := result.Prompt(e.Config.Lang == "en")
+			if host == "cursor" {
+				reply["followup_message"] = prompt
+			} else {
+				reply["decision"], reply["reason"] = "block", prompt
+			}
+		}
+	}
+	if warning != "" {
+		if host == "claude" || host == "codex" {
+			reply["systemMessage"] = warning
+		} else {
+			fmt.Fprintln(r.deps.Stderr, warning) // no field for a message there
+		}
+	}
+	if len(reply) > 0 {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(reply)
+	}
+	return ExitOK
 }
 
 func (r *Runner) guardResult(opts globalOptions, result guard.Result) int {

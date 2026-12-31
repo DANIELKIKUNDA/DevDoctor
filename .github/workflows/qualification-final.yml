@@ -72,7 +72,7 @@ jobs:
         env:
           DEVDOCTOR_GRAPHICAL_BROWSER: '1'
         run: |
-          checks="TestGraphicalBrowser TestLegacyGraphicalBrowser TestPolicyUpgradeBrowser TestPolicyUpgradeBrowserScale TestWorkflowQuickBrowser TestHomeBrowser TestHomeStarts TestAutomaticChecks TestStagedContentDecides TestStagedRulesDecide TestRulesAreNeverReplacedAutomatically TestAdoptKeepsTheSharedRules TestUninstallRestoresEveryOriginalByte TestLaterPersonalChangesSurvive TestOtherProgramsKeepTheirHooks TestOlderInstallationIsRecognized TestJavaDeletedSourceIsNotALibrary TestSharedNamespaceUsesTheOwnerFile TestCSharpMissingProjectName TestPHPDeletedSourceIsNotALibrary TestDartGeneratedNeedsAProof TestLiteralRouteCompetesWithVariable TestRoutesMatchMethodAndTemplatesAndWrappers TestStagedContentSelectsTheAnalyzers TestEditedRulesAreKept"
+          checks="TestGraphicalBrowser TestLegacyGraphicalBrowser TestPolicyUpgradeBrowser TestPolicyUpgradeBrowserScale TestWorkflowQuickBrowser TestHomeBrowser TestHomeJourneysBrowser TestNewProjectRefusesBadNamesAndExistingWork TestChosenRulesReachTheEngine TestAssistantHooksKeepPersonalSettings TestLocalHookFilesStayOutOfCommits TestUnreadableHooksAreLeftAlone TestProtectionStatesAreReal TestPlanWritesNothing TestOneRoundOnly TestResultChangesLanguage TestAskGitHubNeverGuesses TestHomeStarts TestAutomaticChecks TestStagedContentDecides TestStagedRulesDecide TestRulesAreNeverReplacedAutomatically TestAdoptKeepsTheSharedRules TestUninstallRestoresEveryOriginalByte TestLaterPersonalChangesSurvive TestOtherProgramsKeepTheirHooks TestOlderInstallationIsRecognized TestJavaDeletedSourceIsNotALibrary TestSharedNamespaceUsesTheOwnerFile TestCSharpMissingProjectName TestPHPDeletedSourceIsNotALibrary TestDartGeneratedNeedsAProof TestLiteralRouteCompetesWithVariable TestRoutesMatchMethodAndTemplatesAndWrappers TestStagedContentSelectsTheAnalyzers TestEditedRulesAreKept"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             export DEVDOCTOR_TEST_DIALOGS=1
             checks="$checks TestWindowsNativeCancel TestWindowsResumeAndLanguage TestWindowsFolderWindowIsOnTop TestWindowsAccessListIsKept"
@@ -94,6 +94,12 @@ jobs:
       - name: Replay the findings of the two Codex inspections
         if: success() || failure()
         run: python scripts/test-codex-findings.py "$RUNNER_TEMP/DevDoctor"
+      - name: Run the real assistants with a simulated model
+        if: success() || failure()
+        run: |
+          npm install --prefix "$RUNNER_TEMP/assistants" --no-audit --no-fund --silent @anthropic-ai/claude-code@2.1.358 @openai/codex@0.180.0 @github/copilot@1.0.129
+          export PATH="$RUNNER_TEMP/assistants/node_modules/.bin:$PATH"
+          python scripts/test-real-assistants.py "$RUNNER_TEMP/DevDoctor"
       - name: Digests of the checked folder
         run: cd "$RUNNER_TEMP/DevDoctor" && find . -type f ! -path '*/__pycache__/*' -exec sha256sum {} + | tr -d '*' | sort -k2
       - uses: actions/upload-artifact@v4
