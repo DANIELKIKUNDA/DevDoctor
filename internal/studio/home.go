@@ -37,6 +37,7 @@ type home struct {
 	activity atomic.Int64
 	working  atomic.Int32
 	busy     sync.Mutex
+	repair   sync.Once
 	state    sync.Mutex
 	paths    []string
 	found    map[int]Detection
@@ -222,6 +223,12 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 	en := in.Lang == "en"
 	switch name {
 	case "home":
+		// Repaired before the page shows any state, and never during an action.
+		h.repair.Do(func() {
+			for _, e := range h.store.List() {
+				h.store.Refresh(ctx, e)
+			}
+		})
 		if in.Lang == "" {
 			en = savedLanguage(h.settings, os.Getenv("DEVDOCTOR_LANG") == "en")
 		} else {
@@ -657,11 +664,6 @@ func ServeHome(ctx context.Context, output io.Writer) error {
 		fmt.Fprintln(output, "Ouvrez cette adresse dans votre navigateur. / Open this address in your browser.")
 	}
 	fmt.Fprintln(output, "Cette fenêtre peut rester réduite. / Keep this window minimized.")
-	go func() {
-		for _, e := range store.List() {
-			store.Refresh(ctx, e)
-		}
-	}()
 	// Ticks do not advance while the computer sleeps, unlike a clock.
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()

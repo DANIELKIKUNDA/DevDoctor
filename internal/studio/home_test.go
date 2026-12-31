@@ -325,3 +325,35 @@ func TestMessagesKeepOneLanguage(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// After a move of the program, the first page already shows repaired checks.
+func TestMovedProgramIsRepairedBeforeTheFirstPage(t *testing.T) {
+	h, server, url := homeFixture(t)
+	root, err := guard.Canonical(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := (Detection{New: true}).Settings(SetupRequest{Model: "clean", Level: "standard", Language: "python"}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.store.Setup(context.Background(), root, c, guard.Options{Assistants: true, Agents: []string{"cursor"}}); err != nil {
+		t.Fatal(err)
+	}
+	runner := filepath.Join(root, ".devdoctor", "run.sh")
+	exe, _ := os.Executable()
+	data, _ := os.ReadFile(runner)
+	old := bytes.ReplaceAll(data, []byte(filepath.ToSlash(exe)), []byte("/gone/devdoctor"))
+	if bytes.Equal(old, data) {
+		t.Fatal("the runner does not name the program")
+	}
+	if err := os.WriteFile(runner, old, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if code := homeCall(t, server, url, "home", homeRequest{Lang: "en"}, nil); code != 200 {
+		t.Fatal(code)
+	}
+	if now, _ := os.ReadFile(runner); !bytes.Contains(now, []byte(filepath.ToSlash(exe))) {
+		t.Fatalf("not repaired:\n%s", now)
+	}
+}

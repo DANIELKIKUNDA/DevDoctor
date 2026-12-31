@@ -1,14 +1,18 @@
-DevDoctor
-=========
+DevDoctor 1.1
+=============
 
 FRANCAIS
 
 1. Extrayez tout le dossier dans un endroit fixe, par exemple Documents\DevDoctor.
 2. Double-cliquez sur devdoctor.exe. La page s'ouvre dans votre navigateur.
-3. Choisissez votre projet, puis cliquez sur "Accepter et activer".
+3. Cliquez sur "Creer un projet" ou "Proteger un projet existant".
+4. Gardez les reglages conseilles et activez.
 
-C'est tout. Ensuite, votre assistant IA utilise DevDoctor tout seul et un
-commit qui casse une regle est refuse.
+Ensuite, DevDoctor controle le travail de votre assistant IA, et un commit qui
+casse une regle est refuse. Avec Codex, une etape de plus : ouvrez Codex dans
+le dossier du projet, tapez /hooks et approuvez DevDoctor.
+
+Le guide complet est dans GUIDE-DEBUTANT-FR.md.
 
 Gardez le dossier "providers" a cote de devdoctor.exe.
 Si vous deplacez DevDoctor, ouvrez-le une fois pour reactiver les controles.
@@ -23,15 +27,20 @@ Outils gratuits utiles selon le langage :
   PHP, C#, Dart                 Python 3.13, 64 bits
 DevDoctor vous dit s'il en manque un.
 
-Version 1. Essayez d'abord sur une copie de votre projet. Les limites connues
-sont dans LIMITES-CONNUES-V1.md.
+Essayez d'abord sur une copie de votre projet. Les limites connues sont dans
+LIMITES-CONNUES-V1.md. EMPREINTES-SHA256.txt permet de verifier les fichiers.
 
 
 ENGLISH
 
 1. Extract the whole folder to a permanent place, such as Documents\DevDoctor.
 2. Double-click devdoctor.exe. The page opens in your browser.
-3. Choose your project, then click "Accept and enable".
+3. Click "Create a project" or "Protect an existing project".
+4. Keep the recommended settings and enable.
 
-Your AI assistant then uses DevDoctor on its own, and a commit that breaks a
-rule is refused. Keep the "providers" folder next to the program.
+DevDoctor then checks the work of your AI assistant, and a commit that breaks a
+rule is refused. One more step with Codex: open Codex in the project folder,
+type /hooks and approve DevDoctor.
+
+The full guide is in GUIDE-DEBUTANT-EN.md. Keep the "providers" folder next to
+the program.

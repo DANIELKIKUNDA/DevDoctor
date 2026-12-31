@@ -72,7 +72,12 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.reply("".join("event: %s\ndata: %s\n\n" % (n, json.dumps(dict(d, type=n))) for n, d in events), "text/event-stream")
 
 
-server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+class Server(http.server.ThreadingHTTPServer):
+    def handle_error(self, *_):
+        pass  # an assistant that ends without closing its connection
+
+
+server = Server(("127.0.0.1", 0), Model)
 threading.Thread(target=server.serve_forever, daemon=True).start()
 base = "http://127.0.0.1:%d" % server.server_port
 CLEAN = {"go.mod": "module example.org/school\n\ngo 1.23\n", "domain/fee.go": "package domain\n\nvar Fee = 60\n",
@@ -98,7 +103,8 @@ for name in wanted:
         env.update(HOME=str(home), USERPROFILE=str(home), XDG_CONFIG_HOME=str(home / "config"), APPDATA=str(home / "config"), NO_PROXY="*", no_proxy="*",
                    GOCACHE=env.get("GOCACHE") or str(tmp / "gocache"), GOFLAGS="-mod=mod",
                    ANTHROPIC_BASE_URL=base, ANTHROPIC_API_KEY="fake", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", DISABLE_AUTOUPDATER="1", FAKE_KEY="fake",
-                   COPILOT_OFFLINE="true", COPILOT_PROVIDER_BASE_URL=base + "/v1", COPILOT_MODEL="fake", COPILOT_PROVIDER_API_KEY="fake", COPILOT_HOME=str(home / ".copilot"))
+                   COPILOT_OFFLINE="true", COPILOT_PROVIDER_BASE_URL=base + "/v1", COPILOT_MODEL="fake", COPILOT_PROVIDER_API_KEY="fake", COPILOT_HOME=str(home / ".copilot"),
+                   CODEX_HOME=str(home / ".codex"))
         os.makedirs(env["XDG_CONFIG_HOME"], exist_ok=True)
         subprocess.run(["git", "init", "-q", str(root)], check=True)
         toml = lambda v: json.dumps(str(v), ensure_ascii=False)

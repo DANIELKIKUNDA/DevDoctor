@@ -7,17 +7,21 @@ DevDoctor is a local tool that keeps AI coding assistants inside the architectur
 ## Start in two minutes
 
 1. Start the program: double-click `devdoctor.exe` on Windows, or run `./devdoctor home`. The page opens in your browser.
-2. Choose an existing project or an empty folder. The recommended settings are already selected.
-3. Click **Accept and enable**.
+2. Click **Create a project** or **Protect an existing project**.
+3. Keep the recommended settings and click **Enable**.
+
+![Dashboard](docs/captures-v1.1/12-interface-anglaise.png)
 
 From then on, nobody has to ask for a check:
 
 | Moment | What happens |
 |---|---|
 | While the assistant works | Instructions and a skill tell Codex, Claude Code, Cursor and Copilot to run DevDoctor |
-| When Claude Code finishes a turn | DevDoctor runs by itself and sends the problems back for correction |
+| When the assistant finishes | DevDoctor runs by itself and sends the problems back once. Codex asks for your approval first |
 | Before a Git commit | A commit that breaks a rule is refused |
 | On GitHub (optional) | A pull request is checked with the rules of its target branch |
+
+Guides: [English](docs/GUIDE-DEBUTANT-EN.md), [français](docs/GUIDE-DEBUTANT-FR.md). Tested versions of the assistants: [docs/COMPATIBILITE-ASSISTANTS.md](docs/COMPATIBILITE-ASSISTANTS.md).
 
 Existing problems are recorded on the first day. Only new ones block. Checked languages: JavaScript, TypeScript, Vue, Svelte, Python, Java, C#, PHP, Dart and Go.
 
