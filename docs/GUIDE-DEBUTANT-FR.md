@@ -9,7 +9,7 @@ Vous décidez de l'architecture. Votre assistant IA programme. DevDoctor contrô
 
 Windows peut afficher un avertissement, car le programme n'est pas encore signé. Ne désactivez jamais votre antivirus.
 
-Pour l'avoir sur le Bureau : clic droit sur `devdoctor.exe`, « Envoyer vers », « Bureau (créer un raccourci) ».
+Pour l'avoir sur le Bureau : clic droit sur `devdoctor.exe`, « Afficher plus d’options » sous Windows 11, « Envoyer vers », « Bureau (créer un raccourci) ».
 
 ## 2. Commencer un projet
 

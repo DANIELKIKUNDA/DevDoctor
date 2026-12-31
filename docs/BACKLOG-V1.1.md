@@ -1,5 +1,7 @@
 # Backlog V1.1
 
+La V1.1 a traité l’expérience et l’automatisation. Les idées suivantes sont dans [BACKLOG-V1.2.md](BACKLOG-V1.2.md). Les limites du moteur ci-dessous restent ouvertes.
+
 La V1 est gelée. Rien de cette liste ne bloque la livraison. Une nouvelle anomalie n'entre en V1 que si elle est reproductible, justifiée et classée P0 ou P1.
 
 ## Corrections de limites
@@ -11,7 +13,6 @@ La V1 est gelée. Rien de cette liste ne bloque la livraison. Une nouvelle anoma
 | PHP, bibliothèques du même éditeur | Lire les espaces de noms exacts dans `composer.lock` | P3 |
 | Type TypeScript importé | Suivre les types entre les fichiers du projet | P3 |
 | Limite de 2 000 fichiers par langage | Mesurer puis relever | P3 |
-| Message après « Rétablir les règles » | Nommer la copie `guard.edited-N.json` dans la page | P3 |
 
 ## Décisions du propriétaire
 

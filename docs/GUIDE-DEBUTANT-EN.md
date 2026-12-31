@@ -9,7 +9,7 @@ You decide the architecture. Your AI assistant writes the code. DevDoctor checks
 
 Windows may show a warning because the program is not signed yet. Never turn off your antivirus.
 
-To get it on the desktop: right-click `devdoctor.exe`, “Send to”, “Desktop (create shortcut)”.
+To get it on the desktop: right-click `devdoctor.exe`, “Show more options” on Windows 11, “Send to”, “Desktop (create shortcut)”.
 
 ## 2. Start a project
 

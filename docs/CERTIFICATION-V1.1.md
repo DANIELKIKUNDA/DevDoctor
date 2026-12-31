@@ -26,7 +26,7 @@ Cette page donne les preuves de Claude. La certification revient à Codex, et la
 | Condition | État | Preuve |
 |---|---|---|
 | 32 contrôles V1 | Réussi, 32 sur 32 sous Linux | `scripts/test-codex-findings.py` |
-| Suite complète, Windows et Linux | CI_STATE | CI_LINK |
+| Suite complète, Windows et Linux | Réussi. 27 contrôles V1 sur 27 sous Windows, 5 sautés | [Exécution 52939101977](https://github.com/DANIELKIKUNDA/DevDoctor/actions/runs/52939101977), code du commit cd186fd |
 | Parcours réels dans Chromium | Réussi | `TestHomeJourneysBrowser`, `TestHomeBrowser` |
 | Neuf tailles d'écran, français et anglais | Réussi | `TestHomeJourneysBrowser` |
 | Règles d'un nouveau projet dans six langages | Réussi | `scripts/test-new-project-rules.py` |
@@ -41,6 +41,10 @@ Cette page donne les preuves de Claude. La certification revient à Codex, et la
 | Distribution Windows | Réussi | Étapes « Check the folder in every language » et « Digests of the checked folder » |
 
 Sept projets libres : spring-petclinic, buckpal, eShopOnWeb, CleanArchitecture, BookStack, php-ddd-example, flutter-tdd-clean-architecture-course. Même modèle, même nombre de fichiers et mêmes constats avec V1 et V1.1.
+
+Le commit final ajoute seulement ces résultats et deux précisions des guides. La CI est rejouée sur lui.
+
+Le `devdoctor.exe` du commit cd186fd, construit ici, a la même empreinte SHA-256 que celui testé sous Windows par la CI. L'archive livrée contient `EMPREINTES-SHA256.txt`.
 
 ## Tests existants modifiés
 

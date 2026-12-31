@@ -30,8 +30,8 @@ Un nouveau projet demande trois décisions : l'identité du projet, l'architectu
 
 | Fichier | V1 | V1.1 |
 |---|---|---|
-| `devdoctor.exe` | 15 645 184 octets | EXE_SIZE octets |
-| Archive Windows | 11 362 693 octets | ZIP_SIZE octets |
+| `devdoctor.exe` | 15 645 184 octets | 16 688 128 octets |
+| Archive Windows | 11 362 693 octets | environ 12,0 Mo |
 
 La police représente 103 Ko.
 
