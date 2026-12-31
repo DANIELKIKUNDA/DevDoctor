@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -315,19 +316,26 @@ func TestAskGitHubNeverGuesses(t *testing.T) {
 // One forbidden import is one problem, even when detours are forbidden too. A
 // real detour is still reported.
 func TestDirectImportIsNotCalledADetour(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		if _, err := exec.LookPath("python"); err != nil {
+			t.Skip("Python required")
+		}
+	}
 	s, root := project(t)
-	policy := strings.Replace(goPolicy, "deny: [\"infra\"]", "deny: [\"infra\"]\n    deny_reachable: [\"infra\"]", 1)
-	policy = strings.Replace(policy, "rules:", "  shared:\n    paths: [\"shared/**\"]\nrules:", 1)
+	write(t, root, "src/infra/db.py", "rate = 60\n")
+	write(t, root, "src/shared/bridge.py", "from infra.db import rate\n")
+	write(t, root, "src/domain/fee.py", "fee = 60\n")
+	policy := "version: 1\nrecursive_patterns: true\npython_roots: [\"src\"]\ngroups:\n  domain:\n    paths: [\"src/domain/**\"]\n  shared:\n    paths: [\"src/shared/**\"]\n  infra:\n    paths: [\"src/infra/**\"]\nrules:\n  domain:\n    deny: [\"infra\"]\n    deny_reachable: [\"infra\"]\n"
 	if _, err := s.Setup(context.Background(), root, Config{Lang: "en", Policy: policy}, Options{}); err != nil {
 		t.Fatal(err)
 	}
-	write(t, root, "domain/fee.go", bad)
+	run(t, s, root, Green)
+	write(t, root, "src/domain/fee.py", "from infra.db import rate\n")
 	if r := run(t, s, root, Red); len(r.Issues) != 1 || r.Issues[0].Code != "ARCH_DEPENDENCY_FORBIDDEN" {
 		t.Fatalf("%+v", r.Issues)
 	}
-	write(t, root, "domain/fee.go", strings.ReplaceAll(bad, "infra", "shared"))
-	write(t, root, "shared/bridge.go", "package shared\n\nimport \"example.org/shop/infra\"\n\nvar DB = infra.DB\n")
-	if r := run(t, s, root, Red); r.Issues[0].Code != "ARCH_REACHABLE_FORBIDDEN" {
+	write(t, root, "src/domain/fee.py", "from shared.bridge import rate\n")
+	if r := run(t, s, root, Red); len(r.Issues) != 1 || r.Issues[0].Code != "ARCH_REACHABLE_FORBIDDEN" {
 		t.Fatalf("%+v", r.Issues)
 	}
 }

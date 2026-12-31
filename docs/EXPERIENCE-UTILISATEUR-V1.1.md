@@ -34,7 +34,7 @@ L'étape « Règles » sépare deux listes :
 | Appels réseau mal placés (JavaScript, TypeScript) | |
 | Détours, imports calculés, fichiers hors des couches | |
 
-Chaque case change la politique du moteur existant : `TestChosenRulesReachTheEngine`. Les contrats d'API restent un audit du Studio, lancé à la main.
+Chaque case change la politique du moteur existant : `TestChosenRulesReachTheEngine`. Import interdit, détour et boucle sont vus dans les six langages proposés : `scripts/test-new-project-rules.py`. Les contrats d'API restent un audit du Studio, lancé à la main.
 
 ## Tableau de bord
 

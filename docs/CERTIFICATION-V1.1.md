@@ -29,6 +29,7 @@ Cette page donne les preuves de Claude. La certification revient à Codex, et la
 | Suite complète, Windows et Linux | CI_STATE | CI_LINK |
 | Parcours réels dans Chromium | Réussi | `TestHomeJourneysBrowser`, `TestHomeBrowser` |
 | Neuf tailles d'écran, français et anglais | Réussi | `TestHomeJourneysBrowser` |
+| Règles d'un nouveau projet dans six langages | Réussi | `scripts/test-new-project-rules.py` |
 | Hors connexion | Réussi : la page n'appelle aucun autre site | `TestHomeJourneysBrowser` |
 | Vrais assistants sous Windows et Linux | Claude Code, Codex, Copilot. Modèle simulé | `scripts/test-real-assistants.py` |
 | Cursor | Protocole simulé seulement | Même script |
@@ -84,5 +85,6 @@ bash scripts/prepare-providers.sh /tmp/devdoctor
 python scripts/test-codex-findings.py /tmp/devdoctor
 python scripts/test-kit.py /tmp/devdoctor
 python scripts/test-real-assistants.py /tmp/devdoctor
+python scripts/test-new-project-rules.py /tmp/devdoctor    # Linux
 DEVDOCTOR_GRAPHICAL_BROWSER=1 go test ./internal/studio -run TestHome -v
 ```

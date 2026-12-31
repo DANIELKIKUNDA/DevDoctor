@@ -94,6 +94,9 @@ jobs:
       - name: Replay the findings of the two Codex inspections
         if: success() || failure()
         run: python scripts/test-codex-findings.py "$RUNNER_TEMP/DevDoctor"
+      - name: Check the rules of a new project in every language
+        if: (success() || failure()) && runner.os == 'Linux'
+        run: python scripts/test-new-project-rules.py "$RUNNER_TEMP/DevDoctor"
       - name: Run the real assistants with a simulated model
         if: success() || failure()
         run: |
