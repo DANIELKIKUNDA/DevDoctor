@@ -9,13 +9,6 @@ DevDoctor a contrôlé ce projet et a trouvé ces points. Corrige le code, un po
    Règle : domain.deny: infrastructure (ARCH_DEPENDENCY_FORBIDDEN)
    Correction : Retirez cette dépendance. Définissez une interface dans « domain » et laissez « infrastructure » la fournir.
 
-2. [red] src/domain/fee.py:1
-   Problème : « domain » atteint « infrastructure » par un fichier intermédiaire.
-   Pourquoi : Vos règles interdisent aussi les détours : passer par un autre fichier crée la même dépendance entre « domain » et « infrastructure ».
-   Dépendance : domain -> infrastructure  infrastructure.db.rate
-   Règle : domain.deny_reachable: infrastructure (ARCH_REACHABLE_FORBIDDEN)
-   Correction : Coupez le chemin indirect, sans ajouter un nouvel intermédiaire.
-
 À respecter :
 - Ne modifie ni les règles, ni .devdoctor/guard.json, ni les contrôles DevDoctor. Seul le responsable les change.
 - Ne déplace pas le code hors des couches et ne cache pas un import pour éviter le contrôle.

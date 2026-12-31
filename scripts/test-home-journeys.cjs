@@ -84,7 +84,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
   await click('#again');await state('red');assert.match(await text('#verdict'),/Des règles de votre projet ne sont pas respectées\./);
   assert.match(await text('.issues'),/Pourquoi \?[\s\S]*Comment corriger \?/);
   assert.equal(await $('.issues .tech').first().isVisible(),false);await click('.issues summary >> nth=0');
-  assert.match(await text('.issues .tech >> nth=0'),/domain → infrastructure/);await shot('10-tableau-rouge');
+  assert.match(await text('.issues .tech >> nth=0'),/domain → infrastructure/);assert.equal(await $('.issues>li').count(),1);await shot('10-tableau-rouge');
   await fits('red','#copy');await click('#copy');await seen('#copy.done');
   assert.equal(await text('#message'),'Les instructions sont copiées. Collez-les dans votre assistant IA, puis relancez le contrôle après correction.');
   const prompt=await page.evaluate(()=>navigator.clipboard.readText());

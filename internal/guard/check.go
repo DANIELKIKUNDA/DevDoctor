@@ -3,9 +3,11 @@ package guard
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -159,6 +161,20 @@ func Check(ctx context.Context, root string, c Config) Result {
 		}
 		found = append(found, f)
 	}
+	// A direct forbidden import also breaks the rule on detours. It is one
+	// mistake with one fix, and calling it a detour would be wrong.
+	direct := map[string]bool{}
+	where := func(f architecture.Finding) string {
+		return fmt.Sprint(f.File, "\x00", f.Line, "\x00", f.Import, "\x00", f.From, "\x00", f.To)
+	}
+	for _, f := range found {
+		if f.Code == "ARCH_DEPENDENCY_FORBIDDEN" {
+			direct[where(f)] = true
+		}
+	}
+	found = slices.DeleteFunc(found, func(f architecture.Finding) bool {
+		return f.Code == "ARCH_REACHABLE_FORBIDDEN" && direct[where(f)]
+	})
 	sort.SliceStable(found, func(i, j int) bool {
 		a, b := found[i], found[j]
 		if level(a) != level(b) {

@@ -271,6 +271,10 @@ func TestAskGitHubNeverGuesses(t *testing.T) {
 		if r.Method != "GET" || r.Header.Get("Authorization") != "" {
 			t.Error("only anonymous reading is allowed")
 		}
+		if r.URL.Path == "/repos/o/limited" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if text, ok := answers[r.URL.Path]; ok {
 			_, _ = w.Write([]byte(text))
 			return
@@ -284,6 +288,9 @@ func TestAskGitHubNeverGuesses(t *testing.T) {
 	ctx := context.Background()
 	if r := AskGitHub(ctx, "o/r"); r.Visible || r.Required != "unknown" || r.Run != "" {
 		t.Fatal(r)
+	}
+	if r := AskGitHub(ctx, "o/limited"); !r.Offline {
+		t.Fatal("too many questions is not a private repository", r)
 	}
 	answers["/repos/o/r"] = `{"default_branch":"main"}`
 	if r := AskGitHub(ctx, "o/r"); !r.Visible || r.Required != "unknown" {
@@ -302,5 +309,25 @@ func TestAskGitHubNeverGuesses(t *testing.T) {
 	server.Close()
 	if r := AskGitHub(ctx, "o/r"); !r.Offline {
 		t.Fatal(r)
+	}
+}
+
+// One forbidden import is one problem, even when detours are forbidden too. A
+// real detour is still reported.
+func TestDirectImportIsNotCalledADetour(t *testing.T) {
+	s, root := project(t)
+	policy := strings.Replace(goPolicy, "deny: [\"infra\"]", "deny: [\"infra\"]\n    deny_reachable: [\"infra\"]", 1)
+	policy = strings.Replace(policy, "rules:", "  shared:\n    paths: [\"shared/**\"]\nrules:", 1)
+	if _, err := s.Setup(context.Background(), root, Config{Lang: "en", Policy: policy}, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "domain/fee.go", bad)
+	if r := run(t, s, root, Red); len(r.Issues) != 1 || r.Issues[0].Code != "ARCH_DEPENDENCY_FORBIDDEN" {
+		t.Fatalf("%+v", r.Issues)
+	}
+	write(t, root, "domain/fee.go", strings.ReplaceAll(bad, "infra", "shared"))
+	write(t, root, "shared/bridge.go", "package shared\n\nimport \"example.org/shop/infra\"\n\nvar DB = infra.DB\n")
+	if r := run(t, s, root, Red); r.Issues[0].Code != "ARCH_REACHABLE_FORBIDDEN" {
+		t.Fatalf("%+v", r.Issues)
 	}
 }

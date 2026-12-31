@@ -466,7 +466,7 @@ function shield(data, p) {
   const online = async e => {
     const box = e.currentTarget.closest("li").querySelector(".remote"), r = await call("github", {id: data.id}, t("Question à GitHub…", "Asking GitHub…"));
     if (!r) return;
-    box.replaceChildren(...(r.offline ? [t("GitHub ne répond pas. Vérifiez votre connexion.", "GitHub does not answer. Check your connection.")] : !r.visible ? [t("Dépôt privé ou introuvable : regardez l’onglet Actions sur GitHub.", "Private or unknown repository: look at the Actions tab on GitHub.")] : [
+    box.replaceChildren(...(r.offline ? [t("GitHub n’a pas donné de réponse. Vérifiez votre connexion ou réessayez plus tard.", "GitHub gave no answer. Check your connection or try again later.")] : !r.visible ? [t("Dépôt privé ou introuvable : regardez l’onglet Actions sur GitHub.", "Private or unknown repository: look at the Actions tab on GitHub.")] : [
       r.run ? t("Dernier contrôle connu : ", "Last known check: ") + ({success: t("réussi", "passed"), failure: t("échoué", "failed")}[r.run] || r.run) + ", " + when(r.time) + ". " : t("Aucun contrôle connu sur GitHub. ", "No known check on GitHub. "),
       {yes: t("Il est obligatoire avant une fusion.", "It is required before a merge."), no: t("Il n’est pas obligatoire : activez « Require status checks » pour la branche ", "It is not required: enable “Require status checks” for the branch ") + r.branch + ".", unknown: t("Caractère obligatoire non vérifiable.", "Whether it is required cannot be verified.")}[r.required]]));
   };

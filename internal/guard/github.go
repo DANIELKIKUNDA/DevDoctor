@@ -18,7 +18,7 @@ type Remote struct {
 	Time     string `json:"time,omitempty"`     // date of the last check
 	URL      string `json:"url,omitempty"`      // page of the last check
 	Required string `json:"required,omitempty"` // yes, no or unknown
-	Offline  bool   `json:"offline,omitempty"`
+	Offline  bool   `json:"offline,omitempty"`  // no usable answer
 }
 
 func AskGitHub(ctx context.Context, repo string) Remote {
@@ -47,10 +47,10 @@ func AskGitHub(ctx context.Context, repo string) Remote {
 	switch get("", &project) {
 	case 200:
 		out.Visible, out.Branch = true, project.Branch
-	case 0:
-		out.Offline = true
+	case http.StatusNotFound: // private, or no such repository
 		return out
-	default:
+	default: // no connection, or too many questions
+		out.Offline = true
 		return out
 	}
 	var runs struct {
