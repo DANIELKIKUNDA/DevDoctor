@@ -109,8 +109,8 @@ function protectionLine(p) {
   return parts.length ? parts.join(", ").replace(/^./, c => c.toUpperCase()) : t("Aucun contrôle automatique", "No automatic check");
 }
 
-function pathField(id, value, onenter) {
-  return el("input", {type: "text", id, value, placeholder: t("/home/moi/mon-projet", "/home/me/my-project"), autocomplete: "off", spellcheck: false, onkeydown: e => e.key === "Enter" && onenter()});
+function pathField(id, value, onenter, onchange) {
+  return el("input", {type: "text", id, value, oninput: e => onchange(e.target.value), placeholder: t("/home/moi/mon-projet", "/home/me/my-project"), autocomplete: "off", spellcheck: false, onkeydown: e => e.key === "Enter" && onenter()});
 }
 
 /* Existing project */
@@ -120,7 +120,7 @@ function existing() {
   enter(() => {
     const go = () => { path = $("path").value; pick(path); };
     show(el("h1", {}, t("Protéger un projet existant", "Protect an existing project")),
-      el("label", {class: "field", htmlFor: "path"}, t("Chemin complet du dossier", "Full path of the folder")), pathField("path", path, go),
+      el("label", {class: "field", htmlFor: "path"}, t("Chemin complet du dossier", "Full path of the folder")), pathField("path", path, go, v => path = v),
       actions(button("primary", t("Analyser ce dossier", "Analyze this folder"), go, {id: "analyze"}), button("link", t("Annuler", "Cancel"), home)));
     $("path").focus();
   });
@@ -260,7 +260,7 @@ const extras = () => [
   ["sql", t("SQL au bon endroit", "SQL in its place"), t("Pas de SQL en dehors de la couche des données.", "No SQL outside the data layer."), s => s.language === "python"],
   ["http", t("Appels réseau au bon endroit", "Network calls in their place"), t("Pas de fetch ni d’axios dans les deux premières couches.", "No fetch or axios in the first two layers."), s => s.language === "web"],
   ["reachable", t("Détours interdits", "No detours"), t("Une couche interdite ne peut pas être atteinte par un autre fichier.", "A forbidden layer cannot be reached through another file."), () => true],
-  ["dynamic", t("Imports calculés signalés", "Computed imports reported"), t("Un import invisible à la lecture est signalé.", "An import that cannot be read is reported."), () => true],
+  ["dynamic", t("Bloquer les imports calculés non résolus", "Block unresolved computed imports"), t("Sans cette option, DevDoctor affiche un avertissement.", "When off, DevDoctor shows a warning."), () => true],
   ["coverage", t("Fichiers hors des couches signalés", "Files outside the layers reported"), t("Chaque fichier de code doit appartenir à une couche.", "Each source file must belong to a layer."), () => true]];
 
 function create(s) {
@@ -284,7 +284,7 @@ function create(s) {
   const place = async () => {
     const data = await call("place", {path: $("place")?.value || ""}, picker ? choosing() : "");
     if (!data || data.cancelled) return false;
-    s.place = data; s.inside = data.empty && !s.name;
+    s.draftPath = data.path; s.place = data; s.inside = data.empty && !s.name;
     if (s.inside) s.name = data.name;
     draw(); return true;
   };
@@ -295,7 +295,11 @@ function create(s) {
         el("div", {}, el("label", {class: "field", htmlFor: "name"}, t("Nom du projet", "Project name")),
           el("input", {type: "text", id: "name", value: s.name, placeholder: t("gestion-ecole", "school-manager"), autocomplete: "off", spellcheck: false, disabled: s.inside, oninput: e => { s.name = e.target.value.trim(); if ($("target")) $("target").textContent = where(); }})),
         el("div", {}, el("label", {class: "field", htmlFor: picker ? "choose" : "place"}, t("Emplacement", "Location")),
-          el("div", {class: "place"}, picker ? el("output", {id: "target"}, where() || t("Aucun dossier choisi", "No folder chosen")) : pathField("place", s.place?.path || "", place),
+          el("div", {class: "place"}, picker ? el("output", {id: "target"}, where() || t("Aucun dossier choisi", "No folder chosen")) : pathField("place", s.draftPath ?? s.place?.path ?? "", place, v => {
+            s.draftPath = v;
+            if (s.inside) { s.name = ""; $("name").disabled = false; $("name").value = ""; }
+            s.place = null; s.inside = false; $("destination")?.remove();
+          }),
             button("second", picker ? t("Choisir…", "Choose…") : t("Vérifier", "Check"), place, {id: "choose"}, "folder")))),
       s.place && el("p", {id: "destination"}, s.inside ? t("Ce dossier est vide : il devient votre projet.", "This folder is empty: it becomes your project.") : [t("Dossier du projet : ", "Project folder: "), el("strong", {id: picker ? "" : "target"}, where())], ...(s.inside ? [" ", button("link", t("Créer un sous-dossier à la place", "Create a subfolder instead"), () => { s.inside = false; s.name = ""; draw(); })] : [])),
       choices("kind", t("Type d’application", "Kind of application"), kinds(), s.kind, v => { s.kind = v; suggest(); }, "three"),

@@ -14,7 +14,8 @@ import (
 // with the approved rules, outside the project: it is the only proof of
 // ownership used to remove or restore something.
 type Written struct {
-	Path     string `json:"path"` // relative to the project, or absolute for a Git hook
+	Added    []byte `json:"added,omitempty"` // exact bytes appended to Git's exclude file
+	Path     string `json:"path"`            // relative to the project, or absolute for a Git hook
 	Created  bool   `json:"created"`
 	Original []byte `json:"original,omitempty"` // exact content found before
 	Hash     string `json:"hash"`               // content left by DevDoctor
@@ -173,7 +174,14 @@ func (in *installer) share(name string, p part, mode os.FileMode) error {
 	if exists && w == nil && bytes.Equal(next, current) {
 		return nil // the owner already had it
 	}
-	return in.put(Written{Path: name, Created: created, Original: base}, next, mode)
+	record := Written{Path: name, Created: created, Original: base}
+	if name == gitExclude {
+		if !bytes.HasPrefix(next, base) {
+			return errors.New("unexpected edit to Git exclusions")
+		}
+		record.Added = bytes.Clone(next[len(base):])
+	}
+	return in.put(record, next, mode)
 }
 
 // undo gives one file back. It reports a file that keeps later changes.

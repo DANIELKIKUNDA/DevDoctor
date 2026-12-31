@@ -90,6 +90,9 @@ func relevant(f architecture.Finding) bool {
 }
 
 func level(f architecture.Finding) string {
+	if f.Code == "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE" && f.Severity == "error" {
+		return Red
+	}
 	if f.Severity == "warning" || strings.HasSuffix(f.Code, "_INCOMPLETE") || strings.HasPrefix(f.Code, "ARCH_COVERAGE_") ||
 		strings.Contains(f.Code, "UNVERIF") || strings.Contains(f.Code, "UNRESOLVED") || strings.Contains(f.Code, "AMBIGUOUS") ||
 		f.Code == "ARCH_PYTHON_SYNTAX" || f.Code == "ARCH_NONREGULAR_SOURCE" {

@@ -238,17 +238,25 @@ func (in *installer) writeAgent(agent, exe string) error {
 		return errors.New("unknown assistant / assistant inconnu")
 	}
 	if err == nil {
-		in.exclude()
+		err = in.exclude()
 	}
 	return err
 }
 
 // Files that hold a path or a command of this computer stay out of commits when
 // DevDoctor created them. The project's own .gitignore is not edited.
-func (in *installer) exclude() {
-	if info, err := os.Lstat(filepath.Join(in.root, ".git", "info", "exclude")); err == nil && info.Mode().IsRegular() {
-		_ = in.share(gitExclude, in.excludePart(), 0644)
+func (in *installer) exclude() error {
+	info, err := os.Lstat(filepath.Join(in.root, ".git"))
+	if os.IsNotExist(err) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return errors.New("cannot safely update .git/info/exclude / impossible de modifier .git/info/exclude en sécurité")
+	}
+	return in.share(gitExclude, in.excludePart(), 0644)
 }
 
 const gitExclude = ".git/info/exclude"
@@ -266,19 +274,21 @@ func (in *installer) excludePart() part {
 			if w == nil {
 				return data, nil // nothing proves that a line is ours
 			}
-			ours := map[string]bool{localHooks: true, codexHooks: true, cursorHooks: true}
-			for _, line := range strings.Split(string(w.Original), "\n") {
-				delete(ours, strings.TrimSpace(line))
+			// Only remove the exact suffix recorded at install time. If
+			// someone rewrote the block, preserve it rather than guessing.
+			if len(w.Added) == 0 {
+				return data, nil
 			}
-			var kept strings.Builder
-			for _, line := range strings.SplitAfter(string(data), "\n") {
-				if name := strings.TrimSpace(line); ours[name] {
-					delete(ours, name)
-					continue
-				}
-				kept.WriteString(line)
+			prefix := append(bytes.Clone(w.Original), w.Added...)
+			if !bytes.HasPrefix(data, prefix) {
+				return data, nil
 			}
-			return []byte(kept.String()), nil
+			rest := data[len(prefix):]
+			base := bytes.Clone(w.Original)
+			if len(rest) > 0 && len(base) > 0 && base[len(base)-1] != '\n' {
+				base = append(base, '\n')
+			}
+			return append(base, rest...), nil
 		},
 		add: func(base []byte) ([]byte, error) {
 			next := append([]byte(nil), base...)
@@ -297,7 +307,7 @@ func (in *installer) excludePart() part {
 			}
 			return next, nil
 		},
-		blank: blankText,
+		blank: func(data []byte) bool { return len(data) == 0 },
 	}
 }
 
@@ -630,34 +640,7 @@ func (s Store) Protections(ctx context.Context, root string) ([]Protection, erro
 		out = append(out, stamp(p))
 	}
 
-	git := Protection{ID: "git"}
-	if name, err := gitHookPath(ctx, root); err != nil {
-		git.State, git.Reason = "unsupported", "nogit"
-		if _, e := gitOutput(ctx, root, "rev-parse", "--show-toplevel"); e == nil {
-			git.State, git.Reason = "todo", "elsewhere"
-		}
-	} else {
-		git.File = "pre-commit"
-		data, exists, err := in.read(name)
-		exe := in.entry.Program
-		switch {
-		case err != nil:
-			git.State, git.Reason = "error", "unreadable"
-		case !exists:
-			git.State = "available"
-		case !bytes.Contains(data, []byte(hookMarker)):
-			git.State, git.Reason = "todo", "foreign"
-		case !isFile(exe):
-			git.State, git.Reason = "error", "moved"
-		case !bytes.Contains(data, []byte(gitHookBlock(exe, true))) && !bytes.Contains(data, []byte(gitHookBlock(exe, false))):
-			git.State, git.Reason = "error", "edited"
-		default:
-			git.State = "active"
-			if info, err := os.Stat(name); err == nil && runtime.GOOS != "windows" && info.Mode()&0100 == 0 {
-				git.State, git.Reason = "error", "notexecutable"
-			}
-		}
-	}
+	git := in.gitProtection(ctx)
 	out = append(out, stamp(git))
 
 	hub := Protection{ID: "github", File: workflow, Repo: Repo(ctx, root)}
@@ -750,7 +733,9 @@ func (s Store) Unprotect(ctx context.Context, root, id string) error {
 	}
 	in.entry.Files = slices.DeleteFunc(in.entry.Files, func(f Written) bool { return f.Path == name })
 	if id != "git" && id != "github" && id != "copilot" {
-		in.exclude()
+		if err := in.exclude(); err != nil {
+			return err
+		}
 	}
 	in.emptyFolders()
 	s.note(root, func(a *Activity) { delete(a.Seen, id) })
@@ -817,8 +802,40 @@ func Plan(ctx context.Context, root string, o Options) []Change {
 	return out
 }
 
-// Quick reads files only, for the list of projects: how many assistants are
-// checked at the end of their work, and whether commits are.
+// Use the same hook checks for the dashboard and the project list.
+func (in *installer) gitProtection(ctx context.Context) Protection {
+	root := in.root
+	git := Protection{ID: "git"}
+	if name, err := gitHookPath(ctx, root); err != nil {
+		git.State, git.Reason = "unsupported", "nogit"
+		if _, e := gitOutput(ctx, root, "rev-parse", "--show-toplevel"); e == nil {
+			git.State, git.Reason = "todo", "elsewhere"
+		}
+	} else {
+		git.File = "pre-commit"
+		data, exists, err := in.read(name)
+		exe := in.entry.Program
+		switch {
+		case err != nil:
+			git.State, git.Reason = "error", "unreadable"
+		case !exists:
+			git.State = "available"
+		case !bytes.Contains(data, []byte(hookMarker)):
+			git.State, git.Reason = "todo", "foreign"
+		case !isFile(exe):
+			git.State, git.Reason = "error", "moved"
+		case !bytes.Contains(data, []byte(gitHookBlock(exe, true))) && !bytes.Contains(data, []byte(gitHookBlock(exe, false))):
+			git.State, git.Reason = "error", "edited"
+		default:
+			git.State = "active"
+			if info, err := os.Stat(name); err != nil || runtime.GOOS != "windows" && info.Mode()&0100 == 0 {
+				git.State, git.Reason = "error", "notexecutable"
+			}
+		}
+	}
+	return git
+}
+
 func (s Store) Quick(e Entry) (agents int, commits bool) {
 	in := &installer{store: s, root: e.Path, entry: e}
 	for _, agent := range Agents {
@@ -826,10 +843,13 @@ func (s Store) Quick(e Entry) (agents int, commits bool) {
 			agents++
 		}
 	}
+	// Avoid running Git for projects without an installed commit hook.
 	for _, w := range e.Files {
 		if filepath.IsAbs(w.Path) {
-			data, exists, err := in.read(w.Path)
-			commits = err == nil && exists && bytes.Contains(data, []byte(hookMarker)) && isFile(e.Program)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			commits = in.gitProtection(ctx).State == "active"
+			cancel()
+			break
 		}
 	}
 	return agents, commits

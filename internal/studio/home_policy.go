@@ -108,7 +108,11 @@ func Detect(ctx context.Context, path string, en bool) (Detection, error) {
 	if data, err := os.ReadFile(filepath.Join(root, ".git", "config")); err == nil {
 		d.Git, d.GitHub = true, strings.Contains(string(data), "github.com")
 	}
-	if d.New = len(d.Languages) == 0; d.New {
+	empty, err := emptyProject(root)
+	if err != nil {
+		return Detection{}, err
+	}
+	if d.New = empty; d.New {
 		d.Models = newModels(en)
 		return d, nil
 	}
@@ -339,6 +343,16 @@ func newPolicy(model, language string, on map[string]bool) (string, []string, er
 		}
 	}
 	return b.String(), folders, nil
+}
+
+// Only an empty directory (possibly initialized by Git) is a new project.
+// An inventory without a supported language is not evidence of emptiness.
+func emptyProject(root string) (bool, error) {
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return false, err
+	}
+	return len(entries) == 0 || len(entries) == 1 && entries[0].Name() == ".git" && entries[0].IsDir(), nil
 }
 
 // prepareFolders creates the empty layers of a new project, and nothing else.

@@ -44,7 +44,8 @@ type Options struct {
 
 	// Owner is set by the page only, after an explicit decision: rules that
 	// existed before may then be replaced.
-	Owner bool `json:"-"`
+	Owner      bool `json:"-"`
+	NewProject bool `json:"-"` // set only after the page rechecks the selected folder
 }
 
 func (o Options) agents() []string {
@@ -93,7 +94,10 @@ func (s Store) Setup(ctx context.Context, root string, c Config, o Options) ([]S
 		}
 	}
 	c.Version = 1
-	if err := Baseline(ctx, root, &c); err != nil {
+	// A concurrent write during setup must never become an accepted finding.
+	if o.NewProject {
+		c.Accepted = []Accepted{}
+	} else if err := Baseline(ctx, root, &c); err != nil {
 		return nil, err
 	}
 	if err := s.publish(root, c); err != nil {
@@ -411,8 +415,7 @@ func (in *installer) writeAgentHook(exe string) error {
 	if err := in.share(localHooks, in.agentPart(exe), 0600); err != nil {
 		return err
 	}
-	in.exclude()
-	return nil
+	return in.exclude()
 }
 
 // ourHandler recognizes the exact command written by DevDoctor for this project.

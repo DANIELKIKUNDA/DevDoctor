@@ -408,15 +408,20 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		in.Options.Owner = true
 		if d.create {
 			// The folder is created at the last moment, and only its last part.
-			if err := os.Mkdir(root, 0755); err != nil && !os.IsExist(err) {
+			if err := os.Mkdir(root, 0755); err != nil {
 				return nil, err
-			}
-			if entries, err := os.ReadDir(root); err != nil || len(entries) > 0 {
-				return nil, errors.New("this folder is no longer empty: choose it again / ce dossier n’est plus vide : choisissez-le de nouveau")
 			}
 			defer os.Remove(root) // only succeeds if nothing was installed
 		}
 		if d.New {
+			empty, err := emptyProject(root)
+			if err != nil {
+				return nil, err
+			}
+			if !empty {
+				return nil, errors.New(localized(en, "Ce dossier contient maintenant des fichiers. Choisissez « Projet existant » pour les examiner.", "This folder now contains files. Choose Existing project to review them."))
+			}
+			in.Options.NewProject = true
 			if err := prepareFolders(ctx, root, folders, in.Git && !d.Git); err != nil {
 				return nil, err
 			}

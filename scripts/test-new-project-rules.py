@@ -43,5 +43,26 @@ for lang,(b,ext,f) in F.items():
         want={'direct':{'ARCH_DEPENDENCY_FORBIDDEN@Fee'},'detour':{'ARCH_DEPENDENCY_FORBIDDEN@Mid','ARCH_REACHABLE_FORBIDDEN@Fee'},'cycle':{'ARCH_FILE_CYCLE@Aa','ARCH_FILE_CYCLE@Bb'}}[case]
         failures+=got!=want; out.append(case+(' OK' if got==want else ' FAIL '+str(got or r)))
     print(lang.ljust(8),' | '.join(out))
+# Exercise the final Git decision, not just the generated policy.
+for on in (False, True):
+    root = os.path.join(base, "dynamic-" + str(on))
+    os.mkdir(root)
+    project = api("pick", path=root)["id"]
+    result = api("setup", id=project, confirm=True, git=True,
+                 setup=dict(model="clean", level="strict", language="python", rules={"dynamic": on}),
+                 options=dict(assistants=False, agents=[], commits=True, github=False))
+    active = any(item["id"] == "git" and item["state"] == "active" for item in result["protections"])
+    with open(os.path.join(root, "src/domain/fee.py"), "w", encoding="utf8") as source:
+        source.write("import importlib\ndef load(name):\n    return importlib.import_module(name)\n")
+    result = api("check", id=project)["result"]
+    subprocess.run(["git", "add", "."], cwd=root, env=env, check=True)
+    commit = subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                             "-c", "commit.gpgsign=false", "commit", "-qm", "dynamic"],
+                            cwd=root, env=env, capture_output=True)
+    ok = (active and result["state"] == ("red" if on else "orange")
+          and [i["code"] for i in result["issues"]] == ["ARCH_DYNAMIC_IMPORT_UNVERIFIABLE"]
+          and (commit.returncode != 0) == on and b"fee.py" in commit.stdout + commit.stderr)
+    print("dynamic", on, result["state"], "git", commit.returncode, "OK" if ok else "FAIL")
+    failures += not ok
 p.kill()
 sys.exit(1 if failures else 0)
