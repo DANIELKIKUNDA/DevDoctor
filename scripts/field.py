@@ -10,6 +10,7 @@ pins.update({
     'DANIELKIKUNDA/SCPT':'283e6312566ea948236f5b091b11d558f6ad6afd',
     'DANIELKIKUNDA/edunova':'92c8693479144f5af8735d5fe4aa7ba8683b0172',
     'DANIELKIKUNDA/edusync-web':'2f49ff575a14b93cf4fbbf691c1dbfb5701ffd9d',
+    'DANIELKIKUNDA/educsunc-platform':'4dc18864c8d148d3b8aab84d1f04983fd457dd35',
 })
 results = []
 def run(root, *args):

@@ -39,11 +39,11 @@ La détection des boucles PHP conserve désormais les liens d’héritage dans u
 
 ## Campagne sur dépôts complets
 
-Le workflow [field.yml](../.github/workflows/field.yml) récupère les sept dépôts complets aux révisions du manifeste et quatre autres révisions fixées dans [field.py](../scripts/field.py). Les copies sont jetables. Le script n’installe aucune dépendance des projets analysés. Il conserve les compteurs et les diagnostics dans l’artefact `field-report`.
+Le workflow [field.yml](../.github/workflows/field.yml) récupère les sept dépôts complets aux révisions du manifeste et cinq autres révisions fixées dans [field.py](../scripts/field.py). Les copies sont jetables. Le script n’installe aucune dépendance des projets analysés. Il conserve les compteurs et les diagnostics dans l’artefact `field-report`.
 
 - Un dépôt complet peut être couvert en partie. Comparer les fichiers suivis par Git, les fichiers contrôlés, ceux hors des couches, les langues sans analyseur et les problèmes tolérés à l’installation. Ces compteurs ne décrivent pas le même ensemble.
 - Un modèle Studio avec des sources hors des couches reçoit un avertissement orange. Une politique personnalisée sans modèle peut viser volontairement un sous-dossier.
-- Sur EduSync Web, SCPT et EduNova, le contrôle sépare les essais à la racine et dans une couche identifiée. Une erreur dans une couche ne doit pas disparaître derrière un avertissement général de couverture.
+- Sur EducSyn (educsunc-platform), EduSync Web, SCPT et EduNova, le contrôle sépare les essais à la racine et dans une couche identifiée. Une erreur dans une couche ne doit pas disparaître derrière un avertissement général de couverture.
 - Django contient un test Python volontairement invalide et un gabarit JavaScript côté serveur. Le contrôle exige deux refus explicites, puis teste séparément une copie limitée aux modules Python de la bibliothèque. Une réussite du scénario ne certifie donc pas l’analyse intégrale de Django.
 
 ### Mises à jour et alertes
