@@ -34,12 +34,19 @@ def inspect(root, repo, sha, row):
     row['tracked']=len(git('ls-files','-z').split('\0'))-1
     assert not any(p.is_symlink() and not p.resolve().is_relative_to(root) for p in root.rglob('*'))
     row['setup']=run(root,'setup')
-    if row['setup']['state']=='error' or not row['setup']['files']:
+    if repo=='django/django':
+        # The upstream test runner intentionally ships invalid Python.
+        assert row['setup']['state']=='error' and 'tests_syntax_error.py' in row['setup']['summary']
+        assert not (root/'.devdoctor/guard.json').exists()
+        row['fixture']=row.pop('setup')
+        root=root/'django'
+        row['setup']=run(root,'setup')
+    if row['setup']['state']=='error'  or not row['setup']['files']:
         return
     row['repeat']=run(root)
     row['ok']=row['repeat']['files']>0 and row['repeat']['state']==row['setup']['state'] and row['repeat']['state'] in ('green','orange')
     # Use a new source, never replace a tracked file.
-    if row['repeat']['state']=='green' and row['repeat']['files']>0:
+    if row['ok']:
         suffix='.py' if any(root.rglob('*.py')) else '.js' if any(root.rglob('*.js')) else None
         if suffix:
             probe=root/('devdoctor_field_probe'+suffix)
@@ -48,7 +55,15 @@ def inspect(root, repo, sha, row):
             row['fault']=run(root)
             probe.unlink()
             row['repair']=run(root)
-            row['ok'] &= 'ARCH_LOCAL_MISSING' in row['fault']['codes'] and row['fault']['state']=='red' and row['repair']['state']=='green'
+            fault=row['fault']
+            if fault['outside']==row['repeat']['outside']+1:
+                assert fault['state']=='orange' and 'ARCH_PARTIAL_SCOPE' in fault['codes']
+            else:
+                assert 'ARCH_LOCAL_MISSING' in fault['codes'] and fault['state']=='red'
+            assert row['repair']['state']==row['repeat']['state'] and row['repair']['outside']==row['repeat']['outside']
+        if row['repeat']['outside']:
+            assert row['repeat']['state']=='orange'
+
 
 if __name__=='__main__':
     for repo,sha in pins.items():
@@ -57,7 +72,8 @@ if __name__=='__main__':
             with tempfile.TemporaryDirectory() as d:
                 inspect(Path(d)/'work',repo,sha,row)
         except Exception as exc:
-            row['exception']=str(exc)[:240]
+            row['ok']=False
+            row['exception']=repr(exc)[:240]
             traceback.print_exc()
         results.append(row)
         report.write_text(json.dumps(results,indent=2))

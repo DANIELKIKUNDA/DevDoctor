@@ -77,6 +77,12 @@ async function run(browser, name, strict) {
       const block=tag==='cycle'||['flaskr','allocation','p-limit'].includes(name);
       const verdict=await page.locator('#verdict').getAttribute('class');
       const detail=await page.innerText('main');
+      await click('lang');
+      await page.locator('#again').filter({hasText:'Check again'}).waitFor();
+      assert.equal(await page.locator('#verdict').getAttribute('class'),verdict);
+      assert.match(await page.innerText('main'),tag==='cycle'?/loop|cycle/i:/absent/i);
+      await click('lang');
+      await page.locator('#again').filter({hasText:'Contrôler de nouveau'}).waitFor();
       git('add',file);
       const result=spawnSync('git',['commit','-qm',tag],{cwd:root,env,encoding:'utf8',timeout:90000});
       const ok=verdict.split(' ').includes(block?'red':'orange') &&
@@ -91,7 +97,11 @@ async function run(browser, name, strict) {
     }
     await click('more>summary');await click('remove');await page.waitForSelector('#new');
     clean(); assert.deepEqual(errors,[]);
-    console.log('PASS',label,'removed, clean, offline');
+    await click('existing');await page.fill('#path',root);await click('analyze');
+    await click('accept');await page.waitForSelector('#verdict.green');
+    await click('more>summary');await click('remove');await page.waitForSelector('#new');
+    clean();assert.deepEqual(errors,[]);
+    console.log('PASS',label,'removed, clean, offline, reinstalled, removed');
   } finally {
     app.kill();await closed;await page.close();
   }

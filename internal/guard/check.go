@@ -106,7 +106,21 @@ func analyze(ctx context.Context, root string, policy string) (architecture.Repo
 	if err != nil {
 		return architecture.Report{}, architecture.AnalyzerEvidence{}, ErrInvalid
 	}
-	return architecture.TrialWithEvidence(ctx, root, p)
+	// Older policies did not offer this switch. Show the gap without
+	// changing signed-off settings or silently introducing a new commit block.
+	legacy := !p.RelativeImportsConfigured
+	if legacy {
+		p.CheckRelativeImports = true
+	}
+	report, evidence, err := architecture.TrialWithEvidence(ctx, root, p)
+	if legacy {
+		for i, f := range report.Findings {
+			if f.Code == "ARCH_LOCAL_MISSING" {
+				report.Findings[i].Severity = "warning"
+			}
+		}
+	}
+	return report, evidence, err
 }
 
 // Baseline records what already exists, so that only new problems block.
@@ -210,6 +224,15 @@ func Check(ctx context.Context, root string, c Config) Result {
 					Why: text(en, "Il manque un outil gratuit pour lire ces fichiers. Une faute pourrait s’y trouver sans être vue.", "A free tool is missing to read these files. A mistake could be there without being seen."), Fix: toolHint(name, en)}
 			})
 		}
+	}
+	if out.Outside > 0 && out.State == Green {
+		out.State = Orange
+		out.add(en, func(en bool) Issue {
+			return Issue{Level: Orange, Code: "ARCH_PARTIAL_SCOPE",
+				Title: fmt.Sprintf(text(en, "%d fichier(s) hors des couches.", "%d file(s) outside the layers."), out.Outside),
+				Why:   text(en, "Les règles des couches ne couvrent pas ces fichiers.", "Layer rules do not cover these files."),
+				Fix:   text(en, "Vérifiez les dossiers sélectionnés dans le Studio complet.", "Review the selected folders in the full Studio.")}
+		})
 	}
 	if out.State == Green && len(out.Unchecked) > 0 {
 		out.State = Orange

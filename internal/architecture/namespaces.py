@@ -231,9 +231,14 @@ def scan(lang, text):
                 name, scope = absolute(name, scope), ""
             elif name in local_types or name in values and parent.type == "member_access_expression":
                 continue
-            if (name, scope) not in simple:
-                simple.add((name, scope))
-                kind = "inheritance" if php and parent.type in ("base_clause", "class_interface_clause") else "simple"
+            kind = "simple"
+            if php and parent.type in ("base_clause", "class_interface_clause"):
+                kind = "inheritance"
+            elif php and parent.type == "object_creation_expression":
+                kind = "construct"
+            # A return type can precede a real construction on the same line.
+            if (name, scope, kind) not in simple:
+                simple.add((name, scope, kind))
                 add(name, n, kind, scope)
     for n in ordered:
         if n.type == "extern_alias_directive":

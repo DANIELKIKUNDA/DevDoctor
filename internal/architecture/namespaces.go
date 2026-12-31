@@ -400,7 +400,7 @@ func namespaceFacts(ctx context.Context, req analyzerRequest, lang string) (read
 				return nil, fmt.Errorf("namespace graph exceeds 50000 edges")
 			}
 			for _, owner := range owners {
-				if (imp.Kind == "simple" || imp.Kind == "inheritance") && owner == p {
+				if (imp.Kind == "simple" || imp.Kind == "inheritance" || imp.Kind == "construct") && owner == p {
 					continue
 				}
 				f.imports = append(f.imports, sourceDependency{Import: imp.URI, TargetRel: owner, Line: imp.Line, Implicit: imp.Kind == "simple"})

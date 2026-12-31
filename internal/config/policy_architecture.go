@@ -19,6 +19,7 @@ type ArchitecturePolicy struct {
 	PythonRoots                    []string
 	TypeScriptAST                  bool
 	CheckRelativeImports           bool
+	RelativeImportsConfigured      bool
 	StrictLocalImports             bool
 	DynamicImports                 bool
 	DenyUnverifiableDynamicImports bool
@@ -167,6 +168,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 		}
 	}
 	if x := m["check_relative_imports"]; x != nil {
+		p.RelativeImportsConfigured = true
 		p.CheckRelativeImports, err = expectBool(x, "check_relative_imports")
 		if err != nil {
 			return p, err

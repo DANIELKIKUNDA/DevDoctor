@@ -394,8 +394,13 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		}
 		for i, dep := range deps {
 			if p.CheckRelativeImports && missingRelative(tree, rel, engine, dep, p) {
-				r.Violations++
-				r.Findings = append(r.Findings, Finding{Code: "ARCH_LOCAL_MISSING", Severity: "error", File: rel, Line: dep.Line, Import: dep.Import, Message: "relative import has no local source"})
+				severity := "error"
+				if engine == scriptAdapter.id && filepath.Ext(dep.Import) == "" || engine == pythonAdapter.id && !strings.HasPrefix(dep.Import, ".") {
+					severity = "warning"
+				} else {
+					r.Violations++
+				}
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_LOCAL_MISSING", Severity: severity, File: rel, Line: dep.Line, Import: dep.Import, Message: "local import has no resolved source"})
 			}
 			if p.StrictLocalImports && (engine == scriptAdapter.id || isComponent(ext)) {
 				base := scriptBase(rel, dep.Import, p.ImportAliases)
@@ -833,19 +838,42 @@ func detectGoCycles(ctx context.Context, root string) []string {
 	return nil
 }
 
-// Only check named relative modules and explicit script paths. Assets,
-// extensionless bundler imports and external packages have other resolvers.
+// A local Python package or extensionless script can have additional
+// runtime resolvers. These uncertain cases are advisory only.
 func missingRelative(tree scanTree, rel, engine string, d sourceDependency, p config.ArchitecturePolicy) bool {
 	if engine == pythonAdapter.id {
-		return d.TargetRel == "" && strings.HasPrefix(d.Import, ".")
+		if d.TargetRel != "" {
+			return false
+		}
+		if strings.HasPrefix(d.Import, ".") {
+			return true
+		}
+		// Only report a missing submodule under a confirmed regular package.
+		name, _, qualified := strings.Cut(d.Import, ".")
+		if !qualified || name == "" {
+			return false
+		}
+		roots := p.PythonRoots
+		if len(roots) == 0 {
+			roots = []string{".", "src"}
+		}
+		for _, root := range roots {
+			if info, err := tree.stat(filepath.ToSlash(filepath.Join(root, name, "__init__.py")), false); err == nil && info.Mode().IsRegular() {
+				return true
+			}
+		}
+		return false
 	}
 	if engine != scriptAdapter.id || p.StrictLocalImports || !p.TypeScriptAST ||
 		!(strings.HasPrefix(d.Import, "./") || strings.HasPrefix(d.Import, "../")) {
 		return false
 	}
 	switch filepath.Ext(d.Import) {
-	case ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs":
+	case "", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs":
 	default:
+		return false
+	}
+	if strings.ContainsAny(d.Import, "?#") {
 		return false
 	}
 	base := scriptBase(rel, d.Import, nil)

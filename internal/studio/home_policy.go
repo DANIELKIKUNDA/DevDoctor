@@ -261,7 +261,7 @@ func (d Detection) Settings(r SetupRequest, en bool) (guard.Config, []string, er
 		if err != nil {
 			return c, nil, err
 		}
-		c.Policy, c.Model = preview.YAML, p.Preset
+		c.Policy, c.Model = preview.YAML+"\ncheck_relative_imports: true\n", p.Preset
 	case r.Model == "basic":
 		c.Policy = d.basicPolicy(strict)
 	default:
