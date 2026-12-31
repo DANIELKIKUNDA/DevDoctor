@@ -10,7 +10,7 @@ func TestPartialScopeAndLegacyImports(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "domain/main.py", "from .missing import x\n")
 	write(t, root, "infra/data.py", "x=1\n")
-	c := Config{Policy: strings.ReplaceAll(goPolicy, "version: 1", "version: 1\npython_roots: [\".\"]")}
+	c := Config{Model: "clean", Policy: strings.ReplaceAll(goPolicy, "version: 1", "version: 1\npython_roots: [\".\"]")}
 	check := func(state, code string) {
 		t.Helper()
 		r := Check(context.Background(), root, c)

@@ -60,3 +60,21 @@ with tempfile.TemporaryDirectory() as d:
         state=json.loads(dd.stdout)['state']
         print('COMPARE',name,'pylint',ref.returncode,'guard',state,flush=True)
         assert ref.returncode==(2 if want else 0) and state==('red' if want else 'green')
+    web=base/'web'
+    (web/'dir').mkdir(parents=True)
+    for name in ('lib.ts','dir/index.ts'):
+        (web/name).write_text('export const value=1;')
+    entry=web/'main.ts'
+    entry.touch()
+    small=[tool,'--project',web,'--format','agent-json','guard']
+    assert json.loads(subprocess.check_output(small+['setup'],env=env))['state']=='green'
+    resolver="""const t=require(process.argv[1]);
+    console.log(!!t.resolveModuleName(process.argv[2],process.argv[3],
+        {moduleResolution:t.ModuleResolutionKind.Node10},t.sys).resolvedModule)"""
+    for module in ['./lib','./lib.js','./lib.ts','./dir','./dir/index.js','./absent','./absent.ts','./missing.js','./dir/missing.ts']:
+        entry.write_text(f"import {{value}} from '{module}';")
+        ref=subprocess.check_output(['node','-e',resolver,tool.parent/'providers/typescript.js',module,entry],env=env)
+        state=json.loads(subprocess.run(small,capture_output=True,env=env).stdout)['state']
+        print('COMPARE',module,'typescript',ref.strip().decode(),'guard',state,flush=True)
+        expected='green' if ref.strip()==b'true' else ('orange' if module=='./absent' else 'red')
+        assert state==expected

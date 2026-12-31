@@ -23,6 +23,43 @@ def run(root, *args):
                 codes=sorted({i['code'] for i in data.get('issues') or []}),
                 summary=data['summary'][:180],seconds=round(time.monotonic()-start,2))
 
+def check_layer(root, row):
+    """Exercise one classified source directory in each Volcano Tech checkout."""
+    policy=json.loads((root/'.devdoctor/guard.json').read_text())['policy']
+    groups=policy.split('\ngroups:\n',1)[1].split('\nrules:',1)[0]
+    candidates=[]
+    for line in groups.splitlines():
+        if not line.strip().startswith('paths: '):
+            continue
+        for pattern in json.loads(line.split('paths: ',1)[1]):
+            assert not Path(pattern).is_absolute() and '..' not in Path(pattern).parts
+            if pattern.endswith('/**'):
+                pattern+='/*'
+            for source in root.glob(pattern):
+                if source.suffix in ('.ts','.js','.py','.tsx','.dart') and source.is_file() and not source.is_symlink():
+                    candidates.append(source)
+    assert candidates, 'No candidate in the selected layers'
+    source=min(candidates,key=lambda p:(p.suffix=='.dart',len(p.parts),str(p)))
+    probe=source.with_name('dd_qualification_probe'+source.suffix)
+    assert probe.resolve().is_relative_to(root)
+    row['layer_path']=str(probe.relative_to(root))
+    code={'.py':'from .dd_field_absent import item\n','.dart':"import 'dd_field_absent.dart';\n"}.get(source.suffix,"import './dd_field_absent.js';\n")
+    with probe.open('x') as f:
+        f.write(code)
+    try:
+        fault=row['layer_fault']=run(root)
+    finally:
+        probe.unlink()
+    repair=row['layer_repair']=run(root)
+    assert fault['files']==row['repeat']['files']+1
+    if source.suffix=='.dart':
+        assert fault['state']=='orange' and 'ARCH_DART_INCOMPLETE' in fault['codes']
+    elif 'strict_local_imports: true' in policy and source.suffix!='.py':
+        assert fault['state']=='orange' and 'ARCH_LOCAL_UNRESOLVED' in fault['codes']
+    else:
+        assert fault['state']=='red' and 'ARCH_LOCAL_MISSING' in fault['codes']
+    assert repair['state']==row['repeat']['state'] and repair['files']==row['repeat']['files']
+
 def inspect(root, repo, sha, row):
     def git(*args):
         return subprocess.check_output(['git','-C',root,*args],timeout=180).decode().strip()
@@ -41,7 +78,20 @@ def inspect(root, repo, sha, row):
         row['fixture']=row.pop('setup')
         root=root/'django'
         row['setup']=run(root,'setup')
-    if row['setup']['state']=='error'  or not row['setup']['files']:
+        # The JS catalogue is a server template. Require a precise refusal.
+        # Keep both failures in the report and test Python separately.
+        assert row['setup']['state']=='error' and 'i18n_catalog.js' in row['setup']['summary']
+        assert not (root/'.devdoctor/guard.json').exists()
+        row['template']=row.pop('setup')
+        package=root
+        root=root.parent.parent/'python-only'
+        for source in package.rglob('*.py'):
+            dest=root/'django'/source.relative_to(package)
+            dest.parent.mkdir(parents=True,exist_ok=True)
+            dest.write_bytes(source.read_bytes())
+        row['python_files']=len(list(root.rglob('*.py')))
+        row['setup']=run(root,'setup')
+    if row['setup']['state']=='error' or not row['setup']['files']:
         return
     row['repeat']=run(root)
     row['ok']=row['repeat']['files']>0 and row['repeat']['state']==row['setup']['state'] and row['repeat']['state'] in ('green','orange')
@@ -61,6 +111,8 @@ def inspect(root, repo, sha, row):
             else:
                 assert 'ARCH_LOCAL_MISSING' in fault['codes'] and fault['state']=='red'
             assert row['repair']['state']==row['repeat']['state'] and row['repair']['outside']==row['repeat']['outside']
+        if repo.startswith('DANIELKIKUNDA/'):
+            check_layer(root,row)
         if row['repeat']['outside']:
             assert row['repeat']['state']=='orange'
 

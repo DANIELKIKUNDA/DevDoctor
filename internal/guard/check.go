@@ -225,7 +225,9 @@ func Check(ctx context.Context, root string, c Config) Result {
 			})
 		}
 	}
-	if out.Outside > 0 && out.State == Green {
+	// A named model is a Studio selection. A custom policy with no model
+	// can intentionally target only one subtree of a larger repository.
+	if c.Model != "" && out.Outside > 0 && out.State == Green {
 		out.State = Orange
 		out.add(en, func(en bool) Issue {
 			return Issue{Level: Orange, Code: "ARCH_PARTIAL_SCOPE",
