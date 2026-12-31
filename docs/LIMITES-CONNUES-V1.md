@@ -1,0 +1,42 @@
+# Limites connues de DevDoctor V1
+
+État au 31 décembre 2026. Aucun défaut P0 ou P1 connu n'est ouvert.
+
+- **P0** : perte de données, ou vert systématique malgré une faute.
+- **P1** : faute interdite acceptée dans un usage courant, ou installation impossible.
+- **P2** : cas particulier non vu, avec un autre filet.
+- **P3** : gêne sans risque pour le résultat.
+
+## P2
+
+| Limite | Ce qui se passe | Autre filet |
+|---|---|---|
+| C# : `Db.cs` est supprimé mais `Db f;` reste dans le même espace de noms | Rien n'est signalé, le nom peut venir de toute bibliothèque | Le projet ne compile plus |
+| PHP sans espace de noms : classe inconnue | Traitée comme une classe de PHP | Erreur à l'exécution |
+| Java : nom simple introuvable et `import bibliotheque.*` dans le fichier | Non signalé | Le projet ne compile plus |
+| Fichiers Dart générés et absents | Acceptés seulement si le générateur est déclaré, mais non lus. Leur nombre est affiché | Contrôle après génération |
+| Contrôle Git en panne (Git illisible, délai dépassé) | Message affiché, commit accepté pour ne pas bloquer le responsable | Contrôle GitHub |
+| Analyseur absent (JDK 21, Python 3.13, Node.js) | Orange avec le nom de l'outil, le commit passe | Contrôle GitHub |
+| `git commit --no-verify` | Contourne le contrôle local | Contrôle GitHub |
+| Programme malveillant sous le même compte | Peut modifier la copie approuvée | Règles de la branche cible sur GitHub |
+| Push direct sur la branche principale | Jugé avec ses propres règles | Protéger la branche |
+| Dépôt DevDoctor rendu privé | Le contrôle GitHub installé chez l'utilisateur ne peut plus le télécharger | Contrôle local |
+| Codex, Cursor et Copilot | Consignes et compétence seulement, sans contrôle forcé en fin de tour | Commit Git |
+| Type TypeScript menteur (`any` passé à un `number`) | Le type déclaré est cru | Relecture |
+
+## P3
+
+- **Bibliothèques du même éditeur :** un nom que le manifeste ne prouve pas donne orange, même si c'est une vraie bibliothèque. Exemple : groupe `com.acme`, artefact `outils`, paquet `com.acme.data`.
+- **Routes :** plusieurs routes possibles donnent `CLIENT_DYNAMIC`, même pour `/students/${studentId}` si `/students/current` existe. Un type `number` ou une constante lève le doute.
+- **Permissions déjà élargies :** un fichier passé de 0600 à 0644 par le commit 030d782 garde 0644. L'ancienne valeur n'avait pas été notée.
+- **Sous-modules Git :** signalés en orange, à contrôler dans leur propre dépôt.
+- **Plus de 2 000 fichiers d'un même langage :** l'analyse de certains langages s'arrête et le signale.
+- **Linux et macOS :** les confirmations sont demandées dans la page, sans fenêtre du système.
+- **Windows :** programme non signé, un avertissement peut apparaître au premier lancement.
+
+## Non vérifié
+
+- Le PC Windows 11 de 8 Go de Daniel. Les tests Windows tournent sur les machines de GitHub.
+- macOS.
+- Le comportement d'un vrai assistant avec la compétence `SKILL.md`.
+- Le contrôle Docker réel, faute de Docker dans l'environnement de test.

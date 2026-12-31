@@ -261,6 +261,8 @@ func (s Store) RunStaged(ctx context.Context, start string) (Result, error) {
 	if err := withoutProjectTools(project); err != nil {
 		return Result{}, err
 	}
+	// The commit decides which analyzers are needed, not the working folder.
+	Providers(ctx, project, Languages(ctx, copied))
 	en := rules.Lang == "en"
 	r := Check(ctx, copied, rules)
 	absent := errors.Is(stagedErr, ErrNotConfigured)

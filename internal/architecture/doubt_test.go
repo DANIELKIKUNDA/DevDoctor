@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/config"
@@ -67,10 +68,14 @@ const (
 	csDoubt    = "ARCH_CSHARP_INCOMPLETE"
 	phpDoubt   = "ARCH_PHP_INCOMPLETE"
 	dartDoubt  = "ARCH_DART_INCOMPLETE"
-	springPom  = `<project><parent><groupId>org.springframework.boot</groupId></parent><groupId>org.springframework.samples</groupId></project>`
-	acmePom    = `<project><groupId>com.acme</groupId><dependencies><dependency><groupId>com.acme.shared</groupId></dependency><dependency><groupId>com.acme</groupId></dependency></dependencies></project>`
+	springPom  = `<project><parent><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-parent</artifactId></parent><groupId>org.springframework.samples</groupId></project>`
+	acmePom    = `<project><groupId>com.acme</groupId><dependencies><dependency><groupId>com.acme.shared</groupId><artifactId>tools</artifactId></dependency><dependency><groupId>com.acme</groupId><artifactId>shop-infra</artifactId></dependency></dependencies></project>`
 	acmeGradle = "group = 'com.acme'\ndependencies {\n  // implementation 'com.acme.old:x:1'\n  implementation 'com.acme.shared:tools:1.0'\n}\n"
 )
+
+func sibling(group, artifact string) string {
+	return "<project><groupId>com.acme.shop</groupId><dependencies><dependency><groupId>" + group + "</groupId><artifactId>" + artifact + "</artifactId></dependency></dependencies></project>"
+}
 
 func TestJavaDeletedSourceIsNotALibrary(t *testing.T) {
 	java, err := exec.LookPath("java")
@@ -104,6 +109,16 @@ func TestJavaDeletedSourceIsNotALibrary(t *testing.T) {
 		{name: "deleted, Gradle", files: with(fee("import com.acme.infra.Db; class Fee {}"), "build.gradle", acmeGradle), want: javaDoubt},
 		{name: "company library, Maven", files: with(fee("import com.acme.shared.Money; class Fee {}"), "pom.xml", acmePom)},
 		{name: "company library, Gradle", files: with(fee("import com.acme.shared.Money; class Fee {}"), "build.gradle", acmeGradle)},
+		// A library of the same publisher proves nothing about another package.
+		{name: "sibling library, Maven", files: with(fee("import com.acme.data.Db; class Fee {}"), "pom.xml", sibling("com.acme.utils", "utils")), want: javaDoubt},
+		{name: "sibling library, forbidden folder", files: with(fee("import com.acme.infra.Db; class Fee {}"), "pom.xml", sibling("com.acme.utils", "utils")), want: javaDoubt},
+		{name: "sibling library, target present", files: map[string]string{"pom.xml": sibling("com.acme.utils", "utils")}, want: forbidden},
+		{name: "sibling library, Gradle", files: with(fee("import com.acme.data.Db; class Fee {}"), "build.gradle", "dependencies { implementation 'com.acme.utils:utils:1.0' }"), want: javaDoubt},
+		{name: "sibling library itself", files: with(fee("import com.acme.utils.Money; class Fee {}"), "pom.xml", sibling("com.acme.utils", "utils"))},
+		{name: "company group, other artifact", files: with(fee("import com.acme.data.Db; class Fee {}"), "pom.xml", sibling("com.acme", "acme-data-tools")), want: javaDoubt},
+		{name: "company group, named artifact", files: with(fee("import com.acme.data.Db; class Fee {}"), "pom.xml", sibling("com.acme", "acme-data"))},
+		{name: "excluded library", files: with(fee("import com.acme.data.Db; class Fee {}"), "pom.xml", strings.Replace(sibling("org.other", "x"), "</dependency>", "<exclusions><exclusion><groupId>com.acme.data</groupId><artifactId>data</artifactId></exclusion></exclusions></dependency>", 1)), want: javaDoubt},
+		{name: "main class is not a library", files: with(fee("import com.acme.data.Db; class Fee {}"), "build.gradle", "application { mainClass = 'com.acme.data' }"), want: javaDoubt},
 		{name: "commented library", files: with(fee("import com.acme.old.Money; class Fee {}"), "build.gradle", acmeGradle), want: javaDoubt},
 		{name: "libraries and members", files: fee("import org.springframework.data.domain.Page; import lombok.Data; import java.util.*; class Fee { List<String> l; Page p; int total; Fee other; int f() { return other.total + this.other.total; } }")},
 	})
@@ -116,6 +131,7 @@ func TestJavaDeletedSourceIsNotALibrary(t *testing.T) {
 	runDoubts(t, policy, spring, []doubtCase{
 		// Two classes of one package may refer to each other.
 		{name: "vendor project"},
+		{name: "vendor project, unknown area", files: map[string]string{"src/main/java/org/springframework/samples/clinic/domain/Pet.java": "package org.springframework.samples.clinic.domain; import org.springframework.clinicdata.Db; class Pet {}"}, want: javaDoubt},
 		{name: "vendor project, missing", files: map[string]string{"src/main/java/org/springframework/samples/clinic/domain/Pet.java": ""}, want: javaDoubt},
 	})
 
@@ -187,6 +203,11 @@ func TestCSharpMissingProjectName(t *testing.T) {
 	library := fee("")
 	library["src/domain/Fee.cs"] = "using Acme.Shared; namespace Acme.Domain.Fees; public class Fee { Acme.Shared.Money m; }"
 	library["src/Shop.csproj"] = `<Project><ItemGroup><PackageReference Include="Acme.Shared" Version="1.0" /></ItemGroup></Project>`
+	company := fee("")
+	company["src/domain/Fee.cs"] = "using Acme.Toolkit; namespace Acme.Domain.Fees; public class Fee { }"
+	company["src/Shop.csproj"] = `<Project><ItemGroup><PackageReference Include="Acme" /><PackageReference Include="Acme.Shared" /></ItemGroup></Project>`
+	contradiction := fee("Acme.Infra.Sql.Db f;")
+	contradiction["src/Shop.csproj"] = `<Project><ItemGroup><PackageReference Include="Acme.Infra" /></ItemGroup></Project>`
 	using := fee("")
 	using["src/domain/Fee.cs"] = "using Acme.Infra.Sql; namespace Acme.Domain.Fees; public class Fee { }"
 	runDoubts(t, layers("src/", "cs"), base, []doubtCase{
@@ -194,6 +215,8 @@ func TestCSharpMissingProjectName(t *testing.T) {
 		{name: "deleted relative type", files: fee("Infra.Sql.Db f;"), want: csDoubt},
 		{name: "deleted using", files: using, want: csDoubt},
 		{name: "declared package", files: library},
+		{name: "other packages of the company", files: company, want: csDoubt},
+		{name: "package named like a layer", files: contradiction, want: csDoubt},
 		{name: "ordinary members", files: fee("int F(Fee other) { return other.Next.Next.Total + this.Next.Total + Next.Next.Total + Math.Max(1, 2); } Environment.SpecialFolder x;")},
 	})
 }
@@ -212,7 +235,8 @@ func TestPHPDeletedSourceIsNotALibrary(t *testing.T) {
 		{name: "deleted", files: map[string]string{"src/infra/Db.php": ""}, want: phpDoubt},
 		// Two contradictory proofs: the approved folder and a vendor package.
 		{name: "vendor package in a layer", files: map[string]string{"src/infra/Db.php": "", "composer.json": `{"require":{"acme/db":"^1.0"}}`}, want: phpDoubt},
-		{name: "vendor package", files: map[string]string{"src/infra/Db.php": "", "src/domain/Fee.php": `<?php namespace Acme\Domain\Fees; use Acme\Toolkit\Money; class Fee {}`, "composer.json": `{"require":{"acme/db":"^1.0"}}`}},
+		{name: "vendor package", files: map[string]string{"src/infra/Db.php": "", "src/domain/Fee.php": `<?php namespace Acme\Domain\Fees; use Acme\Toolkit\Money; class Fee {}`, "composer.json": `{"require":{"acme/toolkit":"^1.0"}}`}},
+		{name: "other package of the vendor", files: map[string]string{"src/infra/Db.php": "", "src/domain/Fee.php": `<?php namespace Acme\Domain\Fees; use Acme\Data\Db; class Fee {}`, "composer.json": `{"require":{"acme/toolkit":"^1.0"}}`}, want: phpDoubt},
 	})
 }
 

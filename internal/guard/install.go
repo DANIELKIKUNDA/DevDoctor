@@ -126,6 +126,11 @@ func (s Store) publish(root string, c Config) error {
 	if e, err := s.Load(root); err == nil {
 		in.entry, first = e, false
 	}
+	if !first {
+		if err := in.keepEdited(); err != nil {
+			return err
+		}
+	}
 	in.entry.Config = c
 	in.entry.Listed = in.entry.Listed || first
 	w := Written{Path: ConfigFile, Created: true}
@@ -156,11 +161,46 @@ func (s Store) Rebaseline(ctx context.Context, root string) error {
 
 // Restore puts the approved rules back without accepting any new problem.
 func (s Store) Restore(root string) error {
-	e, err := s.Load(root)
+	in, err := s.installer(root)
 	if err != nil {
 		return err
 	}
-	return writeInside(root, ConfigFile, e.Config.encode(), 0644)
+	if err := in.keepEdited(); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(root, ".devdoctor"), 0755); err != nil {
+		return err
+	}
+	return in.write(ConfigFile, in.entry.Config.encode(), 0644)
+}
+
+// ours tells whether the rules file is still the approved one. Git may only
+// have changed its line endings.
+func (in *installer) ours(data []byte) bool {
+	return bytes.Equal(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), in.entry.Config.encode())
+}
+
+// keepEdited copies edited rules aside before they are replaced. The copy is
+// never read by DevDoctor: it approves nothing.
+func (in *installer) keepEdited() error {
+	data, exists, err := in.read(ConfigFile)
+	if err != nil || !exists || in.ours(data) {
+		return err
+	}
+	for i := 1; i < 100; i++ {
+		name := fmt.Sprintf(".devdoctor/guard.edited-%d.json", i)
+		copied, exists, err := in.read(name)
+		if err != nil {
+			return err
+		}
+		if exists && bytes.Equal(copied, data) {
+			return nil
+		}
+		if !exists {
+			return in.write(name, data, 0644)
+		}
+	}
+	return errors.New("too many copies of edited rules / trop de copies de règles modifiées : .devdoctor")
 }
 
 // inside refuses links, so that a project cannot redirect a write elsewhere.
@@ -181,17 +221,6 @@ func inside(root, rel string) (string, error) {
 		}
 	}
 	return current, nil
-}
-
-func writeInside(root, rel string, data []byte, mode os.FileMode) error {
-	name, err := inside(root, rel)
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
-		return err
-	}
-	return replaceFile(name, data, mode)
 }
 
 func readInside(root, rel string) ([]byte, error) {
@@ -363,7 +392,7 @@ func (in *installer) writeSkill() error {
 // writeAgentHook keeps every other setting. The local file is personal: it holds
 // a path of this computer.
 func (in *installer) writeAgentHook(exe string) error {
-	if err := in.share(localHooks, in.agentPart(exe), 0644); err != nil {
+	if err := in.share(localHooks, in.agentPart(exe), 0600); err != nil {
 		return err
 	}
 	// Keep the personal settings out of commits without editing the project's
@@ -736,7 +765,7 @@ func (in *installer) inherited(ctx context.Context) []Written {
 	whole(".devdoctor/run.sh", runnerUnix.Match)
 	whole(".devdoctor/run.cmd", runnerWindows.Match)
 	whole(".devdoctor/.gitignore", func(data []byte) bool { return string(data) == ignored })
-	whole(ConfigFile, func(data []byte) bool { _, err := Decode(data); return err == nil })
+	found = append(found, Written{Path: ConfigFile, Created: true, Hash: hash(in.entry.Config.encode())})
 	whole(workflow, ourWorkflow)
 	for _, folder := range skillFolders {
 		for _, name := range skillFiles {
@@ -791,15 +820,13 @@ func (s Store) Uninstall(ctx context.Context, root string) ([]string, error) {
 		case slices.Contains(guides, w.Path):
 			shared(guidePart(in.entry.Config.Lang))
 		}
-		left, err := in.undo(w, p)
-		if w.Path == ConfigFile && left && err == nil {
-			// Edited rules are still DevDoctor's own file. A broken one is kept.
-			if data, _, e := in.read(ConfigFile); e == nil && w.Created {
-				if _, e := Decode(data); e == nil {
-					left, err = false, os.Remove(filepath.Join(in.root, filepath.FromSlash(ConfigFile)))
-				}
+		if w.Path == ConfigFile && w.Created {
+			// Edited rules belong to the owner, like any other edited file.
+			if data, exists, err := in.read(ConfigFile); err == nil && exists && in.ours(data) {
+				w.Hash = hash(data)
 			}
 		}
+		left, err := in.undo(w, p)
 		if err != nil {
 			result = errors.Join(result, err)
 			failed = append(failed, w)

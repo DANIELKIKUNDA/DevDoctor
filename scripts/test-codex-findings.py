@@ -1,10 +1,10 @@
-"""Replay the nine findings of the Codex counter-inspection with the real program.
+"""Replay the findings of the two Codex inspections with the real program.
 
 Usage: python scripts/test-codex-findings.py KIT_OR_PROGRAM [NUMBER ...]
 
 KIT_OR_PROGRAM is a folder made by scripts/prepare-providers.sh, or a devdoctor
-executable (then the usual DEVDOCTOR_* variables select the analyzers). Run it on
-commit 3841960 to see the defects, and on the corrected commit to see the fixes.
+executable (then the usual DEVDOCTOR_* variables select the analyzers). Findings 1
+to 9 fail on commit 3841960, findings 10 to 14 fail on commit 030d782.
 Every project, Git repository and settings folder is temporary.
 """
 import json, os, shutil, subprocess, sys, tempfile
@@ -281,6 +281,116 @@ def _(tmp):
     installed = json.loads(p.read(".claude/settings.local.json"))["hooks"]["Stop"]
     p.remove()
     return [installed[0] == other, len(installed) == 2, p.read(".claude/settings.local.json") == text]
+
+
+# Second inspection (commit 030d782).
+# 10. The commit selects the analyzers, even when the disk has no such file left.
+def layered(ext, clean, bad, infra, folder="", more=None):
+    files = {folder + "domain/fee." + ext: clean % "domain", folder + "application/pay." + ext: clean % "application",
+             folder + "infrastructure/db." + ext: infra}
+    return dict(files, **(more or {})), {folder + "domain/fee." + ext: bad}
+
+
+SCRIPT = "export const %s = 1;\n"
+LANGUAGES = {
+    "Go": (GO, {"domain/fee.go": BAD}),
+    "Java": ({"domain/Fee.java": "package app.domain; class Fee {}\n", "application/Pay.java": "package app.application; class Pay {}\n",
+              "infrastructure/Db.java": "package app.infrastructure; public class Db {}\n"},
+             {"domain/Fee.java": "package app.domain; import app.infrastructure.Db; class Fee { Db db; }\n"}),
+    "C#": layered("cs", "namespace App.%s; class C { }\n", "namespace App.domain; class C { App.Infrastructure.Db f; }\n", "namespace App.Infrastructure; public class Db { }\n"),
+    "PHP": layered("php", "<?php namespace App\\%s; class C { }\n", "<?php namespace App\\domain; use App\\Infrastructure\\Db; class C { }\n", "<?php namespace App\\Infrastructure; class Db { }\n"),
+    "Dart": layered("dart", "class C { } // %s\n", "import '../infrastructure/db.dart';\nclass C { }\n", "class Db { }\n", "lib/", {"pubspec.yaml": "name: school\n"}),
+    "Python": layered("py", "NAME = '%s'\n", "from infrastructure.db import DB\n", "DB = 1\n"),
+    "TypeScript": layered("ts", SCRIPT, "import {db} from '../infrastructure/db';\nexport const fee = db;\n", SCRIPT % "db", "src/"),
+    "JavaScript": layered("js", SCRIPT, "import {db} from '../infrastructure/db.js';\nexport const fee = db;\n", SCRIPT % "db", "src/"),
+    "Vue": layered("vue", "<script setup>const a = '%s'</script>\n", "<script setup>import Db from '../infrastructure/db.vue'</script>\n", "<script setup>const b = 1</script>\n", "src/"),
+    "Svelte": layered("svelte", "<script>const a = '%s'</script>\n", "<script>import Db from '../infrastructure/db.svelte'</script>\n", "<script>const b = 1</script>\n", "src/"),
+}
+for language, (files, change) in LANGUAGES.items():
+    @case(10, language + ", sources only in the index: refused, then red on the disk", ["refused", STOP, RED])
+    def _(tmp):
+        p = ready(tmp, files)
+        p.write(change)
+        p.git("add", ".")
+        for name in files:
+            (p.root / name).unlink()
+        code, _ = p.git("commit", "-qm", "x")
+        judged = p.guard("git-hook")[1]
+        p.git("checkout", "--", ".")
+        return ["accepted" if code == 0 else "refused", ",".join(judged), p.guard()[0]]
+
+
+# 11. Another library of the same publisher proves nothing.
+@case(11, "Java, com.acme.data missing beside the library com.acme.utils", [[RED, [STOP]], [ORANGE, ["ARCH_JAVA_INCOMPLETE"]], [0, []]])
+def _(tmp):
+    pom = ("<project><groupId>com.acme.shop</groupId><artifactId>shop</artifactId><dependencies><dependency><groupId>com.acme.utils</groupId>"
+           "<artifactId>utils</artifactId><version>1</version></dependency></dependencies></project>\n")
+    policy = {"src/main/java/com/acme/shop/%s/A.java" % n: "package com.acme.shop.%s; class A {}\n" % n for n in ("domain", "application", "infrastructure")}
+    fee, db = "src/main/java/com/acme/shop/domain/Fee.java", "src/main/java/com/acme/data/Db.java"
+    p = Project(tmp, dict(policy, **{"pom.xml": pom, fee: "package com.acme.shop.domain; class Fee {}\n", db: "package com.acme.data; public class Db {}\n"}))
+    # The package outside the layers is part of the forbidden one.
+    p.guard("setup")
+    rules = json.loads(p.read(".devdoctor/guard.json"))
+    layer, data = '"src/main/java/com/acme/shop/infrastructure/**"', '"src/main/java/com/acme/data/**"'
+    assert layer in rules["policy"], rules["policy"]
+    rules["policy"] = rules["policy"].replace(layer, "[" + layer + ", " + data + "]" if "[" + layer not in rules["policy"] else layer + ", " + data)
+    for entry in p.tmp.glob("first/VolcanoTech/DevDoctor/Projects/*.json"):
+        saved = json.loads(entry.read_text(encoding="utf8"))
+        saved["config"] = rules
+        entry.write_text(json.dumps(saved), encoding="utf8")
+    p.write({".devdoctor/guard.json": json.dumps(rules)})
+    p.write({fee: "package com.acme.shop.domain; import com.acme.data.Db; class Fee { Db db; }\n"})
+    out = [list(p.guard())]
+    # The approved folder alone would settle it: the check must also hold for a
+    # package that no rule mentions.
+    (p.root / db).unlink()
+    p.write({fee: "package com.acme.shop.domain; import com.acme.store.Db; class Fee { Db db; }\n"})
+    out.append(list(p.guard()))
+    p.write({fee: "package com.acme.shop.domain; import com.acme.utils.Money; class Fee { Money m; }\n"})
+    return out + [list(p.guard())]
+
+
+# 12. Permissions of personal files.
+@case(12, "settings.local.json in mode 0600: same mode after installation and removal", ["0o600"] * 3)
+def _(tmp):
+    if os.name == "nt":
+        raise Skip("Windows uses access lists; see TestWindowsAccessListIsKept in internal/guard")
+    name = ".claude/settings.local.json"
+    p = Project(tmp, dict(GO, **{name: "{}\n"}))
+    p.git("init", "-q")
+    mode = lambda: oct((p.root / name).stat().st_mode & 0o777)
+    (p.root / name).chmod(0o600)
+    out = [mode()]
+    assert p.guard("setup")[0] == 0
+    out.append(mode())
+    p.remove()
+    return out + [mode()]
+
+
+# 13. Edited rules are not approved, and not deleted either.
+@case(13, "edited guard.json: red, then kept by the removal", [RED, True])
+def _(tmp):
+    p = ready(tmp)
+    rules = json.loads(p.read(".devdoctor/guard.json"))
+    rules["accepted"].append({"code": STOP, "file": "domain/fee.go", "count": 1})
+    text = json.dumps(rules, indent=1)
+    p.write({".devdoctor/guard.json": text})
+    code, found = p.guard()
+    assert found == ["RULES_CHANGED"], found
+    p.remove()
+    return [code, p.read(".devdoctor/guard.json") == text]
+
+
+# 14. A name is not a proof.
+@case(14, "variable called id, two possible routes: only the literal call is resolved", [["CLIENT_DYNAMIC"], 1])
+def _(tmp):
+    return routes(tmp, CLOSE + ID, "function send(id) {\n  return fetch(`/m/${id}`, {method: 'POST'});\n}\nsend('close');\n")
+
+
+@case(14, "number, constant and concrete identifier: resolved", [[], 1])
+def _(tmp):
+    return routes(tmp, CLOSE + ID, "const one = '42';\nfetch(`/m/${one}`, {method: 'POST'});\nfetch('/m/43', {method: 'POST'});\n"
+                                   "export const load = (id: number) => fetch(`/m/${id}`, {method: 'POST'});\n")
 
 
 print("\n%d of %d checks pass" % (sum(results), len(results)))

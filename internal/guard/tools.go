@@ -104,7 +104,7 @@ func Languages(ctx context.Context, root string) map[string]bool {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", "node_modules", ".devdoctor-state", "__pycache__", ".venv", "vendor", "build", "dist", "target", "bin", "obj":
+			case ".git", "node_modules", ".devdoctor-state", "__pycache__", ".venv": // as the analysis does
 				return filepath.SkipDir
 			}
 			return nil

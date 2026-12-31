@@ -119,6 +119,10 @@ export default router;
 			"function request(path: string,options={}) {return send(`" +
 			"${API}${path}`" + ",options)}\n" +
 			"const one=fetch(`" + "${API}/students/${studentId}`" + ");\n" +
+			// The same route with a concrete identifier, a proven constant and a type.
+			"fetch('/api/students/42');\n" +
+			"const first='43';fetch(`" + "${API}/students/${first}`" + ");\n" +
+			"const load=(key: number)=>fetch(`" + "${API}/students/${key}`" + ");\n" +
 			"fetch('/api/students',{method:'POST'});\n" +
 			"fetch('/api/wrongmethod',{method:'POST'});\n" +
 			"fetch('/api/query?token=not_disclosed');\n" +
@@ -145,6 +149,19 @@ export default router;
 	want := []string{"GET /api/query", "GET /api/students/:id", "GET /api/students/current", "GET /api/wrapped", "POST /api/students"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("matched %v; declared %+v; calls %+v; observations %+v", got, r.Declared, r.Calls, r.Unresolved)
+	}
+	// ${studentId} may hold "current"; 42, a constant and a number may not.
+	for _, m := range r.Matched {
+		if m.Route.Path == "/api/students/:id" && len(m.Calls) != 3 {
+			t.Fatalf("%+v", m)
+		}
+	}
+	dynamic := false
+	for _, o := range r.Unresolved {
+		dynamic = dynamic || o.File == "frontend/src/api.ts" && o.Line == 4 && o.Code == "CLIENT_DYNAMIC"
+	}
+	if !dynamic {
+		t.Fatalf("%+v", r.Unresolved)
 	}
 	if len(r.Declared) != 8 || len(r.External) != 1 || len(r.PotentiallyUnused) != 2 {
 		t.Fatalf("%+v", r)

@@ -216,6 +216,34 @@ func readShared(path string) (Config, error) {
 }
 
 // replaceFile leaves either the old or the new content after an interruption.
+// rewriteFile changes the content only. Replacing the file would drop its owner,
+// its permissions and its Windows access list, and could open it to others.
+func rewriteFile(name string, data []byte) error {
+	if info, err := os.Lstat(name); err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("not a regular file: %s", name)
+	}
+	f, err := os.OpenFile(name, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Truncate(int64(len(data)))
+	}
+	return errors.Join(err, f.Close())
+}
+
+// newFile lets the system apply the user's own restrictions (umask, or the
+// access list inherited from the folder).
+func newFile(name string, data []byte, mode os.FileMode) error {
+	f, err := os.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	return errors.Join(err, f.Close())
+}
+
 func replaceFile(name string, data []byte, mode os.FileMode) error {
 	if info, err := os.Lstat(name); err == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("not a regular file: %s", name)

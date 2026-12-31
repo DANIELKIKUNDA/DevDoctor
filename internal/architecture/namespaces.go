@@ -198,7 +198,7 @@ func (x *namespaceIndex) resolve(imp namespaceItem) (owners []string, ignore, ex
 		for _, scope := range x.enclosing(imp.Scope) {
 			// The written part must reach a layer: the scope alone always does.
 			if full := x.join(scope, imp.URI); x.names.layers.contains(full, x.sep, "cs") &&
-				!x.names.layers.contains(x.join(scope, "x"), x.sep, "cs") && !ownedName(full, x.packages, x.sep) {
+				!x.names.layers.contains(x.join(scope, "x"), x.sep, "cs") {
 				return nil, false, false
 			}
 		}
@@ -208,9 +208,26 @@ func (x *namespaceIndex) resolve(imp namespaceItem) (owners []string, ignore, ex
 }
 
 // owned separates project names from libraries. A declared package wins over a
-// shared company prefix, unless the project itself declares the namespace.
+// shared company prefix, but never over an approved folder.
 func (x *namespaceIndex) owned(name string) bool {
-	return x.names.local(name) && !ownedName(name, x.packages, x.sep)
+	return x.names.layers.contains(name, x.sep, x.names.lang) || x.names.local(name) && !x.packaged(name)
+}
+
+// packaged needs a package that says more than the company or the project name:
+// a package called Acme proves nothing about Acme.Data.
+func (x *namespaceIndex) packaged(name string) bool {
+	covered := 0
+	for _, root := range x.names.roots {
+		if ownedName(name, []string{root}, x.sep) {
+			covered = max(covered, len(root))
+		}
+	}
+	for _, id := range x.packages {
+		if ownedName(name, []string{id}, x.sep) && len(id) > covered && strings.Count(id, x.sep)+1 > headLength(strings.Split(name, x.sep), x.names.lang) {
+			return true
+		}
+	}
+	return false
 }
 
 // missingMember keeps App.Missing.Db.Open() and drops App.Current.Name when a
@@ -227,7 +244,7 @@ func (x *namespaceIndex) missingMember(imp namespaceItem) bool {
 	}
 	for _, root := range x.names.roots {
 		if strings.HasPrefix(imp.URI, root+x.sep) && strings.Count(imp.URI[len(root):], x.sep) > 1 {
-			return !ownedName(imp.URI, x.packages, x.sep)
+			return !x.packaged(imp.URI)
 		}
 	}
 	return false

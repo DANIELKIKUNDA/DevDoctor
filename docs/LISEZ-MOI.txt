@@ -23,6 +23,9 @@ Outils gratuits utiles selon le langage :
   PHP, C#, Dart                 Python 3.13, 64 bits
 DevDoctor vous dit s'il en manque un.
 
+Version 1. Essayez d'abord sur une copie de votre projet. Les limites connues
+sont dans LIMITES-CONNUES-V1.md.
+
 
 ENGLISH
 

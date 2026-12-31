@@ -23,7 +23,7 @@ type projectNames struct {
 	roots     []string // declared by the project: certainly local
 	owners    []string // same company or product as a declared name
 	own       []string // coordinates of the project itself (Java group identifiers)
-	libraries []string // coordinates of the declared dependencies
+	libraries []string // declared dependencies: group:artifact, or vendor/package
 	layers    *layerMap
 }
 
@@ -50,44 +50,83 @@ func (n projectNames) local(name string) bool {
 	return ownedName(name, n.owners, n.sep) && !n.library(name)
 }
 
-// library needs a positive proof: a declared dependency of the same owner.
+// library needs a positive proof about this very name. Another library of the
+// same publisher proves nothing: com.acme.utils says nothing about com.acme.data.
 func (n projectNames) library(name string) bool {
-	owner, _, _ := strings.Cut(name, n.sep)
+	parts := strings.Split(name, n.sep)
 	if n.lang == "php" {
-		// composer names vendors in lower case, often with separators.
+		// composer uses lower case, often with separators: symfony/http-foundation
+		// provides Symfony\Component\HttpFoundation.
 		for _, id := range n.libraries {
-			if vendor, _, ok := strings.Cut(id, "/"); ok && plainName(vendor) == plainName(owner) {
+			if vendor, product, ok := strings.Cut(id, "/"); ok && plainName(vendor) == plainName(parts[0]) && spells(parts[1:], plainName(product), true) {
 				return true
 			}
 		}
 		return false
 	}
-	longest := func(ids []string) int {
-		best := 0
-		for _, id := range ids {
-			if ownedName(name, []string{id}, n.sep) {
-				best = max(best, len(id))
-			}
+	covered := 0
+	for _, id := range n.own {
+		if ownedName(name, []string{id}, n.sep) {
+			covered = max(covered, len(id))
 		}
-		return best
 	}
-	own, dependency := longest(n.own), longest(n.libraries)
-	if own > 0 || dependency > 0 {
-		return dependency > own
-	}
-	if n.lang != "java" {
-		return false
-	}
-	// org.springframework.web comes with org.springframework.boot.
+	head := headLength(parts, n.lang)
 	for _, id := range n.libraries {
-		for _, head := range n.owners {
-			if ownedName(id, []string{head}, n.sep) && ownedName(name, []string{head}, n.sep) {
-				return true
-			}
+		group, artifact, _ := strings.Cut(id, ":")
+		if covered == 0 && springFamily(group) && springFamily(name) && len(parts) > 2 && springAreas[strings.ToLower(parts[2])] {
+			return true
+		}
+		if !ownedName(name, []string{group}, n.sep) || len(group) <= covered {
+			continue
+		}
+		if k := strings.Count(group, n.sep) + 1; k > head {
+			return true
+		}
+		// The group is only the company: the artifact must name the package.
+		product := plainName(artifact)
+		if spells(parts[head:], product, false) || spells(parts[head:], strings.TrimPrefix(product, plainName(parts[head-1])), false) {
+			return true
 		}
 	}
 	return false
 }
+
+// spells tells whether consecutive segments give a product name, from the first
+// one or, when anywhere is set, from any of them.
+func spells(parts []string, product string, anywhere bool) bool {
+	if product == "" {
+		return false
+	}
+	for i := range parts {
+		text := ""
+		for _, part := range parts[i:] {
+			if text += plainName(part); text == product {
+				return true
+			}
+		}
+		if !anywhere {
+			break
+		}
+	}
+	return false
+}
+
+func springFamily(name string) bool {
+	return ownedName(name, []string{"org.springframework"}, ".")
+}
+
+// Packages published by Spring itself. Its libraries use other packages than
+// their coordinates, and its sample projects share its name.
+var springAreas = func() map[string]bool {
+	areas := map[string]bool{}
+	for _, area := range strings.Fields(`ai amqp aop aot asm batch beans boot cache cglib cloud context core dao data
+		ejb expression format graphql hateoas http instrument integration jca jdbc jms jmx jndi kafka lang ldap mail
+		messaging mock modulith objenesis orm oxm plugin r2dbc resilience restdocs retry scheduling scripting security
+		session shell statemachine stereotype test transaction ui util validation vault web webflow ws`) {
+		areas[area] = true
+	}
+	return areas
+}()
 
 func plainName(name string) string {
 	return strings.Map(func(r rune) rune {
@@ -232,13 +271,18 @@ func javaManifest(name string) bool {
 
 var (
 	xmlComment  = regexp.MustCompile(`(?s)<!--.*?-->`)
+	pomExcluded = regexp.MustCompile(`(?s)<exclusions>.*?</exclusions>`)
+	pomUsed     = regexp.MustCompile(`(?s)<(?:dependency|parent)>.*?</(?:dependency|parent)>`)
 	pomGroup    = regexp.MustCompile(`<groupId>\s*([\w.-]+)\s*</groupId>`)
+	pomArtifact = regexp.MustCompile(`<artifactId>\s*([\w.-]+)\s*</artifactId>`)
 	gradleOwn   = regexp.MustCompile(`(?m)^\s*group\s*=?\s*["']([\w.-]+)["']`)
-	gradleOther = regexp.MustCompile(`["']([\w-]+(?:\.[\w-]+)+)(?::[\w.-]+)?(?::[^"'\s]*)?["']`)
+	gradleOther = regexp.MustCompile(`["']([\w-]+(?:\.[\w-]+)+):([\w.-]+)[^"'\s]*["']`)
+	gradleParts = regexp.MustCompile(`\bgroup\s*[:=]\s*["']([\w.-]+)["']\s*,\s*(?:name|module)\s*[:=]\s*["']([\w.-]+)["']`)
+	gradlePlug  = regexp.MustCompile(`\bid\s*(?:\(\s*|=\s*)?["']([\w-]+(?:\.[\w-]+)+)["']`)
 	lineComment = regexp.MustCompile(`(?m)^\s*(?://|#).*$`)
 )
 
-// javaCoordinates reads group identifiers from Maven and Gradle files.
+// javaCoordinates reads the declared coordinates from Maven and Gradle files.
 func javaCoordinates(ctx context.Context, tree scanTree) (own, libraries []string, err error) {
 	err = readManifests(ctx, tree, javaManifest, func(rel string, data []byte) {
 		if path.Base(rel) != "pom.xml" {
@@ -246,7 +290,12 @@ func javaCoordinates(ctx context.Context, tree scanTree) (own, libraries []strin
 			for _, m := range gradleOwn.FindAllSubmatch(text, -1) {
 				own = append(own, string(m[1]))
 			}
-			for _, m := range gradleOther.FindAllSubmatch(gradleOwn.ReplaceAll(text, nil), -1) {
+			for _, pattern := range []*regexp.Regexp{gradleOther, gradleParts} {
+				for _, m := range pattern.FindAllSubmatch(text, -1) {
+					libraries = append(libraries, string(m[1])+":"+string(m[2]))
+				}
+			}
+			for _, m := range gradlePlug.FindAllSubmatch(text, -1) {
 				libraries = append(libraries, string(m[1]))
 			}
 			return
@@ -264,12 +313,17 @@ func javaCoordinates(ctx context.Context, tree scanTree) (own, libraries []strin
 				own = append(own, group) // inherited
 			}
 		}
-		for _, m := range pomGroup.FindAllSubmatch(xmlComment.ReplaceAll(data, nil), -1) {
-			libraries = append(libraries, string(m[1]))
+		for _, used := range pomUsed.FindAll(pomExcluded.ReplaceAll(xmlComment.ReplaceAll(data, nil), nil), -1) {
+			if group, artifact := pomGroup.FindSubmatch(used), pomArtifact.FindSubmatch(used); group != nil && artifact != nil {
+				libraries = append(libraries, string(group[1])+":"+string(artifact[1]))
+			}
 		}
 	})
 	// A module of the same build is not a library.
-	libraries = slices.DeleteFunc(libraries, func(id string) bool { return slices.Contains(own, id) })
+	libraries = slices.DeleteFunc(libraries, func(id string) bool {
+		group, _, _ := strings.Cut(id, ":")
+		return slices.Contains(own, group)
+	})
 	return own, libraries, err
 }
 

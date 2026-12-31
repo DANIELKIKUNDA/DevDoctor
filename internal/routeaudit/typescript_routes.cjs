@@ -201,22 +201,48 @@ function scan(file,item){
     // Candidate functions with unique names; derive simple forwarding wrappers
     // from calls to fetch, never from their names alone.
     const markers=n=>"\x01"+n+"\x02";
-    // The name behind a variable segment helps to tell an identifier from an action.
-    function segmentName(n){
-      n=unwrap(n);if(!n)return "";
-      if(ts.isIdentifier(n))return n.text;
-      if(ts.isPropertyAccessExpression(n))return n.name.text;
-      if(ts.isCallExpression(n)&&n.arguments.length===1&&["encodeURIComponent","String"].includes(id(n.expression)))return segmentName(n.arguments[0]);
-      return "";
+    // The value of a variable, when the source proves it: one declaration in
+    // scope, never assigned again. Undefined means that nothing is proven.
+    const symbol=n=>checker.getSymbolAtLocation(n);
+    let assigned;
+    function reassigned(s){
+      if(!assigned){
+        assigned=new Set();
+        const mark=n=>{n=unwrap(n);if(!n)return;if(ts.isIdentifier(n)){const s=ts.isShorthandPropertyAssignment(n.parent)?checker.getShorthandAssignmentValueSymbol(n.parent):symbol(n);if(s)assigned.add(s)}else if(ts.isArrayLiteralExpression(n)||ts.isObjectLiteralExpression(n)||ts.isSpreadElement(n)||ts.isSpreadAssignment(n)||ts.isPropertyAssignment(n)||ts.isShorthandPropertyAssignment(n)||ts.isBinaryExpression(n))ts.forEachChild(n,mark)};
+        for(const n of all){
+          if(ts.isBinaryExpression(n)&&n.operatorToken.kind>=ts.SyntaxKind.FirstAssignment&&n.operatorToken.kind<=ts.SyntaxKind.LastAssignment)mark(n.left);
+          else if((ts.isPrefixUnaryExpression(n)||ts.isPostfixUnaryExpression(n))&&[ts.SyntaxKind.PlusPlusToken,ts.SyntaxKind.MinusMinusToken].includes(n.operator))mark(n.operand);
+          else if((ts.isForOfStatement(n)||ts.isForInStatement(n))&&!ts.isVariableDeclarationList(n.initializer))mark(n.initializer);
+        }
+      }
+      return assigned.has(s);
+    }
+    function proven(n){
+      const s=symbol(n),d=s?.valueDeclaration;
+      return d&&ts.isVariableDeclaration(d)&&d.initializer&&s.declarations.length===1&&!reassigned(s)?d.initializer:undefined;
+    }
+    // A declared type may exclude a competing literal route. A name never does.
+    const typed=item.script_kind==="ts"||!item.script_kind&&/\.[mc]?tsx?$/.test(file);
+    function constraint(n){
+      n=unwrap(n);
+      if(ts.isCallExpression(n)&&n.arguments.length>0&&global(n.expression)){
+        if(["Number","parseInt","parseFloat"].includes(n.expression.text))return {number:true};
+        if(["encodeURIComponent","String"].includes(n.expression.text))return constraint(n.arguments[0]);
+      }
+      if(!typed)return {};
+      const t=checker.getTypeAtLocation(n),parts=t.isUnion()?t.types:[t];
+      if(parts.every(x=>x.flags&(ts.TypeFlags.NumberLike|ts.TypeFlags.BigIntLike)))return {number:true};
+      if(parts.length<=64&&parts.every(x=>x.isStringLiteral()&&/^[\w.-]+$/.test(x.value)))return {values:parts.map(x=>x.value)};
+      return {};
     }
     const names=(...values)=>values.flatMap(v=>v.names??[]);
     function expr(n,params=[],depth=0){
       n=unwrap(n);if(!n||depth>8)return null;
       const l=literal(n);if(l!==null)return {v:l,fallback:false,template:false};
       if(ts.isIdentifier(n)){
-        const i=params.indexOf(n.text);if(i>=0)return {v:markers(i),fallback:false,template:true};
-        if(vars.has(n.text))return expr(vars.get(n.text),params,depth+1);
-        return null;
+        const value=proven(n);if(value)return expr(value,params,depth+1);
+        const i=params.indexOf(n.text),s=symbol(n),d=s?.valueDeclaration;
+        return i>=0&&d&&ts.isParameter(d)&&d.parent===params.owner&&!reassigned(s)?{v:markers(i),fallback:false,template:true}:null;
       }
       if(ts.isBinaryExpression(n)){
         const op=n.operatorToken.kind;
@@ -239,7 +265,10 @@ function scan(file,item){
             // Whole segment only. An arbitrary appended suffix could be query
             // or another path: do not guess its value.
             if(v.includes("?")||v.includes("#")){a={v:"",fallback:false,template:true}}
-            else if(v.endsWith("/")&&(sp.literal.text===""||/^[/?#]/.test(sp.literal.text)))a={v:"{*}",fallback:false,template:true,names:[segmentName(sp.expression)]};
+            else if(v.endsWith("/")&&(sp.literal.text===""||/^[/?#]/.test(sp.literal.text))){
+              const c=constraint(sp.expression);
+              a=c.values?.length===1?{v:c.values[0],fallback:false,template:true}:{v:"{*}",fallback:false,template:true,names:[c]};
+            }
             else return null;
           }
           v+=a.v+sp.literal.text;found.push(...names(a));fallback ||= a.fallback;template ||= a.template;
@@ -406,7 +435,7 @@ function scan(file,item){
       const v=expr(a[summary.pathArg],params);
       if(!v)return {value:null,method:null,sink:true};
       const method=summary.fixed?{fixed:summary.fixed}:optionMethod(a[summary.methodArg],params);
-      return {value:{v:summary.prefix+v.v,fallback:summary.fallback||v.fallback,template:v.template},method,sink:true};
+      return {value:{v:summary.prefix+v.v,fallback:summary.fallback||v.fallback,template:v.template,names:v.names},method,sink:true};
     }
     const functions=[...funcs.entries()];
     const nestedCalls=fn=>{const l=[];function rec(n){if(ts.isCallExpression(n))l.push(n);ts.forEachChild(n,rec)};if(fn.body)rec(fn.body);return l};
@@ -414,7 +443,7 @@ function scan(file,item){
       let changed=false;
       for(const [k,fn] of functions){
         if(summaries.has(k))continue;
-        const params=fn.parameters.map(p=>id(p.name));
+        const params=fn.parameters.map(p=>id(p.name));params.owner=fn;
         const found=[];
         for(const c of nestedCalls(fn)){
           const s=signature(c,params);

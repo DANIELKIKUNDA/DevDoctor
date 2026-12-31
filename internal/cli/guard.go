@@ -131,11 +131,11 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 	default:
 		return r.guardError(opts, errors.New(guardUsage), ExitUsage)
 	}
-	prepare()
 	var result guard.Result
 	if mode == "git-hook" {
 		result, err = store.RunStaged(ctx, opts.Project) // the commit, not the disk
 	} else {
+		prepare()
 		_, result, err = store.Run(ctx, opts.Project)
 	}
 	if err != nil {

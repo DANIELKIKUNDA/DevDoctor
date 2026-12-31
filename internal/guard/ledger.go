@@ -76,15 +76,16 @@ func (in *installer) read(name string) ([]byte, bool, error) {
 	return data, err == nil, err
 }
 
+// write never changes the permissions of an existing file.
 func (in *installer) write(name string, data []byte, mode os.FileMode) error {
 	path, err := in.locate(name)
 	if err != nil {
 		return err
 	}
-	if info, err := os.Stat(path); err == nil {
-		mode = info.Mode().Perm()
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		return newFile(path, data, mode)
 	}
-	return replaceFile(path, data, mode)
+	return rewriteFile(path, data)
 }
 
 // put records, then writes.
@@ -113,13 +114,7 @@ func (in *installer) put(w Written, data []byte, mode os.FileMode) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
-	if err := in.write(w.Path, data, mode); err != nil {
-		return err
-	}
-	if info, err := os.Stat(path); err == nil && info.Mode().Perm()&mode != mode {
-		return os.Chmod(path, mode)
-	}
-	return nil
+	return in.write(w.Path, data, mode)
 }
 
 var errForeign = errors.New("existing file left unchanged / fichier existant laissé intact")

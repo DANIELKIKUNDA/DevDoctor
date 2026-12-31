@@ -2,6 +2,11 @@
 // local client calls. It is advisory, not a runtime reachability proof.
 package routeaudit
 
+import (
+	"slices"
+	"strconv"
+)
+
 type Policy struct {
 	UseSpec       bool `json:"use_spec,omitempty"`
 	ops           map[string]operation
@@ -28,17 +33,31 @@ type Route struct {
 	Resolved  bool   `json:"resolved"`
 }
 
+// Segment is a constraint proven by a declared type. Empty means any text.
+type Segment struct {
+	Number bool     `json:"number,omitempty"`
+	Values []string `json:"values,omitempty"`
+}
+
+func (s Segment) allows(literal string) bool {
+	if s.Number {
+		_, err := strconv.ParseFloat(literal, 64) // also NaN and Infinity
+		return err == nil
+	}
+	return len(s.Values) == 0 || slices.Contains(s.Values, literal)
+}
+
 type Call struct {
 	unresolved bool
 	facts      *inputFacts
 	Shape      string `json:"body_shape,omitempty"`
-	// Names behind the variable segments, only used to match a route.
-	Variables []string `json:"variables,omitempty"`
-	Method    string   `json:"method"`
-	Path      string   `json:"path"`
-	File      string   `json:"file"`
-	Line      int      `json:"line"`
-	Evidence  string   `json:"evidence"`
+	// What the source proves about each variable segment, only used to match.
+	Variables []Segment `json:"variables,omitempty"`
+	Method    string    `json:"method"`
+	Path      string    `json:"path"`
+	File      string    `json:"file"`
+	Line      int       `json:"line"`
+	Evidence  string    `json:"evidence"`
 }
 
 type Match struct {

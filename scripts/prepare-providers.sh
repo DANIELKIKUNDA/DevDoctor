@@ -12,7 +12,7 @@ trap 'rm -rf "$work"' EXIT
 suffix=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) suffix=".exe" ;; esac
 commit="$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
-(cd "$repo" && go build -buildvcs=false -trimpath \
+(cd "$repo" && CGO_ENABLED=0 go build -buildvcs=false -trimpath \
   -ldflags "-X github.com/DANIELKIKUNDA/DevDoctor/internal/version.Commit=$commit" \
   -o "$out/devdoctor$suffix" ./cmd/devdoctor)
 

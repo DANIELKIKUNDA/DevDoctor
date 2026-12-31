@@ -72,10 +72,12 @@ jobs:
         env:
           DEVDOCTOR_GRAPHICAL_BROWSER: '1'
         run: |
-          checks="TestGraphicalBrowser TestLegacyGraphicalBrowser TestPolicyUpgradeBrowser TestPolicyUpgradeBrowserScale TestWorkflowQuickBrowser TestHomeBrowser TestHomeStarts TestAutomaticChecks TestStagedContentDecides TestStagedRulesDecide TestRulesAreNeverReplacedAutomatically TestAdoptKeepsTheSharedRules TestUninstallRestoresEveryOriginalByte TestLaterPersonalChangesSurvive TestOtherProgramsKeepTheirHooks TestOlderInstallationIsRecognized TestJavaDeletedSourceIsNotALibrary TestSharedNamespaceUsesTheOwnerFile TestCSharpMissingProjectName TestPHPDeletedSourceIsNotALibrary TestDartGeneratedNeedsAProof TestLiteralRouteCompetesWithVariable"
+          checks="TestGraphicalBrowser TestLegacyGraphicalBrowser TestPolicyUpgradeBrowser TestPolicyUpgradeBrowserScale TestWorkflowQuickBrowser TestHomeBrowser TestHomeStarts TestAutomaticChecks TestStagedContentDecides TestStagedRulesDecide TestRulesAreNeverReplacedAutomatically TestAdoptKeepsTheSharedRules TestUninstallRestoresEveryOriginalByte TestLaterPersonalChangesSurvive TestOtherProgramsKeepTheirHooks TestOlderInstallationIsRecognized TestJavaDeletedSourceIsNotALibrary TestSharedNamespaceUsesTheOwnerFile TestCSharpMissingProjectName TestPHPDeletedSourceIsNotALibrary TestDartGeneratedNeedsAProof TestLiteralRouteCompetesWithVariable TestRoutesMatchMethodAndTemplatesAndWrappers TestStagedContentSelectsTheAnalyzers TestEditedRulesAreKept"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             export DEVDOCTOR_TEST_DIALOGS=1
-            checks="$checks TestWindowsNativeCancel TestWindowsResumeAndLanguage TestWindowsFolderWindowIsOnTop"
+            checks="$checks TestWindowsNativeCancel TestWindowsResumeAndLanguage TestWindowsFolderWindowIsOnTop TestWindowsAccessListIsKept"
+          else
+            checks="$checks TestPermissionsOfPersonalFilesAreKept TestNewFilesFollowTheUserMask TestLaterPermissionsAreKept"
           fi
           go test -v -count=1 ./... | tee "$RUNNER_TEMP/suite.log"
           for name in $checks; do
@@ -89,9 +91,11 @@ jobs:
       - name: Check the folder in every language
         if: success() || failure()
         run: python scripts/test-kit.py "$RUNNER_TEMP/DevDoctor"
-      - name: Replay the nine findings of Codex
+      - name: Replay the findings of the two Codex inspections
         if: success() || failure()
         run: python scripts/test-codex-findings.py "$RUNNER_TEMP/DevDoctor"
+      - name: Digests of the checked folder
+        run: cd "$RUNNER_TEMP/DevDoctor" && find . -type f ! -path '*/__pycache__/*' -exec sha256sum {} + | tr -d '*' | sort -k2
       - uses: actions/upload-artifact@v4
         with:
           name: DevDoctor-${{ runner.os }}

@@ -1,5 +1,7 @@
 # Réponse à la contre-inspection de Codex
 
+> Document historique du commit 030d782. La seconde inspection a trouvé cinq autres anomalies. Leurs corrections sont dans [CERTIFICATION-V1.md](CERTIFICATION-V1.md), qui prime. En particulier, la règle des variables nommées comme le paramètre (constat 7) et la suppression de règles modifiées (constat 8) n'existent plus.
+
 Commit inspecté : 3841960, branche `claude/langages-externes`. Les neuf constats sont **confirmés**. Aucun n'est contesté. Un seul point du constat 7 est précisé plus bas.
 
 ## Rejouer les preuves

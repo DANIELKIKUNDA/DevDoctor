@@ -494,3 +494,93 @@ func TestStagedLinksAndSubmodules(t *testing.T) {
 		t.Fatal(err, r)
 	}
 }
+
+func TestEditedRulesAreKept(t *testing.T) {
+	edited := func(text string) string {
+		return strings.Replace(text, "\"version\": 1,", "\"version\": 1,\n  \"note\": \"mine\",", 1)
+	}
+	for _, older := range []bool{false, true} {
+		s, root := project(t)
+		git(t, root, "init", "-q")
+		setup(t, s, root, Options{})
+		approved := read(t, root, ConfigFile)
+		relaxed := edited(strings.Replace(approved, `deny: [\"infra\"]`, `deny: []`, 1))
+		if older {
+			e, err := s.Load(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.save(root, Entry{Config: e.Config}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		write(t, root, ConfigFile, relaxed)
+		if r := run(t, s, root, Red); r.Issues[0].Code != "RULES_CHANGED" {
+			t.Fatal(r.Issues)
+		}
+		// Restoring the approved rules keeps a copy, once.
+		for range 2 {
+			if err := s.Restore(root); err != nil {
+				t.Fatal(err)
+			}
+			run(t, s, root, Green)
+			if read(t, root, ConfigFile) != approved || read(t, root, ".devdoctor/guard.edited-1.json") != relaxed {
+				t.Fatal("copy lost")
+			}
+			write(t, root, ConfigFile, relaxed)
+		}
+		if _, err := os.Stat(filepath.Join(root, ".devdoctor/guard.edited-2.json")); err == nil {
+			t.Fatal("same copy twice")
+		}
+		// Accepting the current problems replaces the file as well.
+		if err := s.Rebaseline(context.Background(), root); err != nil {
+			t.Fatal(err)
+		}
+		run(t, s, root, Green)
+		write(t, root, ConfigFile, relaxed)
+		uninstall(t, s, root, ConfigFile)
+		if read(t, root, ConfigFile) != relaxed || read(t, root, ".devdoctor/guard.edited-1.json") != relaxed {
+			t.Fatal("edited rules lost")
+		}
+		// Kept does not mean approved.
+		if r := run(t, s, root, Orange); r.Issues[0].Code != "RULES_UNVERIFIED" {
+			t.Fatal(r.Issues)
+		}
+		if _, err := s.Setup(context.Background(), root, Config{Lang: "fr", Policy: goPolicy}, Options{}); !errors.Is(err, ErrRulesExist) {
+			t.Fatal(err)
+		}
+	}
+	// Git may rewrite the line endings: that is not an edition.
+	s, root := project(t)
+	setup(t, s, root, Options{})
+	write(t, root, ConfigFile, strings.ReplaceAll(read(t, root, ConfigFile), "\n", "\r\n"))
+	uninstall(t, s, root)
+	if _, err := os.Stat(filepath.Join(root, ".devdoctor")); err == nil {
+		t.Fatal("rules left behind")
+	}
+}
+
+// Java is the analyzer that must be looked for. The working folder has no Java
+// file left, only the commit has.
+func TestStagedContentSelectsTheAnalyzers(t *testing.T) {
+	t.Setenv("DEVDOCTOR_JAVA21", "")
+	if findJava(context.Background(), t.TempDir()) == "" {
+		t.Skip("JDK 21 not installed")
+	}
+	s, root := project(t)
+	git(t, root, "init", "-q")
+	if _, err := s.Setup(context.Background(), root, Config{Lang: "fr", Policy: goPolicy}, Options{}); err != nil {
+		t.Fatal(err)
+	}
+	write(t, root, "domain/Fee.java", "package app.domain; import app.infra.Db; class Fee { Db db; }\n")
+	write(t, root, "infra/Db.java", "package app.infra; public class Db {}\n")
+	git(t, root, "add", ".")
+	for _, name := range []string{"domain/Fee.java", "infra/Db.java"} {
+		if err := os.Remove(filepath.Join(root, filepath.FromSlash(name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if r := staged(t, s, root, Red); len(r.Issues) != 1 || r.Issues[0].Code != "ARCH_DEPENDENCY_FORBIDDEN" || r.Issues[0].File != "domain/Fee.java" {
+		t.Fatal(r.Issues)
+	}
+}
