@@ -47,7 +47,7 @@ async function call(name, data = {}, waiting = "") {
   $("wait").lastElementChild.textContent = waiting; $("wait").hidden = !waiting;
   try {
     const reply = await fetch("api/" + name, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({lang, ...data})});
-    if (!reply.ok) throw Error((await reply.text()).trim());
+    if (!reply.ok) throw Error((await reply.text()).trim().replace(/^./, c => c.toUpperCase()));
     return reply.status === 204 ? {} : await reply.json();
   } catch (e) {
     say(e instanceof TypeError ? t("DevDoctor est fermé. Lancez-le de nouveau, puis utilisez la nouvelle page.", "DevDoctor is closed. Start it again, then use the new page.") : e.message);
@@ -84,14 +84,20 @@ async function home() {
   const licence = data.licence;
   lang = data.lang; picker = data.picker; native = data.native; detected = data.detected;
   chrome();
+  // Said before a form is filled in, not after.
+  const unlocked = act => () => {
+    if (!licence || licence.state === "active" || licence.days > 0) return act();
+    say(t("L’essai gratuit est terminé. Entrez d’abord votre clé.", "The free trial is over. Enter your key first."));
+    window.scrollTo(0, 0); $("licence").querySelector("details").open = true; $("key").focus();
+  };
   enter(() => {
     show(
       licence && licence.state !== "active" && licencePanel(licence),
       el("h1", {}, t("Que voulez-vous faire ?", "What do you want to do?")),
       !data.projects.length && el("p", {class: "lead"}, t("Vous décidez de l’architecture. Votre assistant IA programme. DevDoctor contrôle que vos décisions sont respectées.", "You decide the architecture. Your AI assistant writes the code. DevDoctor checks that your decisions are respected.")),
       el("div", {class: "start"},
-        el("button", {type: "button", id: "new", onclick: () => create({})}, icon("create"), el("span", {class: "big"}, t("Créer un projet", "Create a project")), el("span", {}, t("Définissez votre architecture et vos règles avant de commencer à programmer.", "Define your architecture and your rules before you start programming."))),
-        el("button", {type: "button", id: "existing", onclick: existing}, icon("shield"), el("span", {class: "big"}, t("Protéger un projet existant", "Protect an existing project")), el("span", {}, t("Analysez votre code et protégez votre architecture contre les nouvelles erreurs.", "Analyze your code and protect your architecture against new mistakes.")))),
+        el("button", {type: "button", id: "new", onclick: unlocked(() => create({}))}, icon("create"), el("span", {class: "big"}, t("Créer un projet", "Create a project")), el("span", {}, t("Définissez votre architecture et vos règles avant de commencer à programmer.", "Define your architecture and your rules before you start programming."))),
+        el("button", {type: "button", id: "existing", onclick: unlocked(existing)}, icon("shield"), el("span", {class: "big"}, t("Protéger un projet existant", "Protect an existing project")), el("span", {}, t("Analysez votre code et protégez votre architecture contre les nouvelles erreurs.", "Analyze your code and protect your architecture against new mistakes.")))),
       data.projects.length > 0 && el("h2", {}, t("Vos projets", "Your projects")),
       data.projects.length > 0 && el("ul", {class: "projects"}, ...data.projects.map(p => el("li", {},
         el("div", {}, el("strong", {}, p.name), el("small", {}, p.path)),
@@ -100,7 +106,7 @@ async function home() {
           el("small", {}, protectionLine(p))),
         el("div", {class: "row"},
           button("second small open", t("Ouvrir", "Open"), () => open(p.id)),
-          button("primary small check", t("Contrôler", "Check"), () => check(p.id), {}, "again"))))),
+          button("primary small check", t("Contrôler", "Check"), unlocked(() => check(p.id)), {}, "again"))))),
       el("div", {class: "about", id: "about"}, el("small", {}, "DevDoctor " + data.version + (licence?.state === "active" ? t(". Clé active pour ", ". Key active for ") + licence.holder + "." : ".")), button("link small", t("Chercher une mise à jour", "Look for an update"), update, {id: "update"}))
     );
   });
@@ -125,6 +131,7 @@ function licencePanel(s) {
     el("details", {open: over}, el("summary", {}, t("Entrer ma clé", "Enter my key")),
       s.machine && el("p", {}, t("Code de cet ordinateur, à envoyer pour recevoir votre clé : ", "Code of this computer, to send to get your key: "), el("code", {id: "machine"}, s.machine)),
       s.machine && button("second small", t("Copier le code", "Copy the code"), e => copy(e.currentTarget, s.machine, t("Le code est copié. Envoyez-le à votre vendeur.", "The code is copied. Send it to your seller.")), {id: "copy-machine"}, "copy"),
+      el("p", {}, el("small", {}, t("Pas encore de clé ? Écrivez-nous depuis ", "No key yet? Write to us from "), el("a", {href: "https://volcanotech.app", target: "_blank", rel: "noopener noreferrer"}, "volcanotech.app"), ".")),
       el("label", {htmlFor: "key"}, t("Collez votre clé complète", "Paste your complete key")), input,
       button("primary", t("Activer DevDoctor", "Activate DevDoctor"), send, {id: "activate-key"})));
 }

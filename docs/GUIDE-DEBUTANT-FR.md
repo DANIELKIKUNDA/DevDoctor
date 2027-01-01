@@ -41,9 +41,25 @@ Vert ne veut pas dire que le logiciel est sans erreur. DevDoctor contrôle l'arc
 
 Ce panneau dit ce qui fonctionne vraiment. « Vérifié » veut dire que DevDoctor a vu ce contrôle en action. « À configurer » vous dit quoi faire.
 
+## 6. Votre clé
+
+DevDoctor est gratuit pendant 14 jours. Ensuite :
+
+1. Ouvrez DevDoctor et cliquez sur « Entrer ma clé ».
+2. Cliquez sur « Copier le code » et envoyez ce code à votre vendeur. Il ne contient rien de personnel.
+3. Collez la clé reçue, puis cliquez sur « Activer DevDoctor ».
+
+La clé fonctionne sur cet ordinateur seulement, même sans internet. Elle couvre les versions publiées pendant la durée achetée. Après cette durée, la version que vous avez continue de marcher.
+
+Si l'essai se termine sans clé, rien n'est contrôlé. Vos projets et vos commits ne sont pas bloqués.
+
+**Nouvelles versions :** en bas de la première page, cliquez sur « Chercher une mise à jour ». DevDoctor ne s'installe jamais tout seul.
+
 ## Questions fréquentes
 
-**Mon code est-il envoyé sur internet ?** Non. Tout reste sur votre ordinateur.
+**Mon code est-il envoyé sur internet ?** Non. Tout reste sur votre ordinateur. DevDoctor ne parle à GitHub que si vous cliquez sur « Chercher une mise à jour » ou « Vérifier sur GitHub ».
+
+**Je change d'ordinateur.** Envoyez le code du nouvel ordinateur à votre vendeur.
 
 **J'ai déplacé le dossier DevDoctor.** Ouvrez-le une fois. Les contrôles se réparent.
 

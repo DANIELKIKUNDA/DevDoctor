@@ -41,9 +41,25 @@ Green does not mean the software has no bugs. DevDoctor checks the architecture.
 
 This panel shows what really works. “Verified” means that DevDoctor saw this check in action. “To set up” tells you what to do.
 
+## 6. Your key
+
+DevDoctor is free for 14 days. After that:
+
+1. Open DevDoctor and click “Enter my key”.
+2. Click “Copy the code” and send this code to your seller. It contains nothing personal.
+3. Paste the key you receive, then click “Activate DevDoctor”.
+
+The key works on this computer only, even offline. It covers the versions published during the period you bought. After that, the version you have keeps working.
+
+If the trial ends without a key, nothing is checked. Your projects and your commits are not blocked.
+
+**New versions:** at the bottom of the first page, click “Look for an update”. DevDoctor never installs itself.
+
 ## Common questions
 
-**Is my code sent over the internet?** No. Everything stays on your computer.
+**Is my code sent over the internet?** No. Everything stays on your computer. DevDoctor contacts GitHub only when you click “Look for an update” or “Check on GitHub”.
+
+**I have a new computer.** Send the code of the new computer to your seller.
 
 **I moved the DevDoctor folder.** Open it once. The checks are repaired.
 
