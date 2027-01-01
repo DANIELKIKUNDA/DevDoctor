@@ -22,7 +22,7 @@ func (r *Runner) runHome(opts globalOptions, args []string) int {
 	if len(args) != 0 {
 		return r.guardError(opts, errors.New("devdoctor home"), ExitUsage)
 	}
-	if err := studio.ServeHome(r.ctx(), r.deps.Stdout); err != nil {
+	if err := studio.ServeHome(r.ctx(), r.deps.Stdout, r.deps.Licence); err != nil {
 		return r.guardError(opts, err, ExitConfiguration)
 	}
 	return ExitOK
@@ -54,6 +54,17 @@ func (r *Runner) runGuard(opts globalOptions, args []string) int {
 	store, err := guard.DefaultStore()
 	if err != nil {
 		return r.guardError(opts, err, ExitConfiguration)
+	}
+	// On GitHub there is no buyer's computer: the shared rules stay checked.
+	if licence := r.licensed(); licence != nil && mode != "ci" {
+		switch mode {
+		case "git-hook":
+			_ = r.guardError(opts, licence, 0)
+			return ExitOK
+		case "agent-hook":
+			return r.agentWithoutLicence(rest, licence)
+		}
+		return r.guardError(opts, licence, ExitConfiguration)
 	}
 	ctx := r.ctx()
 	en := opts.Lang == "en"
@@ -154,6 +165,16 @@ func setupAgents() []string {
 		found = append(found, "claude")
 	}
 	return found
+}
+
+// agentWithoutLicence says that nothing was checked, and lets the work end.
+func (r *Runner) agentWithoutLicence(rest []string, licence error) int {
+	if len(rest) == 0 || rest[0] == "claude" || rest[0] == "codex" {
+		_ = json.NewEncoder(r.deps.Stdout).Encode(map[string]string{"systemMessage": "DevDoctor: " + licence.Error()})
+	} else {
+		fmt.Fprintln(r.deps.Stderr, "DevDoctor:", licence)
+	}
+	return ExitOK
 }
 
 // runAgentHook answers an assistant that finishes its work, in its own dialect.

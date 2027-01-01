@@ -268,6 +268,10 @@ func (d Detection) Settings(r SetupRequest, en bool) (guard.Config, []string, er
 	default:
 		return c, nil, fmt.Errorf("invalid model / modèle invalide")
 	}
+	if strict && (d.New && slices.Contains([]string{"java", "csharp", "php"}, r.Language) || !d.New && (d.coverage["Java"] || d.coverage["C#"] || d.coverage["PHP"])) {
+		// These languages see their neighbours without any import.
+		c.Policy = strings.ReplaceAll(c.Policy, "    deny_cycles: true\n", "    deny_cycles: true\n    deny_package_cycles: true\n")
+	}
 	if _, err := config.ParseArchitecturePolicy([]byte(c.Policy)); err != nil {
 		return c, nil, err
 	}

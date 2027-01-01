@@ -81,10 +81,12 @@ function chrome() {
 async function home() {
   const data = await call("home");
   if (!data) return;
+  const licence = data.licence;
   lang = data.lang; picker = data.picker; native = data.native; detected = data.detected;
   chrome();
   enter(() => {
     show(
+      licence && licence.state !== "active" && licencePanel(licence),
       el("h1", {}, t("Que voulez-vous faire ?", "What do you want to do?")),
       !data.projects.length && el("p", {class: "lead"}, t("Vous décidez de l’architecture. Votre assistant IA programme. DevDoctor contrôle que vos décisions sont respectées.", "You decide the architecture. Your AI assistant writes the code. DevDoctor checks that your decisions are respected.")),
       el("div", {class: "start"},
@@ -98,9 +100,39 @@ async function home() {
           el("small", {}, protectionLine(p))),
         el("div", {class: "row"},
           button("second small open", t("Ouvrir", "Open"), () => open(p.id)),
-          button("primary small check", t("Contrôler", "Check"), () => check(p.id), {}, "again")))))
+          button("primary small check", t("Contrôler", "Check"), () => check(p.id), {}, "again"))))),
+      el("div", {class: "about", id: "about"}, el("small", {}, "DevDoctor " + data.version + (licence?.state === "active" ? t(". Clé active pour ", ". Key active for ") + licence.holder + "." : ".")), button("link small", t("Chercher une mise à jour", "Look for an update"), update, {id: "update"}))
     );
   });
+}
+// The key is asked on the page, and is open from the start only when nothing works without it.
+function licencePanel(s) {
+  const over = s.days === 0, day = n => t(`${n} jour${n > 1 ? "s" : ""}`, `${n} day${n > 1 ? "s" : ""}`);
+  const title = {
+    other_machine: t("Cette clé appartient à un autre ordinateur.", "This key belongs to another computer."),
+    outdated: t("Votre clé ne couvre pas cette version. Renouvelez-la, ou gardez la version précédente.", "Your key does not cover this version. Renew it, or keep the earlier version."),
+  }[s.state] || (over ? t("L’essai gratuit est terminé.", "The free trial is over.") : t("Essai gratuit : ", "Free trial: ") + day(s.days) + t(s.days > 1 ? " restants." : " restant.", " left."));
+  const input = el("textarea", {id: "key", rows: 3, spellcheck: false, autocomplete: "off"});
+  const send = async () => {
+    const next = await call("activate-key", {key: input.value.trim()}, t("Vérification de la clé…", "Checking the key…"));
+    if (!next) return;
+    await home();
+    say(t("Merci ! Votre clé est active sur cet ordinateur.", "Thank you! Your key is active on this computer."), true);
+  };
+  return el("section", {class: "licence" + (over ? " over" : ""), id: "licence"},
+    el("p", {class: "state"}, icon(over ? "warn" : "info"), el("b", {}, title)),
+    over && el("p", {}, t("Rien n’est contrôlé pour le moment. Vos projets et vos commits ne sont pas bloqués.", "Nothing is checked for now. Your projects and your commits are not blocked.")),
+    el("details", {open: over}, el("summary", {}, t("Entrer ma clé", "Enter my key")),
+      s.machine && el("p", {}, t("Code de cet ordinateur, à envoyer pour recevoir votre clé : ", "Code of this computer, to send to get your key: "), el("code", {id: "machine"}, s.machine)),
+      s.machine && button("second small", t("Copier le code", "Copy the code"), e => copy(e.currentTarget, s.machine, t("Le code est copié. Envoyez-le à votre vendeur.", "The code is copied. Send it to your seller.")), {id: "copy-machine"}, "copy"),
+      el("label", {htmlFor: "key"}, t("Collez votre clé complète", "Paste your complete key")), input,
+      button("primary", t("Activer DevDoctor", "Activate DevDoctor"), send, {id: "activate-key"})));
+}
+async function update() {
+  const a = await call("update", {}, t("Question à GitHub…", "Asking GitHub…"));
+  if (!a) return;
+  if (!a.newer) return say(a.latest ? t("Vous avez la dernière version.", "You have the latest version.") : t("Aucune version n’est encore publiée.", "No version is published yet."), true);
+  $("about").replaceChildren(el("span", {}, t("Nouvelle version : ", "New version: ") + a.latest), el("a", {href: a.page, target: "_blank", rel: "noopener noreferrer"}, t("Ouvrir la page de téléchargement", "Open the download page")));
 }
 function protectionLine(p) {
   const parts = [];

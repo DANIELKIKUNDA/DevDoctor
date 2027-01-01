@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,10 @@ import (
 	"time"
 
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/guard"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/license/application"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/license/domain"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/updatecheck"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/version"
 )
 
 //go:embed home.html home.css home.js archivo.woff2 icon.svg
@@ -29,6 +34,7 @@ var homeAssets embed.FS
 // home is the first page. The folder always comes from a system window, or from
 // the owner's own typing where the system has none: a project cannot suggest it.
 type home struct {
+	licence  *application.Service // nil: no licence rule
 	store    guard.Store
 	settings string // user configuration directory
 	pick     func(en bool) (string, error)
@@ -76,6 +82,7 @@ type homeRequest struct {
 	Name    string        `json:"name"`   // new project
 	Inside  bool          `json:"inside"` // use the empty folder itself
 	What    string        `json:"what"`   // one protection
+	Key     string        `json:"key"`    // licence
 }
 
 func (h *home) id(path string) int {
@@ -208,6 +215,24 @@ func (h *home) view(ctx context.Context, root string, en bool) (map[string]any, 
 	return out, nil
 }
 
+// withoutLicence lets the owner read, leave and enter a key. Nothing else runs.
+var withoutLicence = []string{"home", "lang", "activate-key", "update", "open", "remove", "unprotect"}
+
+func (h *home) allowed(action string) error {
+	if h.licence == nil || slices.Contains(withoutLicence, action) || h.licence.Status().Allowed() {
+		return nil
+	}
+	return errors.New("the free trial is over; enter your key on the first page / l’essai gratuit est terminé ; entrez votre clé sur la première page")
+}
+
+func (h *home) licenceStatus() *domain.Status {
+	if h.licence == nil {
+		return nil
+	}
+	s := h.licence.Status()
+	return &s
+}
+
 // notes keeps what the owner must know after an activation.
 func notes(steps []guard.Step, en bool) []string {
 	out := []string{}
@@ -246,7 +271,17 @@ func (h *home) remind(id int, d Detection) {
 
 func (h *home) call(ctx context.Context, name string, in homeRequest) (any, error) {
 	en := in.Lang == "en"
+	if err := h.allowed(name); err != nil {
+		return nil, err
+	}
 	switch name {
+	case "activate-key":
+		if h.licence == nil {
+			return nil, errors.New("unknown action / action inconnue")
+		}
+		return h.licence.Activate(in.Key)
+	case "update":
+		return updatecheck.Ask(ctx, version.Version)
 	case "home":
 		// Repaired before the page shows any state, and never during an action.
 		h.repair.Do(func() {
@@ -258,7 +293,7 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 		} else {
 			h.remember(en)
 		}
-		return map[string]any{"projects": h.projects(en), "picker": h.pick != nil, "native": h.confirm != nil, "lang": localized(en, "fr", "en"), "detected": guard.Detected()}, nil
+		return map[string]any{"projects": h.projects(en), "picker": h.pick != nil, "native": h.confirm != nil, "lang": localized(en, "fr", "en"), "detected": guard.Detected(), "licence": h.licenceStatus(), "version": version.Version}, nil
 	case "lang":
 		h.remember(en)
 		return map[string]any{}, nil
@@ -563,6 +598,10 @@ func (h *home) handler(host, prefix string) http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+			if err := h.allowed("advanced"); err != nil {
+				http.Error(w, inLanguage(err.Error(), false), http.StatusForbidden)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -655,7 +694,7 @@ func (h *home) asset(w http.ResponseWriter, r *http.Request, path string) {
 
 // ServeHome opens the page at once: no window to answer first, no project to
 // load. It stops by itself after ten minutes without an open page.
-func ServeHome(ctx context.Context, output io.Writer) error {
+func ServeHome(ctx context.Context, output io.Writer, licence *application.Service) error {
 	settings, err := os.UserConfigDir()
 	if err != nil {
 		return err
@@ -672,7 +711,7 @@ func ServeHome(ctx context.Context, output io.Writer) error {
 	}
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	h := &home{store: store, settings: settings, pick: homePicker(), confirm: homeConfirm(), quit: stop, found: map[int]Detection{}, results: map[string]lastCheck{}, advanced: map[int]http.Handler{}}
+	h := &home{licence: licence, store: store, settings: settings, pick: homePicker(), confirm: homeConfirm(), quit: stop, found: map[int]Detection{}, results: map[string]lastCheck{}, advanced: map[int]http.Handler{}}
 	ln, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		return err

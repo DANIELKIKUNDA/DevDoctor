@@ -40,6 +40,8 @@ Commands:
   remedy            Show deterministic remediation recipes; never auto-edit project code
   status            Compute DevDoctor maturity level
   update verify     Verify a binary against a SHA-256 release manifest
+  update check      Ask whether a newer version was published
+  licence           Show the trial or the key; "licence activate KEY" enters one
   resume <run-id>   Resume only checks whose previous evidence is not reusable
   diagnose <id>     Show a normalized diagnostic and raw-artifact reference
   check             Analyze Git changes and configured architecture policies

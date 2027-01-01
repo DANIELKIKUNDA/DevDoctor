@@ -167,3 +167,11 @@ details .row{margin-top:12px}
 @media(max-width:940px){.split,.dash{grid-template-columns:minmax(0,1fr)}.options.three{grid-template-columns:1fr 1fr}}
 @media(max-width:640px){main{padding-top:20px}.start,.options.two,.options.three{grid-template-columns:minmax(0,1fr)}.start button{padding:18px}.projects li{grid-template-columns:minmax(0,1fr)}.verdict{grid-template-columns:minmax(0,1fr);padding:16px 18px}.lamps{display:flex;justify-self:start;padding:8px}.lamps i{width:24px;height:24px}.steps li:not(.now){display:none}.steps li+li::before{display:none}.banner{grid-template-columns:auto 1fr}.banner button{grid-column:1/-1}.actions .push{margin-left:0}.plain{padding:8px}}
 @media(max-height:620px){header{padding-block:5px}main{padding-top:14px}.actions{padding:8px 0}.start{margin:10px 0 18px}.start button{padding:14px 18px}}
+.licence{border:1.5px solid var(--line);border-left:5px solid var(--lake);border-radius:7px;padding:14px 18px 4px;margin:0 0 24px}
+.licence.over{border-left-color:var(--look)}
+.licence .state{display:flex;gap:10px;align-items:center}
+.licence label{display:block;font-weight:620;margin:16px 0 5px}
+.licence textarea{display:block;width:100%;max-width:68ch;padding:9px 11px;border:1.5px solid var(--soft);border-radius:6px;background:var(--paper);color:var(--ink);font:14px/1.45 Consolas,"Cascadia Mono",Menlo,monospace;resize:vertical;margin-bottom:12px}
+.licence code{font:600 16px/1.4 Consolas,"Cascadia Mono",Menlo,monospace;white-space:nowrap}
+.about{display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;margin-top:28px}
+.about a{color:var(--lake)}
