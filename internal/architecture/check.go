@@ -29,6 +29,9 @@ type Finding struct {
 	Message     string `json:"message"`
 	Waiver      string `json:"waiver,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
+
+	// Target is the other end of a loop. It stays out of the published reports.
+	Target string `json:"-"`
 }
 type Report struct {
 	Findings             []Finding       `json:"findings"`
@@ -326,13 +329,18 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 		deps := facts.imports
 		r.CheckedFiles++
 		r.Inventory.record(rel, "checked")
+		if facts.unreadable != "" {
+			r.Inventory.record(rel, "limited")
+			r.Violations++
+			r.Findings = append(r.Findings, Finding{Code: "ARCH_SOURCE_UNREADABLE", Severity: "error", File: rel, Line: unreadableLine(facts.unreadable), From: from, Message: facts.unreadable})
+		}
 		if facts.directiveIssue != "" {
 			r.Inventory.record(rel, "limited")
 			r.Violations++
 			kind := map[string]string{".dart": "DART", ".cs": "CSHARP", ".php": "PHP", ".vue": "VUE", ".svelte": "SVELTE"}[ext]
 			finding := Finding{Code: "ARCH_" + kind + "_INCOMPLETE", Severity: "error", File: rel, Message: kind + ": " + facts.directiveIssue}
 			for _, dep := range facts.imports {
-				if !dep.Platform && !dep.External && !dep.Generated && dep.TargetRel == "" {
+				if !dep.Platform && !dep.External && !dep.Generated && !dep.Other && dep.TargetRel == "" {
 					finding.Line = dep.Line
 					finding.Import = dep.Import
 					break
@@ -393,7 +401,12 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 			}
 		}
 		for i, dep := range deps {
-			if p.CheckRelativeImports && missingRelative(tree, rel, engine, dep, p) {
+			if dep.Undeclared {
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_LIBRARY_UNDECLARED", Severity: "warning", File: rel, Line: dep.Line, Import: dep.Import, Message: "library is not declared by the project"})
+			}
+			if dep.Missing && p.CheckRelativeImports {
+				r.Findings = append(r.Findings, Finding{Code: "ARCH_LOCAL_MISSING", Severity: "warning", File: rel, Line: dep.Line, Import: dep.Import, Message: "local import has no resolved source"})
+			} else if p.CheckRelativeImports && missingRelative(tree, rel, engine, dep, p) {
 				severity := "error"
 				if engine == scriptAdapter.id && filepath.Ext(dep.Import) == "" || engine == pythonAdapter.id && !strings.HasPrefix(dep.Import, ".") {
 					severity = "warning"
@@ -461,7 +474,7 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 					r.Findings = append(r.Findings, Finding{Code: "ARCH_WAIVED", Severity: "info", File: rel, Line: dep.Line, From: from, To: to, Import: dep.Import, Message: "forbidden dependency explicitly waived", Waiver: wid})
 				} else {
 					r.Violations++
-					r.Findings = append(r.Findings, Finding{Code: "ARCH_DEPENDENCY_FORBIDDEN", Severity: "error", File: rel, Line: dep.Line, From: from, To: to, Import: dep.Import, Message: fmt.Sprintf("%s must not depend on %s", from, to)})
+					r.Findings = append(r.Findings, Finding{Target: dep.TargetRel, Code: "ARCH_DEPENDENCY_FORBIDDEN", Severity: "error", File: rel, Line: dep.Line, From: from, To: to, Import: dep.Import, Message: fmt.Sprintf("%s must not depend on %s", from, to)})
 				}
 			}
 		}
@@ -560,6 +573,9 @@ type sourceDependency struct {
 	TargetRel     string
 	ContextTarget string
 	Line          int
+	Other         bool // existing style, image or data file
+	Missing       bool // written as a local path, but nothing is there
+	Undeclared    bool // no manifest of the project declares this library
 }
 
 var (

@@ -100,10 +100,12 @@ func (h *home) path(id int) (string, error) {
 }
 
 func (h *home) projects(en bool) []homeProject {
-	out := []homeProject{}
-	for _, e := range h.store.List() {
+	entries := h.store.List()
+	found := make([]*homeProject, len(entries))
+	fewAtOnce(len(entries), func(i int) {
+		e := entries[i]
 		if info, err := os.Stat(e.Path); err != nil || !info.IsDir() {
-			continue
+			return
 		}
 		model := e.Config.Model
 		if name, ok := presetNames[model]; ok {
@@ -119,9 +121,32 @@ func (h *home) projects(en bool) []homeProject {
 		}
 		p := homeProject{ID: h.id(e.Path), Name: filepath.Base(e.Path), Path: e.Path, Model: model, Level: e.Config.Level, Last: h.store.Activity(e.Path).Last}
 		p.Agents, p.Commits = h.store.Quick(e)
-		out = append(out, p)
+		found[i] = &p
+	})
+	out := []homeProject{}
+	for _, p := range found {
+		if p != nil {
+			out = append(out, *p)
+		}
 	}
 	return out
+}
+
+// fewAtOnce keeps the first page fast: each project has its own files, and each
+// one may need Git. The limit protects small computers.
+func fewAtOnce(n int, work func(int)) {
+	var wait sync.WaitGroup
+	slots := make(chan struct{}, 6)
+	for i := range n {
+		wait.Add(1)
+		slots <- struct{}{}
+		go func() {
+			defer wait.Done()
+			defer func() { <-slots }()
+			work(i)
+		}()
+	}
+	wait.Wait()
 }
 
 // check runs the engine; view shows what is known without running anything.
@@ -225,9 +250,8 @@ func (h *home) call(ctx context.Context, name string, in homeRequest) (any, erro
 	case "home":
 		// Repaired before the page shows any state, and never during an action.
 		h.repair.Do(func() {
-			for _, e := range h.store.List() {
-				h.store.Refresh(ctx, e)
-			}
+			entries := h.store.List()
+			fewAtOnce(len(entries), func(i int) { h.store.Refresh(ctx, entries[i]) })
 		})
 		if in.Lang == "" {
 			en = savedLanguage(h.settings, os.Getenv("DEVDOCTOR_LANG") == "en")

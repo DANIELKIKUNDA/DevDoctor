@@ -279,6 +279,10 @@ func scanWithAliases(ctx context.Context, tree scanTree, files []string, httpFil
 		if !ok {
 			return nil, fmt.Errorf("TypeScript analysis omitted %s", file)
 		}
+		if r.Error != "" && keepsUnreadable(ctx) {
+			res[file] = r
+			continue
+		}
 		if r.Error != "" {
 			return nil, fmt.Errorf("%s: %s", file, r.Error)
 		}

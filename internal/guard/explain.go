@@ -85,6 +85,12 @@ func explain(f architecture.Finding, en bool) (string, string) {
 	case "ARCH_AMBIGUOUS_GROUP", "ARCH_AMBIGUOUS_TARGET":
 		return text(en, "Ce fichier correspond à plusieurs couches.", "This file matches several layers."),
 			text(en, "Rangez-le dans un seul dossier de couche.", "Keep it in a single layer folder.")
+	case "ARCH_SOURCE_UNREADABLE":
+		return text(en, "Ce fichier contient une erreur d’écriture.", "This file contains a syntax error."),
+			text(en, "Corrigez cette ligne, puis relancez le contrôle. Détail : ", "Fix this line, then run the check again. Detail: ") + f.Message
+	case "ARCH_LIBRARY_UNDECLARED":
+		return fmt.Sprintf(text(en, "« %s » n’est ni un fichier du projet, ni une bibliothèque déclarée.", "“%s” is neither a project file nor a declared library."), target),
+			text(en, "Ajoutez la bibliothèque à package.json, ou corrigez le nom.", "Add the library to package.json, or fix the name.")
 	case "ARCH_PYTHON_SYNTAX":
 		return text(en, "Le fichier contient une erreur de syntaxe.", "The file contains a syntax error."),
 			text(en, "Corrigez la syntaxe, puis relancez le contrôle.", "Fix the syntax, then run the check again.")
@@ -116,6 +122,9 @@ func failure(err error, en bool) Issue {
 	case strings.Contains(lower, "python") && strings.Contains(lower, "unavailable"):
 		i.Title = text(en, "Python 3 est nécessaire pour contrôler ce projet.", "Python 3 is needed to check this project.")
 		i.Fix = text(en, "Installez Python 3 depuis python.org, puis relancez DevDoctor.", "Install Python 3 from python.org, then restart DevDoctor.")
+	case strings.Contains(detail, "requires DEVDOCTOR_TYPESCRIPT_MODULE"):
+		i.Title = text(en, "Le dossier « providers » manque à côté de DevDoctor.", "The “providers” folder is missing next to DevDoctor.")
+		i.Fix = text(en, "Extrayez de nouveau tout le kit DevDoctor dans un même dossier, puis relancez le contrôle.", "Extract the whole DevDoctor kit again into one folder, then run the check again.")
 	case strings.Contains(lower, "typescript") || strings.Contains(lower, "node"):
 		i.Title = text(en, "Node.js est nécessaire pour contrôler ce projet.", "Node.js is needed to check this project.")
 		i.Fix = text(en, "Installez Node.js 22 ou plus récent, puis relancez DevDoctor. Détail : ", "Install Node.js 22 or later, then restart DevDoctor. Detail: ") + detail
@@ -159,6 +168,10 @@ func reason(f architecture.Finding, en bool) (why, rule string) {
 		return text(en, "Vos règles gardent les appels réseau dans une seule couche.", "Your rules keep network calls in a single layer."), of("deny_typescript_http")
 	case "ARCH_DYNAMIC_IMPORT_UNVERIFIABLE":
 		return text(en, "DevDoctor ne peut pas savoir quel fichier sera utilisé. Une règle pourrait être cassée sans être vue.", "DevDoctor cannot know which file will be used. A rule could be broken without being seen."), "deny_unverifiable_dynamic_imports"
+	case "ARCH_SOURCE_UNREADABLE":
+		return text(en, "DevDoctor ne peut pas lire ses imports. Les autres fichiers ont été contrôlés.", "DevDoctor cannot read its imports. The other files were checked."), ""
+	case "ARCH_LIBRARY_UNDECLARED":
+		return text(en, "DevDoctor ne sait pas où mène ce lien. Une règle pourrait être cassée sans être vue.", "DevDoctor does not know where this link leads. A rule could be broken without being seen."), ""
 	case "ARCH_COVERAGE_UNCLASSIFIED":
 		return text(en, "Aucune règle ne s’applique à un fichier placé hors des couches.", "No rule applies to a file outside the layers."), "coverage_scope"
 	}

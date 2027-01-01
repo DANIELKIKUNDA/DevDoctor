@@ -165,6 +165,10 @@ func scanPython(ctx context.Context, tree scanTree, paths []string, readOnly map
 		if !ok {
 			return nil, diagnostic("ARCH_PYTHON_SOURCE_OMITTED", "The Python AST provider omitted a classified source file.", rel, fmt.Errorf("Python analysis omitted %s", rel))
 		}
+		if item.Error != "" && keepsUnreadable(ctx) {
+			result[rel] = item
+			continue
+		}
 		if item.Error != "" {
 			if item.ErrorKind == "analysis" {
 				return nil, diagnostic("ARCH_PYTHON_SOURCE_ANALYSIS", "Python source could not be decoded or parsed; inspect this file and the analyzer.", rel, fmt.Errorf("Python source analysis failed for %s", rel))
@@ -261,6 +265,10 @@ func pythonInterpreter(ctx context.Context) (string, error) {
 }
 
 func pythonDependencies(tree scanTree, rel string, roots []string, result pythonResult, checkRelative ...bool) []sourceDependency {
+	return pythonDependenciesIn(nil, tree, rel, roots, result, checkRelative...)
+}
+
+func pythonDependenciesIn(layout *projectLayout, tree scanTree, rel string, roots []string, result pythonResult, checkRelative ...bool) []sourceDependency {
 	if len(roots) == 0 {
 		roots = []string{".", "src"}
 	}
@@ -315,7 +323,11 @@ func pythonDependencies(tree scanTree, rel string, roots []string, result python
 			}
 		}
 		if !found {
-			out = append(out, sourceDependency{Import: spec, Line: imp.Line})
+			dep := sourceDependency{Import: spec, Line: imp.Line}
+			if layout != nil {
+				dep.TargetRel, dep.Missing = layout.python(rel, name, imp.Name)
+			}
+			out = append(out, dep)
 		}
 	}
 	for _, attribute := range result.AttributeImports {

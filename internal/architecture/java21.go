@@ -91,6 +91,9 @@ func loadJavaFacts(ctx context.Context, req analyzerRequest) (readFacts, error) 
 	if err != nil {
 		return nil, fmt.Errorf("Java 21 parsing failed (JDK, syntax, size or timeout): %w", err)
 	}
+	if !req.policy.KeepUnreadable && strings.Contains(string(output), "\tbroken\t") {
+		return nil, fmt.Errorf("Java 21 parsing failed (JDK, syntax, size or timeout): syntax error")
+	}
 	own, libraries, err := javaCoordinates(ctx, req.tree)
 	if err != nil {
 		return nil, err
@@ -129,6 +132,10 @@ func resolveJava(paths []string, outside map[string]string, output string, layer
 		case "limited":
 			// package-info.java legitimately declares no type.
 			f.javaLimited = f.javaLimited || a[3] != "empty" || path.Base(p) != "package-info.java"
+		case "broken":
+			if f.unreadable == "" {
+				f.unreadable = fmt.Sprintf("Java syntax error at line %d", line)
+			}
 		case "reflection":
 			sum := sha256.Sum256([]byte(a[3]))
 			f.unknown = append(f.unknown, unverifiableImport{Line: line, Fingerprint: hex.EncodeToString(sum[:])})
@@ -157,6 +164,11 @@ func resolveJava(paths []string, outside map[string]string, output string, layer
 	}
 	if scanner.Err() != nil || len(facts) != len(paths) {
 		return nil, fmt.Errorf("incomplete Java output")
+	}
+	for p, f := range facts {
+		if f.unreadable != "" {
+			facts[p] = &fileFacts{unreadable: f.unreadable} // a partial reading proves nothing
+		}
 	}
 	for _, owners := range types {
 		if len(owners) > 1 {

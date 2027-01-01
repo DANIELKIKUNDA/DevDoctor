@@ -59,6 +59,7 @@ type Proposal struct {
 	PythonRoots         []string            `json:"python_roots"`
 	ReadOnly            []string            `json:"read_only"`
 	StrictPaths         bool                `json:"strict_paths,omitempty"`
+	Cycles              bool                `json:"cycles,omitempty"` // refuse loops, without the rule on detours
 	TypeScriptAST       bool                `json:"typescript_ast"`
 	DynamicModules      bool                `json:"dynamic_modules"`
 	StrictPythonScope   bool                `json:"strict_python_scope"`
@@ -521,6 +522,7 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		}
 		fmt.Fprintf(&b, "  %s:\n    paths: %s\n", g, yamlList(patterns[g]))
 	}
+	loops := p.StrictPaths || p.Cycles
 	b.WriteString("rules:\n")
 	for _, g := range []string{"domain", "application"} {
 		if len(p.Groups[g]) == 0 {
@@ -535,7 +537,10 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 		}
 		fmt.Fprintf(&b, "  %s:\n    deny: %s\n", g, yamlList(deny))
 		if p.StrictPaths {
-			fmt.Fprintf(&b, "    deny_reachable: %s\n    deny_cycles: true\n", yamlList(deny))
+			fmt.Fprintf(&b, "    deny_reachable: %s\n", yamlList(deny))
+		}
+		if loops {
+			b.WriteString("    deny_cycles: true\n")
 		}
 		imports := []string{}
 		if pyCount > 0 {
@@ -559,13 +564,13 @@ func (s Snapshot) Propose(p Proposal) (Preview, error) {
 	if p.Preset != "ddd-clean" && p.Preset != "mixed" && len(p.Groups["interfaces"]) > 0 && pyCount > 0 {
 		b.WriteString("  interfaces:\n    deny_python_sql: true\n")
 		fmt.Fprintf(&b, "    deny_imports: %s\n", yamlList([]string{"sqlalchemy", "psycopg", "psycopg2"}))
-		if p.StrictPaths {
+		if loops {
 			b.WriteString("    deny_cycles: true\n")
 		}
-	} else if p.StrictPaths && len(p.Groups["interfaces"]) > 0 {
+	} else if loops && len(p.Groups["interfaces"]) > 0 {
 		b.WriteString("  interfaces:\n    deny_cycles: true\n")
 	}
-	if p.StrictPaths && len(p.Groups["infrastructure"]) > 0 {
+	if loops && len(p.Groups["infrastructure"]) > 0 {
 		b.WriteString("  infrastructure:\n    deny_cycles: true\n")
 	}
 	writeClientRules(&b, p, pyCount > 0)

@@ -256,7 +256,8 @@ func (d Detection) Settings(r SetupRequest, en bool) (guard.Config, []string, er
 		}
 		p := *d.proposal
 		// Indirect paths need the complete script analyzer.
-		p.StrictPaths = strict && (p.TypeScriptAST || !s.scripts())
+		p.Cycles = p.TypeScriptAST || !s.scripts()
+		p.StrictPaths = strict && p.Cycles
 		preview, err := s.Propose(p)
 		if err != nil {
 			return c, nil, err

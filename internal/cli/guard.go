@@ -15,6 +15,10 @@ import (
 const guardUsage = "devdoctor [--project PATH] guard [setup | git-hook | agent-hook [claude | codex | cursor | copilot] | ci [BRANCH]]"
 
 func (r *Runner) runHome(opts globalOptions, args []string) int {
+	if opts.Help {
+		fmt.Fprintln(r.deps.Stdout, "devdoctor home\n\nOuvre la page de DevDoctor dans le navigateur. / Opens the DevDoctor page in the browser.")
+		return ExitOK
+	}
 	if len(args) != 0 {
 		return r.guardError(opts, errors.New("devdoctor home"), ExitUsage)
 	}

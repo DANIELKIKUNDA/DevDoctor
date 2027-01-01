@@ -66,6 +66,9 @@ func New(deps Dependencies) *Runner {
 }
 
 func (r *Runner) Run(args []string) int {
+	if len(args) == 1 && args[0] == "--version" {
+		args = []string{"version"}
+	}
 	opts, commandArgs, err := parseGlobalOptions(args)
 	if err != nil {
 		return r.fail(opts, err)

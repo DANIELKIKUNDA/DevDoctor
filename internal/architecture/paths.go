@@ -62,7 +62,7 @@ func checkPaths(r *Report, edges map[string][]sourceDependency, groups *groupCla
 	}
 	report := func(code, file, to, message string, e sourceDependency) {
 		r.Violations++
-		r.Findings = append(r.Findings, Finding{Code: code, Severity: "error", File: file, Line: e.Line, From: groups.groupFor(file), To: to, Import: e.Import, Message: message})
+		r.Findings = append(r.Findings, Finding{Target: e.TargetRel, Code: code, Severity: "error", File: file, Line: e.Line, From: groups.groupFor(file), To: to, Import: e.Import, Message: message})
 	}
 	wanted := map[string]map[string]bool{}
 	for _, file := range files {

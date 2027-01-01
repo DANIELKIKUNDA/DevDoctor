@@ -264,7 +264,7 @@ func (s Store) RunStaged(ctx context.Context, start string) (Result, error) {
 	// The commit decides which analyzers are needed, not the working folder.
 	Providers(ctx, project, Languages(ctx, copied))
 	en := rules.Lang == "en"
-	r := Check(ctx, copied, rules)
+	r := Check(withChanged(ctx, project, "--cached", "HEAD"), copied, rules)
 	r.Project = filepath.Base(project)
 	absent := errors.Is(stagedErr, ErrNotConfigured)
 	changed := !absent && (stagedErr != nil || staged.digest() != rules.digest()) || absent && inHead

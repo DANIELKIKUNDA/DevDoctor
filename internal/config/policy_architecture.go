@@ -30,6 +30,10 @@ type ArchitecturePolicy struct {
 	Groups                         map[string]ArchitectureGroup
 	Rules                          map[string]ArchitectureRule
 	Waivers                        map[string]ArchitectureWaiver
+
+	// Set by the everyday check, never read from a policy file.
+	ProjectLayout  bool // follow tsconfig, package.json and Python folders
+	KeepUnreadable bool // report a broken source, then check all the others
 }
 type ArchitectureGroup struct{ Paths []string }
 type ArchitectureRule struct {

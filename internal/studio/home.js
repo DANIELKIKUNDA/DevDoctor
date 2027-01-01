@@ -294,7 +294,7 @@ function create(s) {
       el("div", {class: "options two"},
         el("div", {}, el("label", {class: "field", htmlFor: "name"}, t("Nom du projet", "Project name")),
           el("input", {type: "text", id: "name", value: s.name, placeholder: t("gestion-ecole", "school-manager"), autocomplete: "off", spellcheck: false, disabled: s.inside, oninput: e => { s.name = e.target.value.trim(); if ($("target")) $("target").textContent = where(); }})),
-        el("div", {}, el("label", {class: "field", htmlFor: picker ? "choose" : "place"}, t("Emplacement", "Location")),
+        el("div", {}, picker ? el("span", {class: "field"}, t("Emplacement", "Location")) : el("label", {class: "field", htmlFor: "place"}, t("Emplacement", "Location")),
           el("div", {class: "place"}, picker ? el("output", {id: "target"}, where() || t("Aucun dossier choisi", "No folder chosen")) : pathField("place", s.draftPath ?? s.place?.path ?? "", place, v => {
             s.draftPath = v;
             if (s.inside) { s.name = ""; $("name").disabled = false; $("name").value = ""; }

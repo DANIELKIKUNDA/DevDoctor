@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // On native Windows CI, build and install the executable through the same
@@ -69,12 +70,19 @@ func TestWindowsPortableInstallation(t *testing.T) {
 		t.Fatalf("installed binary mismatch: %v", err)
 	}
 	out, err := exec.Command(target, "--format", "agent-json", "version").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "0.1.0-dev") {
+	if err != nil || !strings.Contains(string(out), "1.1.1") {
 		t.Fatalf("installed executable failed: %v\n%s", err, out)
 	}
 	install(true, "DevDoctor installed")
-	if err := os.WriteFile(target, []byte("existing version"), 0600); err != nil {
-		t.Fatal(err)
+	// Windows may still hold a program that has just run.
+	for limit := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		err := os.WriteFile(target, []byte("existing version"), 0600)
+		if err == nil {
+			break
+		}
+		if time.Now().After(limit) {
+			t.Fatal(err)
+		}
 	}
 	install(false, "Another DevDoctor binary")
 	got, err = os.ReadFile(target)
