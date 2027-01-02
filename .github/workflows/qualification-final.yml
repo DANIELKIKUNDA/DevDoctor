@@ -1,7 +1,12 @@
 name: RC15 final regression
 on:
   push:
-    branches: [qualification/final, "claude/**", "codex/v1.1-correctifs"]
+    branches: [qualification/final, "codex/v1.1-correctifs"]
+  workflow_dispatch:
+
+concurrency:
+  group: qualification-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:

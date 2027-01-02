@@ -4,6 +4,17 @@ on:
   push:
     branches: [main, "phase/**", "feat/**"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "Aussi macOS (chaque minute compte dix fois dans un dépôt privé)"
+        type: boolean
+        default: false
+
+# Dépôt privé : une nouvelle version arrête les essais de l'ancienne.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -14,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        os: ${{ fromJSON(inputs.macos && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
