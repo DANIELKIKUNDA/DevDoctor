@@ -28,6 +28,7 @@ type analyzerRequest struct {
 type fileFacts struct {
 	javaLimited    bool
 	directiveIssue string
+	unreadable     string // syntax error: nothing else is known about the file
 	imports        []sourceDependency
 	unknown        []unverifiableImport
 	signals        []signal
@@ -63,21 +64,28 @@ var scriptAdapter = analyzerAdapter{"js-ts-ast", 1, loadScriptFacts}
 
 func loadPythonFacts(ctx context.Context, req analyzerRequest) (readFacts, error) {
 	p := req.policy
-	out, err := scanPython(ctx, req.tree, req.paths, req.readOnly, p.DynamicImports)
+	out, err := scanPython(keepUnreadable(ctx, p), req.tree, req.paths, req.readOnly, p.DynamicImports)
 	if err != nil {
 		return nil, err
+	}
+	var layout *projectLayout
+	if p.ProjectLayout {
+		layout = newProjectLayout(req.tree)
 	}
 	return func(rel string) (fileFacts, error) {
 		x, ok := out[rel]
 		if !ok {
 			return fileFacts{}, fmt.Errorf("missing Python analyzer output for %s", rel)
 		}
+		if x.Error != "" {
+			return fileFacts{unreadable: x.Error}, nil
+		}
 		var f fileFacts
 		if p.DynamicImports {
 			x.Imports = append(append([]pythonImport(nil), x.Imports...), x.DynamicImports...)
 			f.unknown = x.UnverifiableImports
 		}
-		f.imports = pythonDependencies(req.tree, rel, p.PythonRoots, x, p.CheckRelativeImports)
+		f.imports = pythonDependenciesIn(layout, req.tree, rel, p.PythonRoots, x, p.CheckRelativeImports)
 		emit := func(kind string, events []pythonSQL) {
 			for _, e := range events {
 				f.signals = append(f.signals, signal{kind, e.Line, "", e.Fingerprint})
@@ -96,14 +104,21 @@ func loadScriptFacts(ctx context.Context, req analyzerRequest) (readFacts, error
 	for _, p := range req.paths {
 		selected[p] = true
 	}
-	out, err := scanWithAliases(ctx, req.tree, req.paths, req.http, req.effects, p.ImportAliases, p.DynamicImports)
+	out, err := scanWithAliases(keepUnreadable(ctx, p), req.tree, req.paths, req.http, req.effects, p.ImportAliases, p.DynamicImports)
 	if err != nil {
 		return nil, err
+	}
+	var layout *projectLayout
+	if p.ProjectLayout && p.TypeScriptAST {
+		layout = newProjectLayout(req.tree)
 	}
 	return func(rel string) (fileFacts, error) {
 		x, ok := out[rel]
 		if p.TypeScriptAST && !ok {
 			return fileFacts{}, fmt.Errorf("missing JS/TS analyzer output for %s", rel)
+		}
+		if x.Error != "" {
+			return fileFacts{unreadable: x.Error}, nil
 		}
 		ext := strings.ToLower(filepath.Ext(rel))
 		if isComponent(ext) && !p.TypeScriptAST {
@@ -113,6 +128,9 @@ func loadScriptFacts(ctx context.Context, req analyzerRequest) (readFacts, error
 		if err != nil {
 			return fileFacts{}, err
 		}
+		if layout != nil {
+			layout.link(rel, deps)
+		}
 		f := fileFacts{imports: deps}
 		if isComponent(ext) {
 			f.directiveIssue = x.ComponentIssue
@@ -120,6 +138,11 @@ func loadScriptFacts(ctx context.Context, req analyzerRequest) (readFacts, error
 				f.directiveIssue = "computed import"
 			}
 			for i, d := range f.imports {
+				// Libraries and files that exist need no remark. Missing and
+				// undeclared names have their own one.
+				if layout != nil && (d.External || d.Other || d.Missing || d.Undeclared || layout.single(rel, d)) {
+					continue
+				}
 				base := scriptBase(rel, d.Import, p.ImportAliases)
 				count := 0
 				if base != "" {

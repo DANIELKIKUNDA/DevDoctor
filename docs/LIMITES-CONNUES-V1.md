@@ -1,6 +1,6 @@
 # Limites connues de DevDoctor V1
 
-État au 31 décembre 2026. Aucun défaut P0 ou P1 connu n'est ouvert.
+État au 1er janvier 2027, version 1.1.1. Les défauts P1 du contrôle trouvés par l'audit de la 1.1 sont corrigés, avec un essai pour chacun. Un nouvel audit complet reste à faire.
 
 - **P0** : perte de données, ou vert systématique malgré une faute.
 - **P1** : faute interdite acceptée dans un usage courant, ou installation impossible.
@@ -15,6 +15,10 @@
 | PHP sans espace de noms : classe inconnue | Traitée comme une classe de PHP | Erreur à l'exécution |
 | Java : nom simple introuvable et `import bibliotheque.*` dans le fichier | Non signalé | Le projet ne compile plus |
 | Fichiers Dart générés et absents | Acceptés seulement si le générateur est déclaré, mais non lus. Leur nombre est affiché | Contrôle après génération |
+| Programme DevDoctor déplacé ou supprimé | Avertissement affiché, commit accepté. Ouvrir DevDoctor une fois répare les contrôles | Contrôle GitHub |
+| Boucle entre des classes PHP, C# ou Java du même espace de noms ou du même paquet, sans `use` ni `import` | Non signalée : ces classes se voient toujours entre elles | Relecture |
+| Fichier déjà illisible à l'activation (erreur d'écriture, modèle de code, Python 2) | Non contrôlé. Leur nombre est affiché en orange | Le fichier est contrôlé dès qu'il est corrigé |
+| Alias JavaScript défini seulement dans du code (webpack, Vite), avec un préfixe inhabituel | Orange : bibliothèque non déclarée | Ajouter l'alias à `tsconfig.json` |
 | Contrôle Git en panne (Git illisible, délai dépassé) | Message affiché, commit accepté pour ne pas bloquer le responsable | Contrôle GitHub |
 | Analyseur absent (JDK 21, Python 3.13, Node.js) | Orange avec le nom de l'outil, le commit passe | Contrôle GitHub |
 | `git commit --no-verify` | Contourne le contrôle local | Contrôle GitHub |

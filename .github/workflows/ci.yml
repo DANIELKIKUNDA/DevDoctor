@@ -30,6 +30,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: TypeScript, Vue and Svelte analyzers
+        shell: bash
+        run: |
+          kit="$RUNNER_TEMP/analyzers"
+          npm install --prefix "$kit" --no-audit --no-fund --ignore-scripts typescript@5.8.3
+          cp "$kit/node_modules/typescript/lib/typescript.js" "$kit/typescript.js"
+          cp -r phase05/components "$RUNNER_TEMP/components"
+          cd "$RUNNER_TEMP/components"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install esbuild extract.cjs --bundle --platform=node --format=cjs --minify --legal-comments=inline --outfile="$kit/components.cjs"
+          echo "DEVDOCTOR_TYPESCRIPT_MODULE=$kit/typescript.js" >> "$GITHUB_ENV"
       - name: Format
         run: go fmt ./...
       - name: Ensure formatting produced no diff
@@ -183,6 +198,21 @@ jobs:
         with:
           go-version: '1.23.x'
           cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: TypeScript, Vue and Svelte analyzers
+        shell: bash
+        run: |
+          kit="$RUNNER_TEMP/analyzers"
+          npm install --prefix "$kit" --no-audit --no-fund --ignore-scripts typescript@5.8.3
+          cp "$kit/node_modules/typescript/lib/typescript.js" "$kit/typescript.js"
+          cp -r phase05/components "$RUNNER_TEMP/components"
+          cd "$RUNNER_TEMP/components"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install esbuild extract.cjs --bundle --platform=node --format=cjs --minify --legal-comments=inline --outfile="$kit/components.cjs"
+          echo "DEVDOCTOR_TYPESCRIPT_MODULE=$kit/typescript.js" >> "$GITHUB_ENV"
       - run: go test -race -count=1 ./...
 
   typescript-acceptance:
@@ -249,6 +279,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: TypeScript, Vue and Svelte analyzers
+        shell: bash
+        run: |
+          kit="$RUNNER_TEMP/analyzers"
+          npm install --prefix "$kit" --no-audit --no-fund --ignore-scripts typescript@5.8.3
+          cp "$kit/node_modules/typescript/lib/typescript.js" "$kit/typescript.js"
+          cp -r phase05/components "$RUNNER_TEMP/components"
+          cd "$RUNNER_TEMP/components"
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install esbuild extract.cjs --bundle --platform=node --format=cjs --minify --legal-comments=inline --outfile="$kit/components.cjs"
+          echo "DEVDOCTOR_TYPESCRIPT_MODULE=$kit/typescript.js" >> "$GITHUB_ENV"
       - name: Premium deterministic certification
         env:
           DEVDOCTOR_SKIP_RACE: '1'

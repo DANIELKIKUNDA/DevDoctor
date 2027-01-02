@@ -47,6 +47,7 @@ type Result struct {
 	Libraries  int      `json:"libraries"`
 	Generated  int      `json:"generated,omitempty"` // absent outputs of a declared generator
 	Known      int      `json:"known"`
+	Unreadable int      `json:"unreadable,omitempty"` // broken before the activation
 	Unchecked  []string `json:"unchecked,omitempty"`
 	Level      string   `json:"level"`
 	Model      string   `json:"model"`
@@ -95,7 +96,7 @@ func level(f architecture.Finding) string {
 	}
 	if f.Severity == "warning" || strings.HasSuffix(f.Code, "_INCOMPLETE") || strings.HasPrefix(f.Code, "ARCH_COVERAGE_") ||
 		strings.Contains(f.Code, "UNVERIF") || strings.Contains(f.Code, "UNRESOLVED") || strings.Contains(f.Code, "AMBIGUOUS") ||
-		f.Code == "ARCH_PYTHON_SYNTAX" || f.Code == "ARCH_NONREGULAR_SOURCE" {
+		f.Code == "ARCH_PYTHON_SYNTAX" || f.Code == "ARCH_SOURCE_UNREADABLE" || f.Code == "ARCH_NONREGULAR_SOURCE" {
 		return Orange
 	}
 	return Red
@@ -112,6 +113,7 @@ func analyze(ctx context.Context, root string, policy string) (architecture.Repo
 	if legacy {
 		p.CheckRelativeImports = true
 	}
+	p.ProjectLayout, p.KeepUnreadable = true, true
 	report, evidence, err := architecture.TrialWithEvidence(ctx, root, p)
 	if legacy {
 		for i, f := range report.Findings {
@@ -174,6 +176,9 @@ func Check(ctx context.Context, root string, c Config) Result {
 		if k := key(f); known[k] > 0 {
 			known[k]--
 			out.Known++
+			if f.Code == "ARCH_SOURCE_UNREADABLE" {
+				out.Unreadable++
+			}
 			continue
 		}
 		found = append(found, f)
@@ -192,6 +197,7 @@ func Check(ctx context.Context, root string, c Config) Result {
 	found = slices.DeleteFunc(found, func(f architecture.Finding) bool {
 		return f.Code == "ARCH_REACHABLE_FORBIDDEN" && direct[where(f)]
 	})
+	found, loops := closing(ctx, root, r.Findings, found)
 	sort.SliceStable(found, func(i, j int) bool {
 		a, b := found[i], found[j]
 		if level(a) != level(b) {
@@ -207,7 +213,13 @@ func Check(ctx context.Context, root string, c Config) Result {
 		found = found[:maxIssues]
 	}
 	for _, f := range found {
-		out.add(en, func(en bool) Issue { return issue(f, en) })
+		out.add(en, func(en bool) Issue {
+			i := issue(f, en)
+			if l, ok := loops[place(f)]; ok {
+				l.explain(&i, en)
+			}
+			return i
+		})
 	}
 	out.Generated = ev.Generated
 	out.Files, out.Outside, out.Libraries = r.CheckedFiles, r.Inventory.UnclassifiedFiles, ev.External
@@ -224,6 +236,16 @@ func Check(ctx context.Context, root string, c Config) Result {
 					Why: text(en, "Il manque un outil gratuit pour lire ces fichiers. Une faute pourrait s’y trouver sans être vue.", "A free tool is missing to read these files. A mistake could be there without being seen."), Fix: toolHint(name, en)}
 			})
 		}
+	}
+	if out.Unreadable > 0 && out.State == Green {
+		n := out.Unreadable
+		out.State = Orange
+		out.add(en, func(en bool) Issue {
+			return Issue{Level: Orange, Code: "SOURCES_UNREADABLE",
+				Title: fmt.Sprintf(text(en, "%d fichier(s) déjà illisible(s) à l’activation ne sont pas contrôlés.", "%d file(s) already unreadable at activation are not checked."), n),
+				Why:   text(en, "Ils contiennent une erreur d’écriture, ou sont des modèles de code. Tous les autres fichiers sont contrôlés.", "They contain a syntax error, or are code templates. All the other files are checked."),
+				Fix:   text(en, "Corrigez-les quand c’est possible : ils seront alors contrôlés aussi.", "Fix them when possible: they will then be checked too.")}
+		})
 	}
 	// A named model is a Studio selection. A custom policy with no model
 	// can intentionally target only one subtree of a larger repository.
@@ -343,7 +365,7 @@ func RunCI(ctx context.Context, start, ref string) (Result, error) {
 		r.unapproved(current.Lang == "en")
 		return r, nil
 	}
-	r := Check(ctx, root, trusted)
+	r := Check(withChanged(ctx, root, ref), root, trusted)
 	if trusted.digest() != current.digest() {
 		r.changedRules(trusted.Lang == "en")
 	}

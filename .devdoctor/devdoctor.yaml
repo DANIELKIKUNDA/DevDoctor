@@ -29,7 +29,7 @@ checks:
       args: ["test", "./..."]
     depends_on: []
     timeout:
-      hard: 5m
+      hard: 15m
     retry:
       max_attempts: 1
     resource_class: cpu

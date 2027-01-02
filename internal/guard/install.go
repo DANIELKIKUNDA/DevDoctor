@@ -300,18 +300,39 @@ func (s Store) integrate(ctx context.Context, root string, o Options) []Step {
 // computer, so Git ignores them.
 func (in *installer) writeRunners(exe string) error {
 	unix := "#!/bin/sh\nexec " + shellQuote(filepath.ToSlash(exe)) + " --project \"$(dirname \"$0\")/..\" guard \"$@\"\n"
-	windows := "@echo off\r\n\"" + strings.ReplaceAll(exe, "%", "%%") + "\" --project \"%~dp0..\" guard %*\r\n"
+	windows := windowsRunner(exe)
 	return errors.Join(
 		in.own(".devdoctor/run.sh", []byte(unix), 0755, runnerUnix.Match),
 		in.own(".devdoctor/run.cmd", []byte(windows), 0644, runnerWindows.Match),
 		in.share(".devdoctor/.gitignore", ignorePart, 0644))
 }
 
+// windowsRunner keeps a plain file for a plain path. cmd.exe reads the file in
+// the old alphabet of the console, so a path such as C:\Users\Jérôme needs UTF-8
+// for that one line; the console of the person is then put back as it was.
+func windowsRunner(exe string) string {
+	line := "\"" + strings.ReplaceAll(exe, "%", "%%") + "\" --project \"%~dp0..\" guard %*\r\n"
+	if !strings.ContainsFunc(exe, func(r rune) bool { return r > 127 }) {
+		return "@echo off\r\n" + line
+	}
+	return "@echo off\r\n" + utf8Before + line + utf8After
+}
+
+const (
+	utf8Before = "setlocal\r\nfor /f \"tokens=2 delims=:.\" %%a in ('chcp') do set \"DD_CP=%%a\"\r\nchcp 65001 >nul\r\n"
+	utf8After  = "set \"DD_CODE=%errorlevel%\"\r\nchcp %DD_CP% >nul\r\nexit /b %DD_CODE%\r\n"
+)
+
 // Exact shape of the runners, whatever the path of the program.
 var (
 	runnerUnix    = regexp.MustCompile(`\A#!/bin/sh\nexec '[^\n]*' --project "\$\(dirname "\$0"\)/\.\." guard "\$@"\n\z`)
-	runnerWindows = regexp.MustCompile(`\A@echo off\r?\n"[^"\r\n]*" --project "%~dp0\.\." guard %\*\r?\n\z`)
+	runnerWindows = regexp.MustCompile(`\A@echo off\r?\n(?:` + eol(utf8Before) + `"[^"\r\n]*" --project "%~dp0\.\." guard %\*\r?\n` + eol(utf8After) + `|"[^"\r\n]*" --project "%~dp0\.\." guard %\*\r?\n)\z`)
 )
+
+// eol accepts a file whose line ends were changed by Git.
+func eol(text string) string {
+	return strings.ReplaceAll(regexp.QuoteMeta(text), "\r\n", `\r?\n`)
+}
 
 const ignored = "run.sh\nrun.cmd\n"
 
@@ -450,20 +471,16 @@ func gitOutput(ctx context.Context, root string, args ...string) (string, error)
 
 func gitHookPath(ctx context.Context, root string) (string, error) {
 	missing := errors.New("no Git repository here / pas de dépôt Git ici")
-	top, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel")
-	if err != nil {
+	// One call for the three answers: starting Git is slow on Windows, and the
+	// first page asks this for every project.
+	answer, err := gitOutput(ctx, root, "rev-parse", "--show-toplevel", "--git-path", "hooks/pre-commit", "--git-common-dir")
+	lines := strings.Split(strings.ReplaceAll(answer, "\r\n", "\n"), "\n")
+	if err != nil || len(lines) != 3 {
 		return "", missing
 	}
+	top, path, common := lines[0], lines[1], lines[2]
 	if real, err := Canonical(filepath.FromSlash(top)); err != nil || !samePath(real, root) {
 		return "", errors.New("the Git root is another folder / la racine Git est un autre dossier")
-	}
-	path, err := gitOutput(ctx, root, "rev-parse", "--git-path", "hooks/pre-commit")
-	if err != nil {
-		return "", missing
-	}
-	common, err := gitOutput(ctx, root, "rev-parse", "--git-common-dir")
-	if err != nil {
-		return "", missing
 	}
 	absolute := func(name string) string {
 		if name = filepath.FromSlash(name); !filepath.IsAbs(name) {

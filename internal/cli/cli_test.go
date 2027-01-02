@@ -263,3 +263,13 @@ func TestRunExitCodePriorityIsDeterministic(t *testing.T) {
 		t.Fatalf("cancellation must dominate; got %d", got)
 	}
 }
+
+// Audit 2027-01-01: "--version" was refused, and "home --help" opened the page.
+func TestUsualHelpAndVersionForms(t *testing.T) {
+	if stdout, _, code := runCLI(t, []string{"--version"}); code != ExitOK || !strings.Contains(stdout, "DevDoctor") {
+		t.Fatal(code, stdout)
+	}
+	if stdout, _, code := runCLI(t, []string{"home", "--help"}); code != ExitOK || !strings.Contains(stdout, "devdoctor home") {
+		t.Fatal(code, stdout)
+	}
+}

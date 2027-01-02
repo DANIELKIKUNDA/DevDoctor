@@ -72,10 +72,10 @@ jobs:
         env:
           DEVDOCTOR_GRAPHICAL_BROWSER: '1'
         run: |
-          checks="TestPersonalExclusionsSurvive TestMissingGitExclude TestQuickGitMatchesDetails TestNewProjectCannotAcceptConcurrentViolation TestHomeExistingEmptyFolderChanged TestHomeScriptsAreExistingProjects TestHomeComputedImportVerdict TestHomeTypedPathsBrowser TestGraphicalBrowser TestLegacyGraphicalBrowser TestPolicyUpgradeBrowser TestPolicyUpgradeBrowserScale TestWorkflowQuickBrowser TestHomeBrowser TestHomeJourneysBrowser TestNewProjectRefusesBadNamesAndExistingWork TestChosenRulesReachTheEngine TestMovedProgramIsRepairedBeforeTheFirstPage TestAssistantHooksKeepPersonalSettings TestLocalHookFilesStayOutOfCommits TestUnreadableHooksAreLeftAlone TestProtectionStatesAreReal TestPlanWritesNothing TestOneRoundOnly TestResultChangesLanguage TestAskGitHubNeverGuesses TestDirectImportIsNotCalledADetour TestHomeStarts TestAutomaticChecks TestStagedContentDecides TestStagedRulesDecide TestRulesAreNeverReplacedAutomatically TestAdoptKeepsTheSharedRules TestUninstallRestoresEveryOriginalByte TestLaterPersonalChangesSurvive TestOtherProgramsKeepTheirHooks TestOlderInstallationIsRecognized TestJavaDeletedSourceIsNotALibrary TestSharedNamespaceUsesTheOwnerFile TestCSharpMissingProjectName TestPHPDeletedSourceIsNotALibrary TestDartGeneratedNeedsAProof TestLiteralRouteCompetesWithVariable TestRoutesMatchMethodAndTemplatesAndWrappers TestStagedContentSelectsTheAnalyzers TestEditedRulesAreKept"
+          checks="TestAliasesLeadToTheirFile TestPythonImportsFromTheProjectRoot TestUnreadableFileHidesNothing TestTypeScriptAliasesObeyTheRules TestComponentsImportTheirFramework TestActivationWithAnUnreadableFile TestLargeLoopNamesItsCause TestClosingNeverHidesALoop TestDetectedLayersRefuseLoopsAtEveryLevel TestPersonalExclusionsSurvive TestMissingGitExclude TestQuickGitMatchesDetails TestNewProjectCannotAcceptConcurrentViolation TestHomeExistingEmptyFolderChanged TestHomeScriptsAreExistingProjects TestHomeComputedImportVerdict TestHomeTypedPathsBrowser TestGraphicalBrowser TestLegacyGraphicalBrowser TestPolicyUpgradeBrowser TestPolicyUpgradeBrowserScale TestWorkflowQuickBrowser TestHomeBrowser TestHomeJourneysBrowser TestNewProjectRefusesBadNamesAndExistingWork TestChosenRulesReachTheEngine TestMovedProgramIsRepairedBeforeTheFirstPage TestAssistantHooksKeepPersonalSettings TestLocalHookFilesStayOutOfCommits TestUnreadableHooksAreLeftAlone TestProtectionStatesAreReal TestPlanWritesNothing TestOneRoundOnly TestResultChangesLanguage TestAskGitHubNeverGuesses TestDirectImportIsNotCalledADetour TestHomeStarts TestAutomaticChecks TestStagedContentDecides TestStagedRulesDecide TestRulesAreNeverReplacedAutomatically TestAdoptKeepsTheSharedRules TestUninstallRestoresEveryOriginalByte TestLaterPersonalChangesSurvive TestOtherProgramsKeepTheirHooks TestOlderInstallationIsRecognized TestJavaDeletedSourceIsNotALibrary TestSharedNamespaceUsesTheOwnerFile TestCSharpMissingProjectName TestPHPDeletedSourceIsNotALibrary TestDartGeneratedNeedsAProof TestLiteralRouteCompetesWithVariable TestRoutesMatchMethodAndTemplatesAndWrappers TestStagedContentSelectsTheAnalyzers TestEditedRulesAreKept"
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             export DEVDOCTOR_TEST_DIALOGS=1
-            checks="$checks TestWindowsNativeCancel TestWindowsResumeAndLanguage TestWindowsFolderWindowIsOnTop TestWindowsAccessListIsKept"
+            checks="$checks TestWindowsNativeCancel TestWindowsResumeAndLanguage TestWindowsFolderWindowIsOnTop TestWindowsAccessListIsKept TestWindowsRunnerWithAccents"
           else
             checks="$checks TestPermissionsOfPersonalFilesAreKept TestNewFilesFollowTheUserMask TestLaterPermissionsAreKept"
           fi
@@ -87,7 +87,7 @@ jobs:
         if: success() || failure()
         run: |
           bash scripts/prepare-providers.sh "$RUNNER_TEMP/DevDoctor"
-          cp docs/LISEZ-MOI.txt "$RUNNER_TEMP/DevDoctor/"
+          cp docs/LISEZ-MOI.txt docs/GUIDE-DEBUTANT-FR.md docs/GUIDE-DEBUTANT-EN.md docs/LIMITES-CONNUES-V1.md "$RUNNER_TEMP/DevDoctor/"
       - name: Qualify independent projects in Chromium and Git
         if: success() || failure()
         run: python scripts/qualify-projects.py "$RUNNER_TEMP/DevDoctor"
@@ -107,7 +107,7 @@ jobs:
           export PATH="$RUNNER_TEMP/assistants/node_modules/.bin:$PATH"
           python scripts/test-real-assistants.py "$RUNNER_TEMP/DevDoctor"
       - name: Digests of the checked folder
-        run: cd "$RUNNER_TEMP/DevDoctor" && find . -type f ! -path '*/__pycache__/*' -exec sha256sum {} + | tr -d '*' | sort -k2
+        run: cd "$RUNNER_TEMP/DevDoctor" && find . -type f ! -path '*/__pycache__/*' ! -name EMPREINTES-SHA256.txt -exec sha256sum {} + | tr -d '*' | sort -k2 | tee EMPREINTES-SHA256.txt
       - uses: actions/upload-artifact@v4
         with:
           name: DevDoctor-${{ runner.os }}

@@ -154,6 +154,10 @@ class ImportFacts {
                 }
             }
         }
-        if(errors.getDiagnostics().stream().anyMatch(d->d.getKind()==Diagnostic.Kind.ERROR)) System.exit(2);
+        for(var d:errors.getDiagnostics()) {
+            if(d.getKind()!=Diagnostic.Kind.ERROR) continue;
+            if(d.getSource()==null) System.exit(2);
+            emit(Path.of(d.getSource().toUri()).getFileName().toString().split("\\.")[0],"broken",Math.max(1,d.getLineNumber()),"syntax");
+        }
     }
 }

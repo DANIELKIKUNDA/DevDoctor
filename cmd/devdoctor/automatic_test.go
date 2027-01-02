@@ -147,7 +147,7 @@ func TestAutomaticChecks(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := env
-	env = append(append([]string(nil), env...), "XDG_CONFIG_HOME="+second, "APPDATA="+second)
+	env = append(append([]string(nil), env...), "XDG_CONFIG_HOME="+second, "APPDATA="+second, "HOME="+second)
 	if out, code := run("", tool, "guard", "setup"); code == 0 || !strings.Contains(out, "already has DevDoctor rules") {
 		t.Fatal(code, out)
 	}
