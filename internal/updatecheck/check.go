@@ -10,10 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-)
 
-// Repository holds the public downloads, not the source code.
-const Repository = "DANIELKIKUNDA/DevDoctor-Telechargements"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/publisher"
+)
 
 var api = "https://api.github.com"
 
@@ -30,7 +29,7 @@ func Ask(ctx context.Context, current string) (Answer, error) {
 	out := Answer{Current: current}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, "GET", api+"/repos/"+Repository+"/releases/latest", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", api+"/repos/"+publisher.Downloads+"/releases/latest", nil)
 	if err != nil {
 		return out, err
 	}
@@ -55,7 +54,7 @@ func Ask(ctx context.Context, current string) (Answer, error) {
 	out.Latest = strings.TrimPrefix(release.Tag, "v")
 	out.Newer = Newer(out.Latest, current)
 	// Never an address chosen by the answer.
-	out.Page = "https://github.com/" + Repository + "/releases/latest"
+	out.Page = "https://github.com/" + publisher.Downloads + "/releases/latest"
 	return out, nil
 }
 

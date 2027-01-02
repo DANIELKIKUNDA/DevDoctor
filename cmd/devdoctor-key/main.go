@@ -34,12 +34,14 @@ func main() {
 		dir := filepath.Join(home, "VolcanoTech-Cles")
 		if len(os.Args) == 2 && os.Args[1] == "preparer" {
 			err = prepare(dir, os.Stdout)
+		} else if len(os.Args) > 2 && os.Args[1] == "signer" {
+			err = signFiles(dir, os.Args[2:], os.Stdout)
 		} else if len(os.Args) == 1 {
 			err = sell(dir, os.Stdin, os.Stdout, time.Now().UTC())
 			fmt.Print("\nAppuyez sur Entrée pour fermer.")
 			_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
 		} else {
-			err = errors.New("utilisation : devdoctor-key [preparer]")
+			err = errors.New("utilisation : devdoctor-key [preparer | signer FICHIER...]")
 		}
 	}
 	if err != nil {
@@ -83,6 +85,25 @@ func private(dir string) (ed25519.PrivateKey, error) {
 		return nil, errors.New("clé privée illisible")
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
+}
+
+// signFiles proves to GitHub, and to buyers, who published a download.
+func signFiles(dir string, files []string, out io.Writer) error {
+	key, err := private(dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range files {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		if err = os.WriteFile(name+".sig", ed25519.Sign(key, data), 0644); err != nil {
+			return err
+		}
+		fmt.Fprintln(out, "Signé :", name)
+	}
+	return nil
 }
 
 func sell(dir string, in io.Reader, out io.Writer, now time.Time) error {

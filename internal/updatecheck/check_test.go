@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/publisher"
 )
 
 func TestNewer(t *testing.T) {
@@ -33,7 +35,7 @@ func TestAsk(t *testing.T) {
 	api = server.URL
 	defer func() { api = old }()
 	body = `{"tag_name":"v1.3.0","html_url":"https://evil.example/x"}`
-	if a, err := Ask(context.Background(), "1.2.0"); err != nil || !a.Newer || a.Latest != "1.3.0" || a.Page != "https://github.com/"+Repository+"/releases/latest" {
+	if a, err := Ask(context.Background(), "1.2.0"); err != nil || !a.Newer || a.Latest != "1.3.0" || a.Page != "https://github.com/"+publisher.Downloads+"/releases/latest" {
 		t.Fatal(a, err)
 	}
 	code = 404

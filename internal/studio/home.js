@@ -486,6 +486,7 @@ function shield(data, p) {
     unreadable: t("Le fichier ne peut pas être lu : ", "The file cannot be read: ") + p.file, edited: t("Le texte de DevDoctor a été modifié ou est incomplet.", "The DevDoctor text was changed or is incomplete."),
     foreign: t("Un fichier du même nom existe déjà. Il a été gardé.", "A file with the same name already exists. It was kept."), disabled: t("Tous les contrôles sont coupés dans les réglages de Claude Code (disableAllHooks).", "All hooks are turned off in the Claude Code settings (disableAllHooks)."),
     moved: t("DevDoctor a changé de place. Réinstallez ce contrôle.", "DevDoctor was moved. Install this check again."), trust: t("Dernière étape : ouvrez Codex dans ce dossier, tapez /hooks et approuvez DevDoctor.", "Last step: open Codex in this folder, type /hooks and approve DevDoctor."),
+    outdated: t("Ce contrôle vient d’une ancienne version et ne fonctionne plus. Réparez-le.", "This check comes from an earlier version and no longer works. Repair it."),
     nogit: t("Ce dossier n’utilise pas Git.", "This folder does not use Git."), elsewhere: t("La racine Git est un autre dossier, ou Git utilise des contrôles communs.", "The Git root is another folder, or Git uses shared hooks."), notexecutable: t("Le contrôle n’a pas le droit de s’exécuter.", "The hook is not allowed to run."),
     noremote: t("Aucune adresse GitHub dans ce projet.", "No GitHub address in this project."), push: t("Fichier installé, pas encore enregistré dans Git. Faites un commit, puis envoyez-le sur GitHub.", "File installed, not recorded in Git yet. Commit it, then push it to GitHub."),
     unchecked: t("Fichier enregistré. Son fonctionnement sur GitHub n’est pas vérifié ici.", "File recorded. Whether it works on GitHub is not verified here."),
@@ -519,7 +520,7 @@ function shield(data, p) {
     el("p", {}, detail), el("p", {class: "remote"}),
     el("div", {class: "row"},
       p.state === "available" && button("second small", t("Activer", "Enable"), () => change("protect"), {class: "second small on"}),
-      (p.state === "error" || p.reason === "edited") && can && button("second small", t("Réparer", "Repair"), () => change("protect"), {class: "second small on"}),
+      (p.state === "error" || ["edited", "outdated"].includes(p.reason)) && can && button("second small", t("Réparer", "Repair"), () => change("protect"), {class: "second small on"}),
       p.id === "github" && ["installed", "todo"].includes(p.state) && button("second small", t("Vérifier sur GitHub", "Check on GitHub"), online, {class: "second small online"}),
       off && ["installed", "active", "verified", "todo"].includes(p.state) && !["foreign", "elsewhere"].includes(p.reason) && button("link small", t("Désactiver", "Turn off"), () => change("unprotect", t("Désactiver ce contrôle automatique ?", "Turn this automatic check off?")), {class: "link small off"})));
 }

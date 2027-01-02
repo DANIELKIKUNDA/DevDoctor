@@ -24,7 +24,7 @@
 | `git commit --no-verify` | Contourne le contrôle local | Contrôle GitHub |
 | Programme malveillant sous le même compte | Peut modifier la copie approuvée | Règles de la branche cible sur GitHub |
 | Push direct sur la branche principale | Jugé avec ses propres règles | Protéger la branche |
-| Dépôt DevDoctor rendu privé | Le contrôle GitHub installé chez l'utilisateur ne peut plus le télécharger | Contrôle local |
+| Contrôle GitHub installé avec la 1.1 | Il lisait le code source, devenu privé : il ne démarre plus | Ouvrir le projet dans DevDoctor et cliquer sur « Réparer » |
 | Codex, Cursor et Copilot | Consignes et compétence seulement, sans contrôle forcé en fin de tour | Commit Git |
 | Type TypeScript menteur (`any` passé à un `number`) | Le type déclaré est cru | Relecture |
 
