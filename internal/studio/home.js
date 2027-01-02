@@ -110,6 +110,7 @@ async function home() {
       el("div", {class: "about", id: "about"}, el("small", {}, "DevDoctor " + data.version + (licence?.state === "active" ? t(". Clé active pour ", ". Key active for ") + licence.holder + "." : ".")), button("link small", t("Chercher une mise à jour", "Look for an update"), update, {id: "update"}))
     );
   });
+  return data.projects;
 }
 // The key is asked on the page, and is open from the start only when nothing works without it.
 function licencePanel(s) {
@@ -442,7 +443,14 @@ function dashboard(data) {
     if (r?.unchecked?.length) facts.push([t("Non contrôlé", "Not checked"), r.unchecked.join(", ")]);
     if (r?.generated) facts.push([t("Générés, non lus", "Generated, not read"), r.generated]);
     const again = button(r?.issues.length && data.fresh ? "second" : "primary", data.fresh ? t("Contrôler de nouveau", "Check again") : t("Contrôler maintenant", "Check now"), () => check(data.id), {id: "again"}, "again");
-    const fix = r?.issues.length > 0 && !changed && button("primary", t("Copier la correction pour mon IA", "Copy the fix for my AI"), e => copy(e.currentTarget, data.prompt, t("Les instructions sont copiées. Collez-les dans votre assistant IA, puis relancez le contrôle après correction.", "The instructions are copied. Paste them into your AI assistant, then run the check again after the fix.")), {id: "copy"}, "copy");
+    const scopeOnly = r?.issues.length === 1 && r.issues[0].code === "ARCH_PARTIAL_SCOPE";
+    const advanced = async () => {
+      const a = await call("advanced", {id: data.id});
+      if (a) location.assign(a.url);
+    };
+    const fix = scopeOnly
+      ? button("primary", t("Ouvrir le Studio complet", "Open the full Studio"), advanced, {id: "scope-studio"})
+      : r?.issues.length > 0 && !changed && button("primary", t("Copier les consignes de correction", "Copy fix instructions"), e => copy(e.currentTarget, data.prompt, t("Collez ces consignes dans votre assistant IA. Aucun message n’a été envoyé.", "Paste these instructions into your AI assistant. No message was sent.")), {id: "copy"}, "copy");
     const brief = kind => button(kind, t("Copier les instructions de départ", "Copy the starting instructions"), e => copy(e.currentTarget, data.brief, t("Les instructions sont copiées. Collez-les dans votre assistant IA au début du travail.", "The instructions are copied. Paste them into your AI assistant when you start.")), {id: "brief"}, "copy");
     show(
       el("div", {class: "title"}, el("h1", {}, data.name), el("small", {}, tx(data.model) + ", " + (data.level === "strict" ? "strict" : t("niveau normal", "standard level")))),
@@ -458,7 +466,7 @@ function dashboard(data) {
               el("div", {class: "row"}, changed && button("primary", t("Rétablir les règles approuvées", "Restore the approved rules"), () => act("restore", "", t("Contrôle en cours…", "Checking…")), {id: "restore"}), fix, again))),
           r?.issues.length > 0 && el("ul", {class: "issues"}, ...r.issues.map(i => el("li", {class: i.level},
             i.file && el("code", {}, i.file + (i.line ? ":" + i.line : "")), el("h3", {}, i.title),
-            i.why && el("p", {}, el("b", {}, t("Pourquoi ? ", "Why? ")), i.why), el("p", {}, el("b", {}, t("Comment corriger ? ", "How to fix it? ")), i.fix),
+            i.why && el("p", {}, el("b", {}, t("Pourquoi ? ", "Why? ")), i.why), el("p", {}, el("b", {}, t("Comment corriger ? ", "How to fix it? ")), scopeOnly ? t("Dans Architecture, vérifiez les répertoires de chaque couche. Ce nombre ne correspond pas à des erreurs de code.", "Under Architecture, check each layer’s directories. This count does not indicate code errors.") : i.fix),
             el("details", {}, el("summary", {}, t("Détails techniques", "Technical details")), el("dl", {class: "tech"}, ...[["Code", i.code], [t("Fichier", "File"), i.file], [t("Ligne", "Line"), i.line], [t("Dépendance", "Dependency"), i.from && i.to ? i.from + " → " + i.to : ""], ["Import", i.import], [t("Règle", "Rule"), i.rule]]
               .filter(x => x[1]).flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, String(v))])))))),
           r?.omitted > 0 && el("p", {}, t(`${r.omitted} autres points apparaîtront après ces corrections.`, `${r.omitted} more points will appear after these fixes.`)),
@@ -466,9 +474,9 @@ function dashboard(data) {
           last?.outside > 0 && el("small", {}, t("Hors des couches : aucune règle de couche ne s’applique à ces fichiers. Vous pouvez les classer dans le Studio complet.", "Outside the layers: no layer rule applies to these files. You can assign them in the full Studio.")),
           el("details", {id: "more"}, el("summary", {}, t("Options avancées", "Advanced options")),
             el("div", {class: "row"},
-              button("second", t("Ouvrir le Studio complet", "Open the full Studio"), async () => { const a = await call("advanced", {id: data.id}); if (a) location.assign(a.url); }, {id: "advanced"}),
+              button("second", t("Ouvrir le Studio complet", "Open the full Studio"), advanced, {id: "advanced"}),
               !data.ready && brief("second"),
-              r?.issues.length > 0 && !changed && button("second", t("Accepter les problèmes actuels", "Accept the current problems"), () => act("accept", t("Accepter tous les problèmes actuels ? Ils ne seront plus signalés.", "Accept every current problem? They will no longer be reported.")), {id: "tolerate"}),
+              r?.issues.length > 0 && !changed && !scopeOnly && button("second", t("Accepter les problèmes actuels", "Accept the current problems"), () => act("accept", t("Accepter tous les problèmes actuels ? Ils ne seront plus signalés.", "Accept every current problem? They will no longer be reported.")), {id: "tolerate"}),
               button("second", t("Retirer DevDoctor de ce projet", "Remove DevDoctor from this project"), () => act("remove", t("Retirer DevDoctor de ce projet ? Votre code ne change pas.", "Remove DevDoctor from this project? Your code does not change.")), {id: "remove"})))),
         el("aside", {class: "sheet", id: "shields"}, el("h2", {}, t("Mes protections", "My protections")), el("ul", {class: "shields"}, ...data.protections.map(p => shield(data, p))))),
       actions(button("link", t("Tous les projets", "All projects"), home, {id: "all"})));
@@ -535,4 +543,13 @@ $("quit").addEventListener("click", async () => {
   if (await call("quit")) { alive = false; enter(() => show(el("h1", {}, t("DevDoctor est fermé", "DevDoctor is closed")), el("p", {}, t("Vos projets restent protégés par les contrôles automatiques. Vous pouvez fermer cet onglet.", "The automatic checks still protect your projects. You can close this tab.")))); $("quit").hidden = $("lang").hidden = true; }
 });
 setInterval(() => alive && fetch("api/ping", {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"}).catch(() => {}), 60000);
-home();
+async function startDashboard() {
+  const back = location.hash.match(/^#project=(\d+)&lang=(fr|en)$/);
+  if (back) {
+    lang = back[2];
+    history.replaceState(null, "", location.pathname);
+  }
+  const projects = await home();
+  if (back && projects?.some(p => p.id === Number(back[1]))) await open(Number(back[1]));
+}
+startDashboard();

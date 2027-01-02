@@ -636,14 +636,55 @@ function translate(value){
       for(const attr of ['aria-label','title','placeholder','alt'])if(el.hasAttribute(attr))el.setAttribute(attr,translate(el.getAttribute(attr)));
     }
   }
+  // Only the dashboard-hosted Studio shares the dashboard lifetime.
+  const hostProject=location.pathname.match(/\/advanced\/(\d+)\/$/);
+  const message=document.createElement('p');
+  message.setAttribute('role','alert');
+  message.hidden=true;
+  document.querySelector('main').prepend(message);
+  function warn(fr,en){
+    message.textContent=studioLanguage==='fr'?fr:en;
+    message.hidden=false;
+    message.scrollIntoView({block:'nearest'});
+  }
+  if(hostProject){
+    const back=document.getElementById('home-link');
+    back.hash='project='+hostProject[1]+'&lang='+studioLanguage;
+    let pending;
+    function ping(){
+      if(!pending)pending=fetch('../../api/ping',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)})
+        .then(r=>r.status===204).catch(()=>false).finally(()=>{pending=null;});
+      return pending;
+    }
+    setInterval(ping,60000);
+    window.addEventListener('pageshow',ping);
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden)ping();});
+    back.addEventListener('click',async e=>{
+      if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+      e.preventDefault();
+      if(await ping())location.assign(back.href);
+      else warn('Connexion locale interrompue. Gardez cet onglet ouvert, relancez DevDoctor et utilisez la nouvelle page.',
+        'Local connection lost. Keep this tab open, restart DevDoctor and use the new page.');
+    });
+  }
   let edited=false;
   document.addEventListener('input',e=>{if(e.target!==selector)edited=true;});
   selector.onchange=async()=>{
     if(edited && !confirm(studioLanguage==='en'?'Switching languages reloads Studio and clears unsaved selections. Continue?':'Changer la langue recharge Studio et efface les choix non enregistrés. Continuer ?')){
       selector.value=studioLanguage;return;
     }
-    if(document.body.dataset.remember==='yes'){
-      try{await fetch('language',{method:'POST',headers:{'X-DevDoctor-Language':selector.value,'Content-Type':'application/json'},body:'{}'});}catch{}
+    if(hostProject||document.body.dataset.remember==='yes'){
+      const selected=selector.value;
+      selector.disabled=true;
+      try{const reply=await fetch('language',{method:'POST',headers:{'X-DevDoctor-Language':selector.value,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(5000)});
+        if(!reply.ok)throw Error();
+      }catch{
+        selector.disabled=false;
+        selector.value=studioLanguage;
+        warn('Langue non enregistrée. Vérifiez la connexion locale puis réessayez.','Language not saved. Check your local connection and try again.');
+        return;
+      }
+      selector.value=selected;
     }
     location.replace(location.pathname+'?lang='+(selector.value==='en'?'en':'fr'));
   };
