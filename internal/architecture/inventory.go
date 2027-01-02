@@ -74,7 +74,10 @@ func SourceLanguage(path string) string {
 		return "PHP"
 	case ".rb":
 		return "Ruby"
-	case ".c", ".h":
+	case ".h":
+		// A shared header extension alone does not establish a C source file.
+		return "C/C++"
+	case ".c":
 		return "C"
 	case ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx":
 		return "C++"
