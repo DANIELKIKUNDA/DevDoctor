@@ -47,7 +47,7 @@ async function call(name, data = {}, waiting = "") {
   $("wait").lastElementChild.textContent = waiting; $("wait").hidden = !waiting;
   try {
     const reply = await fetch("api/" + name, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({lang, ...data})});
-    if (!reply.ok) throw Error((await reply.text()).trim());
+    if (!reply.ok) throw Error((await reply.text()).trim().replace(/^./, c => c.toUpperCase()));
     return reply.status === 204 ? {} : await reply.json();
   } catch (e) {
     say(e instanceof TypeError ? t("DevDoctor est fermé. Lancez-le de nouveau, puis utilisez la nouvelle page.", "DevDoctor is closed. Start it again, then use the new page.") : e.message);
@@ -81,15 +81,23 @@ function chrome() {
 async function home() {
   const data = await call("home");
   if (!data) return;
+  const licence = data.licence;
   lang = data.lang; picker = data.picker; native = data.native; detected = data.detected;
   chrome();
+  // Said before a form is filled in, not after.
+  const unlocked = act => () => {
+    if (!licence || licence.state === "active" || licence.days > 0) return act();
+    say(t("L’essai gratuit est terminé. Entrez d’abord votre clé.", "The free trial is over. Enter your key first."));
+    window.scrollTo(0, 0); $("licence").querySelector("details").open = true; $("key").focus();
+  };
   enter(() => {
     show(
+      licence && licence.state !== "active" && licencePanel(licence),
       el("h1", {}, t("Que voulez-vous faire ?", "What do you want to do?")),
       !data.projects.length && el("p", {class: "lead"}, t("Vous décidez de l’architecture. Votre assistant IA programme. DevDoctor contrôle que vos décisions sont respectées.", "You decide the architecture. Your AI assistant writes the code. DevDoctor checks that your decisions are respected.")),
       el("div", {class: "start"},
-        el("button", {type: "button", id: "new", onclick: () => create({})}, icon("create"), el("span", {class: "big"}, t("Créer un projet", "Create a project")), el("span", {}, t("Définissez votre architecture et vos règles avant de commencer à programmer.", "Define your architecture and your rules before you start programming."))),
-        el("button", {type: "button", id: "existing", onclick: existing}, icon("shield"), el("span", {class: "big"}, t("Protéger un projet existant", "Protect an existing project")), el("span", {}, t("Analysez votre code et protégez votre architecture contre les nouvelles erreurs.", "Analyze your code and protect your architecture against new mistakes.")))),
+        el("button", {type: "button", id: "new", onclick: unlocked(() => create({}))}, icon("create"), el("span", {class: "big"}, t("Créer un projet", "Create a project")), el("span", {}, t("Définissez votre architecture et vos règles avant de commencer à programmer.", "Define your architecture and your rules before you start programming."))),
+        el("button", {type: "button", id: "existing", onclick: unlocked(existing)}, icon("shield"), el("span", {class: "big"}, t("Protéger un projet existant", "Protect an existing project")), el("span", {}, t("Analysez votre code et protégez votre architecture contre les nouvelles erreurs.", "Analyze your code and protect your architecture against new mistakes.")))),
       data.projects.length > 0 && el("h2", {}, t("Vos projets", "Your projects")),
       data.projects.length > 0 && el("ul", {class: "projects"}, ...data.projects.map(p => el("li", {},
         el("div", {}, el("strong", {}, p.name), el("small", {}, p.path)),
@@ -98,9 +106,40 @@ async function home() {
           el("small", {}, protectionLine(p))),
         el("div", {class: "row"},
           button("second small open", t("Ouvrir", "Open"), () => open(p.id)),
-          button("primary small check", t("Contrôler", "Check"), () => check(p.id), {}, "again")))))
+          button("primary small check", t("Contrôler", "Check"), unlocked(() => check(p.id)), {}, "again"))))),
+      el("div", {class: "about", id: "about"}, el("small", {}, "DevDoctor " + data.version + (licence?.state === "active" ? t(". Clé active pour ", ". Key active for ") + licence.holder + "." : ".")), button("link small", t("Chercher une mise à jour", "Look for an update"), update, {id: "update"}))
     );
   });
+}
+// The key is asked on the page, and is open from the start only when nothing works without it.
+function licencePanel(s) {
+  const over = s.days === 0, day = n => t(`${n} jour${n > 1 ? "s" : ""}`, `${n} day${n > 1 ? "s" : ""}`);
+  const title = {
+    other_machine: t("Cette clé appartient à un autre ordinateur.", "This key belongs to another computer."),
+    outdated: t("Votre clé ne couvre pas cette version. Renouvelez-la, ou gardez la version précédente.", "Your key does not cover this version. Renew it, or keep the earlier version."),
+  }[s.state] || (over ? t("L’essai gratuit est terminé.", "The free trial is over.") : t("Essai gratuit : ", "Free trial: ") + day(s.days) + t(s.days > 1 ? " restants." : " restant.", " left."));
+  const input = el("textarea", {id: "key", rows: 3, spellcheck: false, autocomplete: "off"});
+  const send = async () => {
+    const next = await call("activate-key", {key: input.value.trim()}, t("Vérification de la clé…", "Checking the key…"));
+    if (!next) return;
+    await home();
+    say(t("Merci ! Votre clé est active sur cet ordinateur.", "Thank you! Your key is active on this computer."), true);
+  };
+  return el("section", {class: "licence" + (over ? " over" : ""), id: "licence"},
+    el("p", {class: "state"}, icon(over ? "warn" : "info"), el("b", {}, title)),
+    over && el("p", {}, t("Rien n’est contrôlé pour le moment. Vos projets et vos commits ne sont pas bloqués.", "Nothing is checked for now. Your projects and your commits are not blocked.")),
+    el("details", {open: over}, el("summary", {}, t("Entrer ma clé", "Enter my key")),
+      s.machine && el("p", {}, t("Code de cet ordinateur, à envoyer pour recevoir votre clé : ", "Code of this computer, to send to get your key: "), el("code", {id: "machine"}, s.machine)),
+      s.machine && button("second small", t("Copier le code", "Copy the code"), e => copy(e.currentTarget, s.machine, t("Le code est copié. Envoyez-le à votre vendeur.", "The code is copied. Send it to your seller.")), {id: "copy-machine"}, "copy"),
+      el("p", {}, el("small", {}, t("Pas encore de clé ? Écrivez-nous depuis ", "No key yet? Write to us from "), el("a", {href: "https://volcanotech.app", target: "_blank", rel: "noopener noreferrer"}, "volcanotech.app"), ".")),
+      el("label", {htmlFor: "key"}, t("Collez votre clé complète", "Paste your complete key")), input,
+      button("primary", t("Activer DevDoctor", "Activate DevDoctor"), send, {id: "activate-key"})));
+}
+async function update() {
+  const a = await call("update", {}, t("Question à GitHub…", "Asking GitHub…"));
+  if (!a) return;
+  if (!a.newer) return say(a.latest ? t("Vous avez la dernière version.", "You have the latest version.") : t("Aucune version n’est encore publiée.", "No version is published yet."), true);
+  $("about").replaceChildren(el("span", {}, t("Nouvelle version : ", "New version: ") + a.latest), el("a", {href: a.page, target: "_blank", rel: "noopener noreferrer"}, t("Ouvrir la page de téléchargement", "Open the download page")));
 }
 function protectionLine(p) {
   const parts = [];
@@ -447,6 +486,7 @@ function shield(data, p) {
     unreadable: t("Le fichier ne peut pas être lu : ", "The file cannot be read: ") + p.file, edited: t("Le texte de DevDoctor a été modifié ou est incomplet.", "The DevDoctor text was changed or is incomplete."),
     foreign: t("Un fichier du même nom existe déjà. Il a été gardé.", "A file with the same name already exists. It was kept."), disabled: t("Tous les contrôles sont coupés dans les réglages de Claude Code (disableAllHooks).", "All hooks are turned off in the Claude Code settings (disableAllHooks)."),
     moved: t("DevDoctor a changé de place. Réinstallez ce contrôle.", "DevDoctor was moved. Install this check again."), trust: t("Dernière étape : ouvrez Codex dans ce dossier, tapez /hooks et approuvez DevDoctor.", "Last step: open Codex in this folder, type /hooks and approve DevDoctor."),
+    outdated: t("Ce contrôle vient d’une ancienne version et ne fonctionne plus. Réparez-le.", "This check comes from an earlier version and no longer works. Repair it."),
     nogit: t("Ce dossier n’utilise pas Git.", "This folder does not use Git."), elsewhere: t("La racine Git est un autre dossier, ou Git utilise des contrôles communs.", "The Git root is another folder, or Git uses shared hooks."), notexecutable: t("Le contrôle n’a pas le droit de s’exécuter.", "The hook is not allowed to run."),
     noremote: t("Aucune adresse GitHub dans ce projet.", "No GitHub address in this project."), push: t("Fichier installé, pas encore enregistré dans Git. Faites un commit, puis envoyez-le sur GitHub.", "File installed, not recorded in Git yet. Commit it, then push it to GitHub."),
     unchecked: t("Fichier enregistré. Son fonctionnement sur GitHub n’est pas vérifié ici.", "File recorded. Whether it works on GitHub is not verified here."),
@@ -480,7 +520,7 @@ function shield(data, p) {
     el("p", {}, detail), el("p", {class: "remote"}),
     el("div", {class: "row"},
       p.state === "available" && button("second small", t("Activer", "Enable"), () => change("protect"), {class: "second small on"}),
-      (p.state === "error" || p.reason === "edited") && can && button("second small", t("Réparer", "Repair"), () => change("protect"), {class: "second small on"}),
+      (p.state === "error" || ["edited", "outdated"].includes(p.reason)) && can && button("second small", t("Réparer", "Repair"), () => change("protect"), {class: "second small on"}),
       p.id === "github" && ["installed", "todo"].includes(p.state) && button("second small", t("Vérifier sur GitHub", "Check on GitHub"), online, {class: "second small online"}),
       off && ["installed", "active", "verified", "todo"].includes(p.state) && !["foreign", "elsewhere"].includes(p.reason) && button("link small", t("Désactiver", "Turn off"), () => change("unprotect", t("Désactiver ce contrôle automatique ?", "Turn this automatic check off?")), {class: "link small off"})));
 }

@@ -1,6 +1,6 @@
 # Limites connues de DevDoctor V1
 
-État au 1er janvier 2027, version 1.1.1. Les défauts P1 du contrôle trouvés par l'audit de la 1.1 sont corrigés, avec un essai pour chacun. Un nouvel audit complet reste à faire.
+État au 1er janvier 2027, version 1.2.0. Les défauts P1 du contrôle trouvés par l'audit de la 1.1 sont corrigés, avec un essai pour chacun. Un nouvel audit complet reste à faire.
 
 - **P0** : perte de données, ou vert systématique malgré une faute.
 - **P1** : faute interdite acceptée dans un usage courant, ou installation impossible.
@@ -16,7 +16,7 @@
 | Java : nom simple introuvable et `import bibliotheque.*` dans le fichier | Non signalé | Le projet ne compile plus |
 | Fichiers Dart générés et absents | Acceptés seulement si le générateur est déclaré, mais non lus. Leur nombre est affiché | Contrôle après génération |
 | Programme DevDoctor déplacé ou supprimé | Avertissement affiché, commit accepté. Ouvrir DevDoctor une fois répare les contrôles | Contrôle GitHub |
-| Boucle entre des classes PHP, C# ou Java du même espace de noms ou du même paquet, sans `use` ni `import` | Non signalée : ces classes se voient toujours entre elles | Relecture |
+| Boucle entre des classes PHP, C# ou Java du même espace de noms ou du même paquet, sans `use` ni `import` | Refusée au niveau strict. Non signalée au niveau normal, car ces classes se connaissent souvent (une commande et ses lignes) | Choisir le niveau strict |
 | Fichier déjà illisible à l'activation (erreur d'écriture, modèle de code, Python 2) | Non contrôlé. Leur nombre est affiché en orange | Le fichier est contrôlé dès qu'il est corrigé |
 | Alias JavaScript défini seulement dans du code (webpack, Vite), avec un préfixe inhabituel | Orange : bibliothèque non déclarée | Ajouter l'alias à `tsconfig.json` |
 | Contrôle Git en panne (Git illisible, délai dépassé) | Message affiché, commit accepté pour ne pas bloquer le responsable | Contrôle GitHub |
@@ -24,9 +24,17 @@
 | `git commit --no-verify` | Contourne le contrôle local | Contrôle GitHub |
 | Programme malveillant sous le même compte | Peut modifier la copie approuvée | Règles de la branche cible sur GitHub |
 | Push direct sur la branche principale | Jugé avec ses propres règles | Protéger la branche |
-| Dépôt DevDoctor rendu privé | Le contrôle GitHub installé chez l'utilisateur ne peut plus le télécharger | Contrôle local |
+| Contrôle GitHub installé avec la 1.1 | Il lisait le code source, devenu privé : il ne démarre plus | Ouvrir le projet dans DevDoctor et cliquer sur « Réparer » |
 | Codex, Cursor et Copilot | Consignes et compétence seulement, sans contrôle forcé en fin de tour | Commit Git |
 | Type TypeScript menteur (`any` passé à un `number`) | Le type déclaré est cru | Relecture |
+
+## Licence
+
+- Une clé partagée ne marche pas sur un autre ordinateur. Aucune protection locale n'est parfaite : une personne qui modifie le programme peut la retirer.
+- La clé livrée avec la compétence Agensi n'est pas liée à un ordinateur.
+- Effacer à la main tous les réglages de DevDoctor relance l'essai.
+- Des ordinateurs copiés à partir de la même image Windows peuvent avoir le même code.
+- Le contrôle sur GitHub (`guard ci`) ne demande pas de clé.
 
 ## P3
 

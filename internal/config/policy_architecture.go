@@ -42,6 +42,7 @@ type ArchitectureRule struct {
 	DenyImports        []string
 	DenyReachable      []string
 	DenyCycles         bool
+	DenyPackageCycles  bool // also between neighbours that need no import
 	DenyPythonSQL      bool
 	DenyTypeScriptHTTP bool
 	TypeScriptEffects
@@ -315,7 +316,7 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 			if e != nil {
 				return p, e
 			}
-			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql", "deny_typescript_http", "read_only_typescript_clients", "deny_typescript_clock", "deny_typescript_random", "deny_typescript_environment", "deny_reachable", "deny_cycles"); e != nil {
+			if e = rejectUnknown(mm, path, "allow", "deny", "deny_imports", "deny_python_sql", "deny_typescript_http", "read_only_typescript_clients", "deny_typescript_clock", "deny_typescript_random", "deny_typescript_environment", "deny_reachable", "deny_cycles", "deny_package_cycles"); e != nil {
 				return p, e
 			}
 			var r ArchitectureRule
@@ -349,6 +350,15 @@ func ParseArchitecturePolicy(data []byte) (ArchitecturePolicy, error) {
 				r.DenyCycles, e = expectBool(z, path+".deny_cycles")
 				if e != nil {
 					return p, e
+				}
+			}
+			if z := mm["deny_package_cycles"]; z != nil {
+				r.DenyPackageCycles, e = expectBool(z, path+".deny_package_cycles")
+				if e != nil {
+					return p, e
+				}
+				if r.DenyPackageCycles && !r.DenyCycles {
+					return p, fmt.Errorf("%s.deny_package_cycles requires deny_cycles: true", path)
 				}
 			}
 			if z := mm["deny_imports"]; z != nil {

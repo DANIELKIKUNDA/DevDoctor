@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/publisher"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/version"
 )
 
@@ -556,27 +557,87 @@ func (in *installer) writeGitHook(ctx context.Context, exe string, en bool) (str
 	return "", in.share(name, hookPart(exe, en), 0755)
 }
 
-var fullCommit = regexp.MustCompile(`^[0-9a-f]{40}$`)
+var workflowVersion = regexp.MustCompile(`/releases/download/v\d+\.\d+\.\d+"`)
 
 var workflowRef = regexp.MustCompile(`(?m)^          ref: \S+$`)
 
 // ourWorkflow accepts any version of the tool, but no other difference.
 func ourWorkflow(data []byte) bool {
 	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
-	return string(workflowRef.ReplaceAll(data, []byte("          ref: REF"))) == workflowTemplate
+	return string(workflowVersion.ReplaceAll(data, []byte(`/releases/download/vVERSION"`))) == workflowText()
 }
 
+// olderWorkflow built DevDoctor from its source, which is no longer public.
+func olderWorkflow(data []byte) bool {
+	data = bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	return string(workflowRef.ReplaceAll(data, []byte("          ref: REF"))) == olderWorkflowTemplate
+}
+
+func anyWorkflow(data []byte) bool { return ourWorkflow(data) || olderWorkflow(data) }
+
 func (in *installer) writeWorkflow(en bool) (string, error) {
-	ref := version.Commit
-	if !fullCommit.MatchString(ref) {
-		ref = "main"
-	}
-	body := strings.ReplaceAll(workflowTemplate, "REF", ref)
+	body := strings.ReplaceAll(workflowText(), "VERSION", version.Version)
 	return text(en, "Pour rendre ce contrôle obligatoire, activez « Require status checks » dans les réglages GitHub de la branche principale.", "To make it mandatory, enable “Require status checks” in the GitHub settings of the main branch."),
-		in.own(workflow, []byte(body), 0644, ourWorkflow)
+		in.own(workflow, []byte(body), 0644, anyWorkflow)
+}
+
+func workflowText() string {
+	key := strings.ReplaceAll(strings.TrimSpace(publisher.PEM()), "\n", "\n          ")
+	return strings.NewReplacer("DOWNLOADS", publisher.Downloads, "PUBLISHER", key).Replace(workflowTemplate)
 }
 
 const workflowTemplate = hookMarker + `
+# The rules come from the target branch: a pull request cannot relax them.
+name: DevDoctor
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+permissions:
+  contents: read
+jobs:
+  devdoctor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: project
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Download DevDoctor and check who published it
+        run: |
+          cd "$RUNNER_TEMP"
+          from="https://github.com/DOWNLOADS/releases/download/vVERSION"
+          curl -fsSL --retry 3 -o kit.tar.gz "$from/DevDoctor-Linux.tar.gz"
+          curl -fsSL --retry 3 -o kit.sig "$from/DevDoctor-Linux.tar.gz.sig"
+          cat > publisher.pem <<'KEY'
+          PUBLISHER
+          KEY
+          openssl pkeyutl -verify -pubin -inkey publisher.pem -rawin -in kit.tar.gz -sigfile kit.sig
+          mkdir devdoctor && tar -xzf kit.tar.gz -C devdoctor
+      - name: Check the project
+        env:
+          TARGET: ${{ github.base_ref }}
+        run: |
+          code=0
+          "$RUNNER_TEMP/devdoctor/devdoctor" --project project guard ci ${TARGET:+"origin/$TARGET"} || code=$?
+          # 14 means "to review": visible in the log, but not blocking.
+          if [ "$code" = 14 ]; then echo "::warning::DevDoctor: points to review"; exit 0; fi
+          exit "$code"
+`
+
+const olderWorkflowTemplate = hookMarker + `
 # The rules come from the target branch: a pull request cannot relax them.
 name: DevDoctor
 on:
@@ -673,7 +734,7 @@ func (in *installer) inherited(ctx context.Context) []Written {
 	whole(".devdoctor/run.cmd", runnerWindows.Match)
 	whole(".devdoctor/.gitignore", func(data []byte) bool { return string(data) == ignored })
 	found = append(found, Written{Path: ConfigFile, Created: true, Hash: hash(in.entry.Config.encode())})
-	whole(workflow, ourWorkflow)
+	whole(workflow, anyWorkflow)
 	for _, folder := range skillFolders {
 		for _, name := range skillFiles {
 			whole(folder+"/"+name, ownSkill(name))

@@ -172,7 +172,7 @@ func TestInstallKeepsExistingFilesAndUninstallRestoresThem(t *testing.T) {
 			t.Fatal(text[:60])
 		}
 	}
-	if !strings.Contains(read(t, root, workflow), "prepare-providers.sh") {
+	if !strings.Contains(read(t, root, workflow), "openssl pkeyutl -verify") {
 		t.Fatal("workflow")
 	}
 	if kept, err := s.Uninstall(context.Background(), root); err != nil || len(kept) > 0 {

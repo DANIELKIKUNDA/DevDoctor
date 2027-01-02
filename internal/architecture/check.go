@@ -392,9 +392,10 @@ func checkTree(ctx context.Context, tree scanTree, p config.ArchitecturePolicy) 
 				return r, fmt.Errorf("file graph checks require typescript_ast for JS/TS")
 			}
 			// Neighbours of one namespace may refer to each other freely inside a
-			// layer. The same reference to another layer stays in the graph.
+			// layer, unless its rule says otherwise. The same reference to another
+			// layer always stays in the graph.
 			edges[rel] = deps
-			if slices.ContainsFunc(deps, func(d sourceDependency) bool { return d.Implicit }) {
+			if !p.Rules[from].DenyPackageCycles && slices.ContainsFunc(deps, func(d sourceDependency) bool { return d.Implicit }) {
 				edges[rel] = slices.DeleteFunc(slices.Clone(deps), func(d sourceDependency) bool {
 					return d.Implicit && classify.groupFor(d.TargetRel) == from
 				})

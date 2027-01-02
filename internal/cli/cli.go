@@ -24,6 +24,7 @@ import (
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/evidence"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/identity"
 	inspectengine "github.com/DANIELKIKUNDA/DevDoctor/internal/inspect"
+	"github.com/DANIELKIKUNDA/DevDoctor/internal/license/application"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/logging"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/ports"
 	"github.com/DANIELKIKUNDA/DevDoctor/internal/preflight"
@@ -41,6 +42,7 @@ type Dependencies struct {
 	Stdin   io.Reader
 	Stdout  io.Writer
 	Stderr  io.Writer
+	Licence *application.Service // nil: no licence rule
 }
 
 type globalOptions struct {
@@ -87,7 +89,14 @@ func (r *Runner) Run(args []string) int {
 	if opts.Lang == "fr" && opts.Help && frenchHelp(r.deps.Stdout, commandArgs[0]) {
 		return ExitOK
 	}
+	if r.needsLicence(commandArgs[0], opts) {
+		if err := r.licensed(); err != nil {
+			return r.guardError(opts, err, ExitConfiguration)
+		}
+	}
 	switch commandArgs[0] {
+	case "licence":
+		return r.runLicence(opts, commandArgs[1:])
 	case "blueprint":
 		return studio.Blueprint(studio.WithLanguage(r.deps.Context, opts.Lang), opts.Project, opts.ProjectExplicit, commandArgs[1:], r.deps.Stdout, r.deps.Stderr)
 	case "help":

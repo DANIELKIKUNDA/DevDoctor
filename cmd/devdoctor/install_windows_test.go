@@ -70,7 +70,7 @@ func TestWindowsPortableInstallation(t *testing.T) {
 		t.Fatalf("installed binary mismatch: %v", err)
 	}
 	out, err := exec.Command(target, "--format", "agent-json", "version").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), "1.1.1") {
+	if err != nil || !strings.Contains(string(out), "1.2.0") {
 		t.Fatalf("installed executable failed: %v\n%s", err, out)
 	}
 	install(true, "DevDoctor installed")

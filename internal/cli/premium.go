@@ -863,8 +863,11 @@ func (r *Runner) runMaturity(opts globalOptions, args []string) int {
 }
 
 func (r *Runner) runUpdate(opts globalOptions, args []string) int {
+	if len(args) == 1 && args[0] == "check" {
+		return r.runUpdateCheck(opts)
+	}
 	if len(args) != 3 || args[0] != "verify" {
-		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.update", "usage: update verify <SHA256SUMS> <binary>"))
+		return r.fail(opts, apperr.New(apperr.CodeUsage, "cli.update", "usage: update check | update verify <SHA256SUMS> <binary>"))
 	}
 	res, err := updateverify.Verify(args[1], args[2])
 	if err != nil {

@@ -652,6 +652,8 @@ func (s Store) Protections(ctx context.Context, root string) ([]Protection, erro
 		hub.State, hub.Reason = "unsupported", "noremote"
 	case !exists:
 		hub.State = "available"
+	case olderWorkflow(data):
+		hub.State, hub.Reason = "todo", "outdated"
 	case !ourWorkflow(data):
 		hub.State, hub.Reason = "todo", "foreign"
 	default:
@@ -797,7 +799,7 @@ func Plan(ctx context.Context, root string, o Options) []Change {
 		out = append(out, Change{"Git: pre-commit", action})
 	}
 	if o.GitHub {
-		add(workflow, false, ourWorkflow)
+		add(workflow, false, anyWorkflow)
 	}
 	return out
 }
